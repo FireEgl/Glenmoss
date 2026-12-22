@@ -112,6 +112,72 @@ test('shared clocks handle fractional time zones, spring forward and repeated ho
   assert.equal(v.time(next),10.75);
 });
 
+test('changing the time zone moves the sky without counting a midnight or consuming fuel',()=>{
+  const w=v.create(11),now=new Date('2028-03-01T03:30:00Z');
+  w.paused=true;
+  v.setClockMode(w,'local',now,'UTC');
+  v.setSeasonMode(w,'north',now);
+  v.setTimeZone(w,'America/New_York',now);
+  assert.equal(v.time(w),22.5);
+  assert.equal(v.season(w),'Winter');
+  assert.ok(v.dark(w));
+  const dusk=w.events.find(e=>e.icon==='sky');
+  v.setTimeZone(w,'Asia/Tokyo',now);
+  assert.equal(v.time(w),12.5);
+  assert.equal(v.season(w),'Spring');
+  assert.ok(!v.dark(w));
+  assert.equal(v.day(w),1);
+  assert.equal(w.localClock.burnSeconds,0);
+  assert.equal(w.tick,0);
+  assert.equal(w.events[0].hour,12.5);
+  assert.equal(dusk.hour,3.5);
+  assert.equal(w.paused,true);
+  const later=reload(w,new Date('2028-03-01T15:00:00Z'));
+  assert.equal(v.day(later),2);
+  assert.equal(v.time(later),0);
+  assert.equal(later.timeZone,'Asia/Tokyo');
+});
+
+test('the saved region governs seasons independently and survives a sync toggle',()=>{
+  const now=new Date('2028-06-01T03:59:59Z');
+  const w=v.create(12);
+  v.setTimeZone(w,'America/New_York',now);
+  v.setSeasonMode(w,'north',now);
+  assert.equal(v.time(w),8);
+  assert.equal(v.season(w),'Spring');
+  v.setClockMode(w,'local',now);
+  assert.equal(seconds(w),86399);
+  v.setClockMode(w,'cycle',now);
+  const midnight=new Date('2028-06-01T04:00:00Z');
+  const copy=reload(w,midnight);
+  assert.equal(v.season(copy),'Summer');
+  assert.equal(seconds(copy),86399);
+  v.setClockMode(copy,'local',midnight);
+  assert.equal(copy.localClock.zone,'America/New_York');
+  assert.equal(v.time(copy),0);
+  assert.equal(v.day(copy),1);
+  v.setTimeZone(copy,null,midnight,'Asia/Kathmandu');
+  assert.equal(copy.timeZone,undefined);
+  assert.equal(copy.localClock.zone,'Asia/Kathmandu');
+  assert.equal(v.time(copy),9.75);
+  v.setTimeZone(copy,null,midnight);
+  assert.equal(copy.localClock.zone,null);
+  assert.equal(seconds(copy),midnight.getHours()*3600+midnight.getMinutes()*60);
+});
+
+test('invalid time zones leave the current settings and calendar intact',()=>{
+  const w=v.create(13),now=new Date('2028-01-31T17:30:00Z');
+  v.setTimeZone(w,'Australia/Adelaide',now);
+  for(const mode of ['cycle','local']){
+    v.setClockMode(w,mode,now);
+    const prior=JSON.stringify(w);
+    for(const zone of ['Mars/Moon','',123,'a'.repeat(101)]){
+      assert.throws(()=>v.setTimeZone(w,zone,new Date('2028-02-03T04:30:00Z')),RangeError);
+      assert.equal(JSON.stringify(w),prior);
+    }
+  }
+});
+
 test('lanterns keep the same fuel through speed changes, clock switches and reload',()=>{
   const w=v.create(12);
   const l=w.lighting.posts[0],duration=l.burnAt;

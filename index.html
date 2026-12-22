@@ -51,6 +51,15 @@
         <span>Sync local time<small id="clockStatus"></small></span>
         <input type="checkbox" id="clockLock" aria-label="Sync local time" aria-describedby="clockStatus">
       </label>
+      <div id="zoneControls" hidden>
+        <button id="timeZone" aria-expanded="false" aria-controls="zonePicker">
+          Time zone <span id="zoneName"></span><span data-icon="arrow"></span>
+        </button>
+        <div id="zonePicker" hidden>
+          <input id="zoneSearch" type="search" placeholder="Find a city or time zone" aria-label="Find a city or time zone" autocomplete="off" spellcheck="false">
+          <div id="zoneResults" role="group" aria-label="Time zones"></div>
+        </div>
+      </div>
     </div>
     <div class="calendar" id="seasonControls">
       <label>

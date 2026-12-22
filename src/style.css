@@ -52,6 +52,18 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 .calendar canvas{width:26px;height:26px;flex:none}
 .calendar label span,#hemisphere span{flex:1}
 .calendar small{display:block;color:#c1cee3;font-size:13px;margin-top:3px;overflow-wrap:anywhere}
+#zoneControls{margin-top:8px;padding-top:6px;border-top:1px solid #ffffff1c}
+#timeZone{width:100%;padding:5px 0;gap:6px;font-size:14px}
+#zoneName{margin-left:auto;color:var(--gold);font-weight:650;max-width:62%;overflow-wrap:anywhere}
+#timeZone svg{display:block;width:16px;height:16px;transform:rotate(90deg);color:var(--gold)}
+#timeZone[aria-expanded=true] svg{transform:rotate(-90deg)}
+#zoneSearch{display:block;width:100%;margin:6px 0;padding:8px 10px;color:inherit;background:#111a2e;border:1px solid #ffffff36;border-radius:8px;font:14px DM;user-select:text;cursor:text}
+#zoneSearch::placeholder{color:#b8c8db}
+#zoneResults{max-height:min(222px,33vh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#566076 transparent;color:#c1cee3;font-size:13px}
+#zoneResults button{justify-content:space-between;text-align:left;width:100%;padding:6px 8px;font-size:14px;color:#fffdf3;outline-offset:-2px}
+#zoneResults button[aria-pressed=true]{background:#ffdb791c;color:var(--gold)}
+#zoneResults small{font-size:12px;margin-top:0}
+#zoneResults .offset{font-size:12px;font-variant-numeric:tabular-nums;color:#c1cee3;white-space:nowrap}
 #hemisphere{display:flex;gap:4px;align-items:center;margin-top:8px;padding-top:9px;border-top:1px solid #ffffff1c;font-size:14px}
 #hemisphere button{font-size:14px;padding:6px 12px;color:#dce5fb}
 #hemisphere [aria-pressed=true]{background:#ffdb7921;color:var(--gold);font-weight:650}

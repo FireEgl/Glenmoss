@@ -156,7 +156,7 @@
     try{
       const url='/world'+(command?'?'+new URLSearchParams(command):'');
       const response=await fetch(url,command?{method:'POST',headers:{'X-Mossvale':'watch'}}:{cache:'no-store'});
-      if(response.status===400&&command?.clockMode){
+      if(response.status===400&&(command?.clockMode||command?.timeZone)){
         clockLock.checked=!!w.localClock;
         note('The server couldn’t use this time zone.',4200);
         return;
@@ -199,12 +199,117 @@
   clockLock.onchange=()=>{
     const clockMode=clockLock.checked?'local':'cycle';
     if(connected){
-      const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const timeZone=w.timeZone??deviceZone();
       sync(clockLock.checked?{clockMode,timeZone}:{clockMode});
       return;
     }
     Vale.setClockMode(w,clockMode);
     dirty=true;update();persist();
+  };
+  const zoneButton=$('#timeZone'),zonePicker=$('#zonePicker'),zoneSearch=$('#zoneSearch'),zoneResults=$('#zoneResults');
+  const deviceZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  const city=id=>id.split('/').at(-1).replaceAll('_',' ');
+  const zoneAliases={
+    'America/New_York':'Eastern ET EST EDT','America/Chicago':'Central CT CST CDT',
+    'America/Denver':'Mountain MT MST MDT','America/Los_Angeles':'Pacific PT PST PDT',
+    'Asia/Calcutta':'Kolkata India IST','Asia/Kolkata':'Calcutta India IST','Asia/Katmandu':'Kathmandu Nepal',
+    'Europe/Kiev':'Kyiv','Asia/Rangoon':'Yangon','UTC':'GMT'
+  };
+  function offsetLabel(id,now){
+    const parts=new Intl.DateTimeFormat('en-US',{timeZone:id,timeZoneName:'longOffset'}).formatToParts(now);
+    const label=parts.find(p=>p.type==='timeZoneName').value;
+    return label==='GMT'?'UTC+00:00':label.replace('GMT','UTC');
+  }
+  // Format visible offsets on demand so opening the picker doesn't have
+  // to construct hundreds of Intl formatters on the animation thread.
+  let zoneDirectory=[],zoneTime;
+  const offsets=new Map();
+  function pickerOffset(id){
+    if(!offsets.has(id))offsets.set(id,offsetLabel(id,zoneTime));
+    return offsets.get(id);
+  }
+  const visibleZones=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries)if(isIntersecting){
+      target.textContent=pickerOffset(target.dataset.id);
+      visibleZones.unobserve(target);
+    }
+  },{root:zoneResults,rootMargin:'48px'});
+  function zoneEntry(id,zone=id){
+    const auto=id==='auto',name=auto?'Device time':city(id);
+    const region=auto?zone.replaceAll('_',' '):id==='UTC'?'Coordinated Universal Time':id.split('/').slice(0,-1).join(' / ').replaceAll('_',' ');
+    const aliases=(zoneAliases[id]||'').toLowerCase().split(' ');
+    const search=auto?'automatic device time':[id,id.replaceAll('_',' '),zoneAliases[id],region].join(' ').toLowerCase();
+    return {id,zone,name,region,aliases,search};
+  }
+  function openZones(){
+    const device=deviceZone();
+    zoneTime=w.localClock?new Date(w.localClock.utc*1000):new Date();
+    offsets.clear();
+    const regions=Intl.supportedValuesOf?.('timeZone')||[
+      ...Object.keys(zoneAliases),'Europe/London','Europe/Berlin','America/Toronto','America/Phoenix',
+      'America/Anchorage','Pacific/Honolulu','Asia/Tokyo','Australia/Sydney','Pacific/Auckland'
+    ];
+    const ids=[...new Set([device,w.timeZone,...regions])].filter(id=>id&&id!=='UTC');
+    ids.sort((a,b)=>city(a).localeCompare(city(b)));
+    zoneDirectory=[zoneEntry('auto',device),zoneEntry('UTC'),...ids.map(id=>zoneEntry(id))];
+    zoneSearch.value='';
+    zonePicker.hidden=false;zoneButton.setAttribute('aria-expanded','true');
+    filterZones();zoneSearch.focus();
+  }
+  function closeZones(){
+    zonePicker.hidden=true;zoneButton.setAttribute('aria-expanded','false');
+    visibleZones.disconnect();zoneResults.replaceChildren();
+  }
+  function chooseZone(timeZone){
+    closeZones();zoneButton.focus();
+    if(connected){
+      sync(timeZone==='auto'?{timeZone,deviceZone:deviceZone()}:{timeZone});
+      return;
+    }
+    Vale.setTimeZone(w,timeZone==='auto'?null:timeZone);
+    dirty=true;update();persist();
+  }
+  function filterZones(){
+    const query=zoneSearch.value.trim().toLowerCase(),exact=[],matches=[];
+    const delta=query.match(/^(?:utc|gmt)?\s*([+−-])(\d{1,2})(?::?(\d{2}))?$/);
+    const wanted=delta&&'UTC'+(delta[1]==='+'?'+':'-')+delta[2].padStart(2,'0')+':'+(delta[3]||'00');
+    for(const z of zoneDirectory){
+      if(wanted){
+        if(z.id!=='auto'&&pickerOffset(z.zone)===wanted)matches.push(z);
+      }else if(query&&(z.name.toLowerCase()===query||z.aliases.includes(query)))exact.push(z);
+      else if(z.search.includes(query))matches.push(z);
+    }
+    // Older browsers may accept an IANA name without listing it.
+    if(!exact.length&&!matches.length&&query.includes('/')){
+      try{exact.push(zoneEntry(new Intl.DateTimeFormat('en-US',{timeZone:query}).resolvedOptions().timeZone))}
+      catch{ /* Incomplete or unknown region. */ }
+    }
+    visibleZones.disconnect();zoneResults.replaceChildren();
+    for(const z of [...exact,...matches]){
+      const b=document.createElement('button'),name=document.createElement('span');
+      const region=document.createElement('small'),offset=document.createElement('span');
+      name.textContent=z.name;region.textContent=z.region;name.append(region);
+      offset.className='offset';offset.dataset.id=z.zone;
+      b.append(name,offset);b.dataset.zone=z.id;
+      b.setAttribute('aria-pressed',String(z.id===(w.timeZone??'auto')));
+      b.tabIndex=zoneResults.childElementCount?-1:0;
+      b.onclick=()=>chooseZone(z.id);
+      zoneResults.append(b);
+      visibleZones.observe(offset);
+    }
+    if(!zoneResults.childElementCount)zoneResults.textContent='No matches. Try a nearby city.';
+    zoneResults.scrollTop=0;
+  }
+  zoneButton.onclick=()=>zonePicker.hidden?openZones():closeZones();
+  zoneSearch.oninput=filterZones;
+  zonePicker.onkeydown=e=>{
+    const search=e.target===zoneSearch;
+    if(e.key==='Escape'){closeZones();zoneButton.focus()}
+    else if(e.key==='Enter'&&search)zoneResults.firstElementChild?.click();
+    else if(e.key==='ArrowDown')(search?zoneResults.firstElementChild:e.target.nextElementSibling)?.focus();
+    else if(e.key==='ArrowUp'&&!search)(e.target.previousElementSibling||zoneSearch).focus();
+    else return;
+    e.preventDefault();
   };
   const seasonArt={
     Spring:['Mar–May','Sep–Nov',[
@@ -460,12 +565,16 @@
     }
     $('#mineView').classList.toggle('working',w.actors.some(a=>a.depth>0));
     const current=clock(Vale.time(w)),zone=w.localClock?.zone;
-    const stamp=current+' '+Vale.day(w)+w.weather+w.speed+w.paused+Vale.season(w)+!!w.localClock+zone;
+    const stamp=current+' '+Vale.day(w)+w.weather+w.speed+w.paused+Vale.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Vale.day(w);$('#time').textContent=current;weatherIcon();
       clockLock.checked=!!w.localClock;
-      const source=zone?zone.split('/').at(-1).replaceAll('_',' '):'Device clock';
+      $('#zoneControls').hidden=!w.localClock&&!w.realSeason;
+      if($('#zoneControls').hidden)closeZones();
+      $('#zoneName').textContent=w.timeZone?city(w.timeZone):'Automatic';
+      zoneButton.title=w.timeZone||zone||'Device time';
+      const source=w.timeZone&&w.localClock?offsetLabel(w.timeZone,new Date(w.localClock.utc*1000)):zone?city(zone):'Device clock';
       $('#clockStatus').textContent=w.localClock?current+' · '+source:'3m 36s per day at 1×';
       $('#time').title=w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
@@ -560,6 +669,7 @@
     list.scrollTop=scroll;
   }
   function closePanels(){
+    closeZones();
     for(const [id,b]of [['diary','journal'],['options','settings']]){
       $('#'+id).hidden=true;$('#'+b).setAttribute('aria-expanded','false');
     }
@@ -654,7 +764,7 @@
   world.onpointercancel=()=>{drag=null};
   addEventListener('resize',resize);
   addEventListener('keydown',e=>{
-    if(popout||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(popout||e.altKey||e.ctrlKey||e.metaKey||zonePicker.contains(e.target))return;
     const k=e.key.toLowerCase();
     if(k==='h'){
       if(!e.repeat)setUIHidden(!$('#hud').hidden);

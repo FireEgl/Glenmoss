@@ -55,14 +55,19 @@ const server=http.createServer((req,res)=>{
         const seasonMode=url.searchParams.get('seasonMode'),clockMode=url.searchParams.get('clockMode');
         if(seasonMode!==null&&!['cycle','north','south'].includes(seasonMode))
           return send(400,'text/plain','Invalid season mode');
-        if(clockMode!==null){
-          const zone=url.searchParams.get('timeZone');
-          if(clockMode==='local'&&!zone)return send(400,'text/plain','Missing time zone');
-          try{Vale.setClockMode(w,clockMode,new Date(),zone)}
-          catch(err){
-            if(err instanceof RangeError)return send(400,'text/plain','Invalid clock mode or time zone');
-            throw err;
-          }
+        const zone=url.searchParams.get('timeZone');
+        try{
+          if(clockMode!==null){
+            if(clockMode==='local'&&!zone&&!w.timeZone)return send(400,'text/plain','Missing time zone');
+            Vale.setClockMode(w,clockMode,new Date(),w.timeZone??zone);
+          }else if(zone==='auto'){
+            const device=url.searchParams.get('deviceZone');
+            if(!device)return send(400,'text/plain','Missing device time zone');
+            Vale.setTimeZone(w,null,new Date(),device);
+          }else if(zone!==null)Vale.setTimeZone(w,zone);
+        }catch(err){
+          if(err instanceof RangeError)return send(400,'text/plain','Invalid clock mode or time zone');
+          throw err;
         }
         if(seasonMode!==null)Vale.setSeasonMode(w,seasonMode);
         const rate=Number(url.searchParams.get('speed'));

@@ -15,16 +15,19 @@ const Vale = (() => {
   const dawn=5.6, nightfall=18.6;
   const dark = w => time(w) >= nightfall || time(w) < dawn;
   const wet = w => ['Rain','Storm','Snow'].includes(w.weather);
-  // Standalone follows the device directly. A shared world follows the
-  // browser that enabled sync, even on a server in another time zone.
-  let cachedZone,formatter;
+  // An explicit zone applies to both calendar settings. Without one the
+  // standalone clock follows the device and Node uses the enabling browser.
+  let cachedZone,formatter,cachedSecond,cachedReading;
   function localReading(now,zone){
+    const second=Math.floor(now.getTime()/1000);
     let y,m,d,h,min,s;
     if(zone===null){
       y=now.getFullYear();m=now.getMonth()+1;d=now.getDate();
       h=now.getHours();min=now.getMinutes();s=now.getSeconds();
     }else{
       if(typeof zone!=='string'||!zone||zone.length>100)throw new RangeError('Invalid time zone');
+      // Node can check the calendar many times in the same second.
+      if(zone===cachedZone&&second===cachedSecond)return cachedReading;
       if(zone!==cachedZone){
         formatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
           hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -34,9 +37,21 @@ const Vale = (() => {
       for(const p of formatter.formatToParts(now))parts[p.type]=Number(p.value);
       ({year:y,month:m,day:d,hour:h,minute:min,second:s}=parts);
     }
-    return {date:Date.UTC(y,m-1,d)/86400000,seconds:h*3600+min*60+s};
+    const reading={date:Date.UTC(y,m-1,d)/86400000,month:m-1,seconds:h*3600+min*60+s};
+    if(zone!==null){cachedReading=reading;cachedSecond=second}
+    return reading;
   }
-  function setClockMode(w,mode,now=new Date(),zone=null){
+  function setTimeZone(w,zone,now=new Date(),deviceZone=null){
+    const resolved=zone??deviceZone;
+    // Validate before touching the save. A change of region is not a
+    // midnight, even if the two places are on different calendar dates.
+    if(w.localClock)setClockMode(w,'local',now,resolved);
+    else if(resolved!==null)localReading(now,resolved);
+    if(zone===null)delete w.timeZone;
+    else w.timeZone=zone;
+    refreshSeason(w,now);
+  }
+  function setClockMode(w,mode,now=new Date(),zone=w.timeZone??null){
     if(mode!=='local'&&mode!=='cycle')throw new RangeError('Unknown clock mode');
     const reading=mode==='local'?localReading(now,zone):null;
     if(w.localClock)refreshClock(w,now);
@@ -86,7 +101,8 @@ const Vale = (() => {
       if(mode!=='north'&&mode!=='south')throw new RangeError('Unknown hemisphere');
       w.hemisphere=mode;
       // Count three-month periods from March. The hemispheres differ by six months.
-      const monthsFromMarch=(now.getMonth()-2+12)%12;
+      const month=w.timeZone?localReading(now,w.timeZone).month:now.getMonth();
+      const monthsFromMarch=(month-2+12)%12;
       const north=Math.floor(monthsFromMarch/3);
       w.realSeason=seasons[(north+(mode==='south'?2:0))%4];
     }
@@ -1865,6 +1881,6 @@ const Vale = (() => {
     w.actors=w.actors.filter(a=>!a.dead);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Vale;

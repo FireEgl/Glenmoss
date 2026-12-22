@@ -55,13 +55,17 @@ By default a day lasts 3 minutes and 36 seconds at 1×, and a season lasts three
 
 Turn on **Settings → Sync local time** to match the valley clock to yours. The sun, moon, lighting, wildlife and villagers follow that clock. Mossvale keeps its usual dawn at 5:36 a.m. and nightfall at 6:36 p.m. No location access is needed.
 
-The standalone edition follows your device clock. In Node.js, the browser that turns on sync sets the time zone for the whole valley. The server keeps time in that zone, including daylight saving changes. To change zones, switch sync off and back on in the new zone.
+If your computer uses UTC, turn on **Sync local time** and open **Time zone** just below it. Search for a city that follows your local time, such as Chicago, or enter a current offset like `UTC-5` to narrow the list. Select a city to follow its daylight saving rules. The time and UTC offset appear above your selection.
+
+Your choice stays with the valley even if you turn sync off. It also sets the calendar date for **Real-world seasons**. The picker is available when either setting is on. Changing zones preserves the valley day number, journal history and remaining lantern fuel.
+
+Choose **Device time** to return to automatic detection. The standalone edition follows your device clock. With Node.js, the browser that enables sync or selects **Device time** sets the clock zone for everyone watching that valley.
 
 Speed controls still affect movement, work, weather and aging. The synced clock keeps going through pauses and catches up when you reopen the valley. Each local midnight advances the day number, and lanterns use 8–10 real hours of fuel. Switching sync off resumes the short cycle from the displayed day and time.
 
 Turn on **Settings → Real-world seasons** to follow the calendar. Choose **North** (the default) or **South** for your hemisphere. In the north, spring starts March 1, summer June 1, autumn September 1 and winter December 1. The southern seasons are six months apart from the northern ones.
 
-For seasons, the standalone edition uses your device’s local date and Node.js uses the server’s local date. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
+With the time zone set to **Automatic**, seasons use your device’s local date in the standalone edition and the server’s local date in Node.js. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
 
 ### Fireworks and sound
 
