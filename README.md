@@ -86,7 +86,18 @@ At midnight starting Day 100, Day 200 and every hundredth day after that, villag
 
 The fireworks leave a record in **Journal → Events**. Use **Action sounds** to adjust their volume. Turning off **Lightning and firework flashes** keeps the colored trails and removes the extra light from each burst.
 
-Sound starts muted. Choose the speaker or press M to listen. Settings has separate sliders for **Waterfall**, **Weather**, **Wildlife** and **Action sounds**. The waterfall plays continuously at the same level across the valley. Action sounds include tools, crossbow shots, alarms and monster attacks. All four channels go quiet when you pause or switch tabs.
+Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All four channels go quiet when you pause or switch tabs.
+
+| Settings slider | What you can hear |
+| --- | --- |
+| Waterfall | A continuous rush of water at the same level across the valley |
+| Weather | Wind, rustling leaves, rainfall and thunder |
+| Wildlife | Frog calls, birdsong, buzzing bees, bleats, clucks, hooves, grazing and trout splashes |
+| Action sounds | Footsteps on different surfaces, doors, voices, tools, ore, the mill, lanterns, fire, firefighting, monster calls, combat and celebrations |
+
+Try following a villager across the bridge and down the mine. Listen for the change from wooden planks to ladder rungs to stone, then the clink of iron on the way home.
+
+For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife and action sounds still work. If every slider is at zero, pressing M brings back only Wildlife and Action sounds. New installations start with Waterfall at 18% and Weather at 22%. Saved levels are preserved.
 
 **Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting Action sounds to zero in buffered mode also suspends real-time Web Audio.
 
@@ -94,7 +105,7 @@ Sound starts muted. Choose the speaker or press M to listen. Settings has separa
 
 The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 
-At night, open **Journal → Wildlife** and select a species to follow an animal to its resting place. Bluebirds roost on low branches. Butterflies and bees fold their wings on wildflowers. Frogs settle among the reeds and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
+At night, open **Journal → Wildlife** and select **Frog**. Frogs hop along the stream banks, catch insects and stop to call. Watch the throat swell with each croak. Bluebirds roost on low branches, butterflies and bees fold their wings on wildflowers, and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
 
 Monsters can startle sleepers. Animals find another spot if a tree burns or gets cut down. At dawn they resume their routines, though some stay sheltered in bad weather. Ospreys cross the valley during daylight.
 

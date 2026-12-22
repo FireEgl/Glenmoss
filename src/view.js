@@ -889,7 +889,10 @@
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
   let audio=null,muted=true;
-  const volumes=[viewSettings.volume??.54,viewSettings.effects??.62,viewSettings.waterfall??viewSettings.volume??.54,viewSettings.wildlife??viewSettings.volume??.54];
+  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
+  // Preserve explicit levels (including zero) and migrate the original combined slider.
+  const volumes=sliders.map(s=>viewSettings[s.id]??
+    (s.id!=='effects'?viewSettings.volume:undefined)??Number(s.defaultValue)/100);
   const buffered=$('#buffered');
   buffered.checked=viewSettings.buffered??(/Firefox\//.test(navigator.userAgent)&&/Linux/.test(navigator.platform));
   buffered.onchange=()=>{
@@ -897,7 +900,6 @@
     store('settings',viewSettings);
     if(audio){audio.setBuffered(buffered.checked);if(!muted)setSound(true)}
   };
-  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
   function mixAudio(){
     audio?.setVolumes(...volumes);
     audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready);
@@ -913,7 +915,9 @@
         audio.setBuffered(buffered.checked);
       }catch{note('Web Audio is unavailable in this browser');return}
       if(!volumes.some(Boolean)){
-        volumes[0]=volumes[2]=volumes[3]=.54;volumes[1]=.62;initSliders();
+        // If every slider is at zero, leave the two continuous layers off.
+        for(const i of [1,3])volumes[i]=viewSettings[sliders[i].id]=Number(sliders[i].defaultValue)/100;
+        initSliders();
       }
     }
     muted=!on;viewSettings.sound=on;
@@ -1003,7 +1007,7 @@
       dirty=false;
     }
     if(frame++%5===0){update();tooltip()}
-    if(audio&&!muted&&ready&&!w.paused)audio.scene(w);
+    if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,world.width);
   }
   resize();update();
   setInterval(checkCalendar,1000);

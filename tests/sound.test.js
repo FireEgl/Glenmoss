@@ -7,7 +7,7 @@ const sound=fs.readFileSync(require.resolve('../src/sound'),'utf8');
 
 // Capture Web Audio scheduling requests without requiring an output device.
 function recorder(overrides={}){
-  const times=[],sources=[],curves=[];
+  const times=[],sources=[],curves=[],panners=[];
   const param=()=>({
     targets:[],setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){},
     setTargetAtTime(value){this.targets.push(value)},
@@ -23,7 +23,8 @@ function recorder(overrides={}){
       const data=Array.from({length:channels},()=>new Float32Array(size));
       return {numberOfChannels:channels,sampleRate:rate,duration:size/rate,getChannelData:i=>data[i]};
     },
-    createGain:node,createOscillator:node,createStereoPanner:node,
+    createGain:node,createOscillator:node,
+    createStereoPanner(){const p=node();panners.push(p);return p},
     createBufferSource(){const source=node();sources.push(source);return source},
     createBiquadFilter:node,
     createDynamicsCompressor:()=>({...node(),threshold:{},knee:{},ratio:{},attack:{},release:{}})
@@ -34,7 +35,7 @@ function recorder(overrides={}){
   audio.setVolumes(.54,.62,.54);
   audio.active(true);
   times.length=0;
-  return {ctx,audio,times,sources,curves};
+  return {ctx,audio,times,sources,curves,panners};
 }
 
 test('ambient layers stay running independently across changes of weather and camera',()=>{
@@ -208,7 +209,7 @@ test('mono weather loops are encoded in both stereo channels without a silent ta
   }
 });
 
-test('buffered weather works while Web Audio sleeps and releases every player on switch',async()=>{
+test('buffered weather and frog calls play independently while Web Audio sleeps',async()=>{
   const tracks=[],urls=new Set();
   class Audio{
     constructor(){this.paused=true;tracks.push(this)}
@@ -223,6 +224,9 @@ test('buffered weather works while Web Audio sleeps and releases every player on
       this.destination={context:this};
       this.createBufferSource=ctx.createBufferSource;
       this.createBiquadFilter=ctx.createBiquadFilter;
+      this.createStereoPanner=ctx.createStereoPanner;
+      this.createGain=ctx.createGain;
+      this.createOscillator=ctx.createOscillator;
     }
     async startRendering(){return this.buffer}
   }
@@ -249,6 +253,18 @@ test('buffered weather works while Web Audio sleeps and releases every player on
   audio.active(true);
   assert.equal(playing().length,2);
   assert.equal(tracks.length,4);
+  audio.setVolumes(0,0,0,.6);
+  assert.equal(playing().length,0);
+  const w={tick:1200,speed:1,actors:[{id:22,x:0,kind:'Frog',group:'animal',croak:1200}],fx:[]};
+  audio.step(w,0,548);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ctx.state,'suspended');
+  assert.equal(playing().length,1);
+  const frog=playing()[0];
+  assert.ok(!frog.loop&&frog.volume>0);
+  frog.onended();
+  assert.equal(playing().length,0);
+  assert.ok(!urls.has(frog.src));
   audio.setBuffered(false);
   assert.equal(playing().length,0);
   assert.equal(urls.size,0);
@@ -269,4 +285,122 @@ test('a firework launches and bursts once on the action channel',()=>{
   muted.audio.setVolumes(.54,0,.54);
   for(const tick of [20,35])muted.audio.step({...w,tick},0,548);
   assert.equal(muted.times.length,0);
+});
+
+test('a night frog calls once from its bank on the wildlife slider, even when action sounds are off',()=>{
+  const {audio,ctx,curves,times,panners}=recorder();
+  audio.setVolumes(0,0,0,.7);
+  const w=Glenmoss.create(18),frog=w.actors.find(a=>a.kind==='Frog');
+  w.tick=1000;w.actors=[frog];frog.wait=0;
+  Glenmoss.tick(w);
+  assert.equal(frog.croak,w.tick);
+  const before=structuredClone(w);
+  audio.step(w,0,200);
+  assert.deepEqual(w,before);
+  assert.equal(panners.length,1);
+  assert.equal(panners[0].pan.value,frog.x/100);
+  assert.ok(curves.length>=2&&times.length>0);
+  audio.step(w,0,200);
+  assert.equal(panners.length,1);
+  ctx.currentTime+=8;
+  frog.croak=++w.tick;
+  audio.step(w,400,200);
+  assert.equal(panners.length,1);
+  ctx.currentTime+=8;
+  frog.croak=++w.tick;
+  audio.setVolumes(0,.8,0,0);
+  audio.step(w,0,200);
+  assert.equal(panners.length,1);
+});
+
+test('all animal and monster species produce an audible response on their own channel',()=>{
+  for(const [group,kinds] of [['animal',Glenmoss.animals],['monster',Glenmoss.monsters]]){
+    const {audio,times}=recorder();
+    const wild=group==='animal';
+    audio.setVolumes(0,wild?0:.7,0,wild?.7:0);
+    const w={tick:1,actors:[],fx:[],speed:1};
+    for(const kind of kinds){
+      times.length=0;
+      w.tick++;
+      w.fx=wild?[{x:0,sound:kind,t:w.tick}]:[];
+      w.actors=wild?[]:[{group,kind,x:0,swing:w.tick}];
+      audio.step(w,0,548);
+      assert.ok(times.length>0&&times.every(Number.isFinite),kind);
+    }
+  }
+});
+
+test('wildlife rests silently and calls come from an awake animal in view',()=>{
+  const {audio,ctx,times,panners}=recorder();
+  const hen={group:'animal',kind:'Hen',x:32,resting:true};
+  const w={tick:1,speed:1,weather:'Rain',actors:[hen]};
+  const listen=()=>{ctx.currentTime+=10;audio.scene(w,0,200)};
+  listen();listen();
+  assert.equal(times.length,0);
+  hen.resting=false;
+  listen();listen();
+  assert.ok(times.length>0);
+  assert.equal(panners[0].pan.value,.32);
+  times.length=0;
+  hen.x=180;
+  listen();listen();listen();
+  assert.equal(times.length,0);
+});
+
+test('footsteps, ladder rungs, ore and doors follow movement without replaying gaps',()=>{
+  const {audio,ctx,panners}=recorder();
+  audio.setVolumes(0,.6,0,0);
+  const a={id:42,group:'person',move:true,x:0};
+  const w={tick:0,speed:1,fx:[],actors:[a]};
+  function advance(fields,steps=1){
+    ctx.currentTime+=steps*.1;w.tick+=steps;Object.assign(a,fields);
+    audio.step(w,0,200);
+  }
+  advance({});advance({x:3});advance({x:6});
+  assert.equal(panners.length,0);
+  advance({x:8});
+  assert.equal(panners.length,1);
+  assert.equal(panners[0].pan.value,.08);
+  advance({x:Glenmoss.pitX,load:'ore'},12);
+  assert.equal(panners.length,1);
+  advance({depth:3});advance({depth:6});
+  assert.equal(panners.length,3);
+  advance({depth:6});advance({move:false,depth:0,x:55},20);
+  assert.equal(panners.length,3);
+  advance({inside:true,load:''});
+  assert.equal(panners.length,5);
+  advance({});
+  assert.equal(panners.length,5);
+});
+
+test('the action channel carries nearby fire, lantern, rescue and life events without wildlife',()=>{
+  const {audio,ctx,panners}=recorder();
+  const w={tick:5,speed:1,weather:'Clear',trees:[{x:-70,fire:30}],actors:[],fx:[]};
+  audio.setVolumes(0,.62,0,0);
+  audio.scene(w,200,200);
+  assert.equal(panners.length,0);
+  ctx.currentTime+=1;
+  audio.scene(w,0,200);
+  assert.equal(panners[0].pan.value,-.7);
+  ctx.currentTime+=1;
+  w.trees[0].fire=0;audio.scene(w,0,200);
+  assert.equal(panners.length,1);
+  for(const event of [{type:'smoke'},{type:'spark'},{type:'bucket'},{type:'drop',sound:'hiss'},
+    {type:'shingles'},{sound:'baby'},{sound:'timber'},{sound:'hurt'},{sound:'aid'},{sound:'grain'}]){
+    const before=panners.length;
+    w.fx=[{...event,x:25,t:++w.tick}];
+    audio.step(w,0,200);
+    assert.ok(panners.length>before,event.sound||event.type);
+    assert.equal(panners.at(-1).pan.value,.25);
+    const after=panners.length;
+    w.tick++;audio.step(w,0,200);
+    assert.equal(panners.length,after);
+  }
+  const before=panners.length;
+  w.funeral={quiet:1,x:2};w.tick++;audio.step(w,0,200);
+  w.funeral=null;w.court={wed:++w.tick,x:12};audio.step(w,0,200);
+  assert.equal(panners.length,before+2);
+  audio.setVolumes(0,0,0,.7);
+  w.fx=[{t:++w.tick,type:'spark',x:25}];audio.step(w,0,200);
+  assert.equal(panners.length,before+2);
 });

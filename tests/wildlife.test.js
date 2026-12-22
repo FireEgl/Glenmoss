@@ -19,14 +19,14 @@ function quiet(w,n){
 }
 const locations=w=>w.actors.map(a=>[a.id,a.x,a.alt,a.action]);
 
-test('all twelve resident species find a real resting spot and stay through a quiet night',()=>{
+test('eleven species rest through a quiet night while the frog keeps hopping and calling',()=>{
   const w=dusk();
   assert.ok(!v.dark(w));
   const before=locations(w);
   quiet(w,1);
   assert.ok(v.dark(w));
   for(const [i,p] of w.actors.entries()){
-    assert.ok(p.bed);
+    assert.equal(!!p.bed,p.kind!=='Frog');
     assert.ok(Math.abs(p.x-before[i][1])<=2);
     assert.ok(Math.abs(p.alt-before[i][2])<=2);
   }
@@ -35,6 +35,7 @@ test('all twelve resident species find a real resting spot and stay through a qu
   assert.equal(new Set(w.actors.map(a=>a.kind)).size,12);
   assert.equal(new Set(w.actors.map(a=>a.x+','+a.alt)).size,20);
   for(const a of w.actors){
+    if(a.kind==='Frog'){assert.ok(!a.resting&&!a.bed);continue}
     assert.ok(a.resting&&!a.move&&!a.hidden,a.kind);
     assert.equal(a.x,a.bed.x);
     if(a.kind==='Bluebird'){
@@ -49,17 +50,38 @@ test('all twelve resident species find a real resting spot and stay through a qu
       assert.ok(a.x>0&&a.x<40&&a.alt===-32);
     }else{
       assert.equal(a.alt,0);
-      if(a.kind==='Frog')assert.ok([-21,53].includes(a.x));
     }
   }
-  const beds=locations(w),copy=v.restore(JSON.parse(JSON.stringify(w)));
-  quiet(w,855);quiet(copy,855);
+  const frog=w.actors.find(a=>a.kind==='Frog');
+  const sleepers=()=>locations(w).filter(([id])=>id!==frog.id);
+  const beds=sleepers(),copy=v.restore(JSON.parse(JSON.stringify(w)));
+  let calls=0,hops=0;
+  for(let i=0;i<855;i++){
+    quiet(w,1);
+    assert.ok(!frog.bed&&!frog.resting&&frog.x>=-44&&frog.x<=-16);
+    if(frog.croak===w.tick)calls++;
+    if(frog.move)hops++;
+  }
+  assert.ok(hops>300&&calls>5);
+  quiet(copy,855);
   assert.ok(v.dark(w));
-  assert.deepEqual(locations(w),beds);
-  assert.deepEqual(locations(copy),beds);
+  assert.deepEqual(sleepers(),beds);
+  assert.deepEqual(locations(copy),locations(w));
   quiet(w,1);
   assert.ok(!v.dark(w));
   assert.ok(w.actors.every(a=>!a.bed&&!a.resting&&!beds.some(b=>b[3]===a.action)));
+});
+
+test('an old sleeping frog wakes on load and catches insects after dark',()=>{
+  const w=dusk(),frog=w.actors.find(a=>a.kind==='Frog'),bee=w.actors.find(a=>a.kind==='Bee');
+  w.tick=1000;
+  Object.assign(frog,{resting:true,bed:{x:frog.x,alt:0},action:'Sleeping in the reeds',cd:0});
+  w.actors=[frog,bee];bee.x=frog.x+3;bee.alt=10;
+  v.restore(w);
+  assert.ok(!frog.resting&&!frog.bed);
+  v.tick(w);
+  assert.equal(frog.action,'Catching insects');
+  assert.ok(!w.actors.includes(bee));
 });
 
 test('a bird relocates after fire or logging, even when saved mid-flight',()=>{

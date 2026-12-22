@@ -154,8 +154,11 @@ const Glenmoss = (() => {
     w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
     w.events.length=Math.min(w.events.length,90);
   }
-  function effect(w,obj,type,h=14) {
-    w.fx.push({x:obj.x,y:ground(obj.x)-(obj.alt||0)-h,type,t:w.tick});
+  function effect(w,obj,type,h=14,sound) {
+    const event={x:obj.x,y:ground(obj.x)-(obj.alt||0)-h,type,t:w.tick};
+    // Keep the source with the visible event even if it dies or changes jobs.
+    if(sound)event.sound=sound;
+    w.fx.push(event);
   }
   const roles=['Carpenter','Farmer','Forester','Ranger','Gardener','Builder'];
   const names=['Rowan','Pip','Fern','Ash','Mira','Bryn'];
@@ -354,7 +357,7 @@ const Glenmoss = (() => {
     w.food-=3;w.stats.births++;
     if(w.stats.births===1)chapter(w,'The first valley birth',child.kind+' was born to '+a.kind+' and '+b.kind+'.','heart',h);
     remember(w,a.kind+' and '+b.kind+' welcomed '+child.kind+' in cottage '+(h.style+1)+'.',h);
-    effect(w,h,'heart',56);
+    effect(w,h,'heart',56,'baby');
   }
   function courtship(w,people,homes){
     const available=p=>!p.down&&!p.fear&&!p.depth&&!p.cargo&&p.travel===undefined&&
@@ -834,6 +837,9 @@ const Glenmoss = (() => {
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     renameVillage(w);
+    for(const a of w.actors)if(a.kind==='Frog'&&(a.bed||a.resting)){
+      leaveBed(a);a.action='Hopping';
+    }
     // Old saves stored time until automatic recovery. Give those villagers
     // the full rescue window once, without resetting new saves on reload.
     if(w.stats.rescues===undefined)for(const p of w.actors)if(p.down){
@@ -903,7 +909,7 @@ const Glenmoss = (() => {
         log(w,'Friendly fire · '+bolt+verb+victim+'.',a.group==='animal'?'paw':'shield',a);
       }
     }
-    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
+    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
     if(a.life>0){
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
@@ -1116,7 +1122,7 @@ const Glenmoss = (() => {
     h.health=Math.max(0,before-(h.armor ? .5 : 1));
     if(h.armor)h.armor--;
     const wall={x:h.x+side*25};
-    effect(w,wall,'chips',16);effect(w,wall,'hit',10);
+    effect(w,wall,'chips',16);effect(w,wall,'hit',10,'plank');
     if(before>5&&h.health<=5){
       w.stats.breaches++;
       const loss=Math.min(3,w.food);w.food-=loss;
@@ -1195,7 +1201,7 @@ const Glenmoss = (() => {
       if(c){
         a.action='Eating '+c.type.toLowerCase();
         if(walk(a,c.x,v,4)&&a.cd<=0){
-          c.growth=.07;effect(w,a,'leaf');a.cd=3.8;a.swing=w.tick;
+          c.growth=.07;effect(w,a,'leaf',14,'crunch');a.cd=3.8;a.swing=w.tick;
           log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
         }
         return;
@@ -1242,7 +1248,7 @@ const Glenmoss = (() => {
     if(a.fall<10)return;
     delete a.fall;delete a.travel;
     a.home=a.goal=a.x;a.cd=10;a.action='Swimming';
-    effect(w,{x:a.x,alt:-11},'drop',1);
+    effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
   }
   // These stems and low boughs have matching coordinates in the artwork.
   const wildflowers=[-568,-512,-386,-312,-256,-190,-100,-71,-27,65,102,156,196,257,313,378,426,475,560];
@@ -1273,9 +1279,7 @@ const Glenmoss = (() => {
       offer(5,-32,'Resting by the streambed');offer(28,-32,'Resting by the streambed');
       return best;
     }
-    if(k==='Frog'){
-      offer(-21,0,'Sleeping in the reeds');offer(53,0,'Sleeping in the reeds');
-    }else if(k==='Butterfly'||k==='Bee'){
+    if(k==='Butterfly'||k==='Bee'){
       for(const x of wildflowers)offer(x,10,'Resting on a wildflower');
     }else{
       const bird=k==='Bluebird';
@@ -1349,12 +1353,42 @@ const Glenmoss = (() => {
       if(!dark(w)&&a.travel===undefined){a.action='Catching breath';a.wait=2.5}
     }
   }
+  // Hop between patches on the same bank and call during short stops.
+  // Keep the frog's rhythm independent of the valley's weather and raids.
+  function frogNight(w,a,v){
+    // In the last twenty minutes before sunrise return to the water's edge.
+    // On a real-time clock keep foraging until only the short trip remains.
+    const remaining=(dawn-time(w))*(w.localClock?3600*w.speed:hour);
+    if(remaining>0&&remaining<=3){
+      a.wait=0;
+      a.action='Returning to the reeds';
+      if(walk(a,a.home<12?-21:53,v,0)){
+        if(w.tick-(a.croak??-100)>15)a.croak=w.tick;
+        a.action='Calling from the reeds';
+      }
+      return;
+    }
+    if(a.wait>0){a.move=false;return}
+    a.action='Hopping';
+    if(!walk(a,a.goal,v,0))return;
+    a.seed??=(w.seed^Math.imul(a.id,1949))>>>0;
+    const bank=a.home<12?-37:51;
+    a.goal=bank+(a.x<bank+10?12:0)+Math.floor(rand(a)*8);
+    if(w.tick>=(a.nextCall??0)){
+      a.croak=w.tick;a.nextCall=w.tick+48+Math.floor(rand(a)*48);
+      a.action='Calling from the reeds';a.wait=1;
+    }else a.wait=.3+rand(a)*.65;
+  }
   function wildlife(w,a) {
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
-    const shelter=night||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+    const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
     if(a.bed&&(!shelter||!night&&a.travel!==undefined))leaveBed(a);
+    if(k==='Frog'&&!night&&a.nextCall!==undefined){
+      delete a.nextCall;delete a.croak;
+      a.wait=0;a.goal=a.home;
+    }
     if(k==='Trout'){
       if(a.travel!==undefined){flyIn(w,a);return}
       const leaping=w.tick-a.leap<8;
@@ -1366,7 +1400,7 @@ const Glenmoss = (() => {
       if(w.tick-a.leap<8){
         a.action='Jumping for insects';
         a.alt+=Math.sin((w.tick-a.leap)*Math.PI/8)*(-a.alt-4);
-        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1);
+        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
       }
       return;
     }
@@ -1385,11 +1419,12 @@ const Glenmoss = (() => {
     }
     if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
     if(k==='Frog'&&a.cd<=0){
-      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&!b.dead&&b.alt<=16,8);
+      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
       if(insect){
-        insect.dead=true;effect(w,insect,'pollen',2);a.action='Catching insects';a.cd=50;a.wait=2;return;
+        insect.dead=true;effect(w,insect,'pollen',2,'catch');a.action='Catching insects';a.move=false;a.cd=50;a.wait=2;return;
       }
     }
+    if(k==='Frog'&&night)return frogNight(w,a,v);
     if(hunter){
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){
@@ -1405,7 +1440,10 @@ const Glenmoss = (() => {
         if(c){
           a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
-          if(walk(a,c.x,v,2)) { a.goal=a.home; c.growth=Math.min(1,c.growth+.09);effect(w,c,'pollen');a.cd=8+rand(w)*14 }
+          if(walk(a,c.x,v,2)){
+            a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
+            effect(w,c,'pollen',14,k==='Bluebird'?'catch':k);a.cd=8+rand(w)*14;
+          }
           return;
         }
         a.cd=3;
@@ -1418,7 +1456,7 @@ const Glenmoss = (() => {
         a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
         if(walk(a,food.x+(a.id%5-2)*2,v,4)){
           if(tree)tree.fruit--;else crop.growth-=.28; a.goal=a.home;
-          effect(w,a,'leaf',6); a.cd=22+rand(w)*24;a.wait=1.8;
+          effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
           if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
         }
         return;
@@ -1703,7 +1741,7 @@ const Glenmoss = (() => {
       }
       if(task.work===11){
         h.fire-=30;
-        w.fx.push({...firePoint(h),type:'drop',t:w.tick});
+        w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
           putOut(w,h,a.kind);
           memory(w,a,'Put out the fire at '+fireName(h)+'.','fire');
@@ -1910,7 +1948,7 @@ const Glenmoss = (() => {
     w.stats.rescues++;a.story.rescues++;
     memory(w,a,'Saved '+p.kind+' from dying of their wounds.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
-    effect(w,p,'heart',26);
+    effect(w,p,'heart',26,'aid');
     log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
     return true;
   }
@@ -2043,7 +2081,7 @@ const Glenmoss = (() => {
       case 'fell':
         b.size=0;b.age=0;carry(w,a,'wood',5);
         log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
-        effect(w,b,'leaf',32);break;
+        effect(w,b,'leaf',32,'timber');break;
       case 'reap':
         if(b.growth<.55)break;
         w.stats.harvests++;b.growth=0;
@@ -2104,7 +2142,7 @@ const Glenmoss = (() => {
     weatherDamage(w);
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
       w.grain--;w.milled++;w.food+=2;
-      effect(w,{x:220},'pollen',21);
+      effect(w,{x:220},'pollen',21,'grain');
       if(w.milled%8===1)log(w,'The mill turned wheat into flour for the village.','leaf',{x:220});
     }
     for(const c of w.crops){

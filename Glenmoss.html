@@ -484,8 +484,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <button data-hemisphere="south" aria-pressed="false">South</button>
       </div>
     </div>
-    <label>Waterfall <input id="waterfall" type="range" aria-label="Waterfall" min="0" max="100" value="54"></label>
-    <label>Weather <input id="volume" type="range" aria-label="Weather" min="0" max="100" value="54"></label>
+    <label>Waterfall <input id="waterfall" type="range" aria-label="Waterfall" min="0" max="100" value="18"></label>
+    <label>Weather <input id="volume" type="range" aria-label="Weather" min="0" max="100" value="22"></label>
     <label>Wildlife <input id="wildlife" type="range" aria-label="Wildlife" min="0" max="100" value="54"></label>
     <label>Action sounds <input id="effects" type="range" aria-label="Action sounds" min="0" max="100" value="62"></label>
     <label>Buffered ambience<input type="checkbox" id="buffered"></label>
@@ -675,8 +675,11 @@ const Glenmoss = (() => {
     w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
     w.events.length=Math.min(w.events.length,90);
   }
-  function effect(w,obj,type,h=14) {
-    w.fx.push({x:obj.x,y:ground(obj.x)-(obj.alt||0)-h,type,t:w.tick});
+  function effect(w,obj,type,h=14,sound) {
+    const event={x:obj.x,y:ground(obj.x)-(obj.alt||0)-h,type,t:w.tick};
+    // Keep the source with the visible event even if it dies or changes jobs.
+    if(sound)event.sound=sound;
+    w.fx.push(event);
   }
   const roles=['Carpenter','Farmer','Forester','Ranger','Gardener','Builder'];
   const names=['Rowan','Pip','Fern','Ash','Mira','Bryn'];
@@ -875,7 +878,7 @@ const Glenmoss = (() => {
     w.food-=3;w.stats.births++;
     if(w.stats.births===1)chapter(w,'The first valley birth',child.kind+' was born to '+a.kind+' and '+b.kind+'.','heart',h);
     remember(w,a.kind+' and '+b.kind+' welcomed '+child.kind+' in cottage '+(h.style+1)+'.',h);
-    effect(w,h,'heart',56);
+    effect(w,h,'heart',56,'baby');
   }
   function courtship(w,people,homes){
     const available=p=>!p.down&&!p.fear&&!p.depth&&!p.cargo&&p.travel===undefined&&
@@ -1355,6 +1358,9 @@ const Glenmoss = (() => {
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     renameVillage(w);
+    for(const a of w.actors)if(a.kind==='Frog'&&(a.bed||a.resting)){
+      leaveBed(a);a.action='Hopping';
+    }
     // Old saves stored time until automatic recovery. Give those villagers
     // the full rescue window once, without resetting new saves on reload.
     if(w.stats.rescues===undefined)for(const p of w.actors)if(p.down){
@@ -1424,7 +1430,7 @@ const Glenmoss = (() => {
         log(w,'Friendly fire · '+bolt+verb+victim+'.',a.group==='animal'?'paw':'shield',a);
       }
     }
-    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
+    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
     if(a.life>0){
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
@@ -1637,7 +1643,7 @@ const Glenmoss = (() => {
     h.health=Math.max(0,before-(h.armor ? .5 : 1));
     if(h.armor)h.armor--;
     const wall={x:h.x+side*25};
-    effect(w,wall,'chips',16);effect(w,wall,'hit',10);
+    effect(w,wall,'chips',16);effect(w,wall,'hit',10,'plank');
     if(before>5&&h.health<=5){
       w.stats.breaches++;
       const loss=Math.min(3,w.food);w.food-=loss;
@@ -1716,7 +1722,7 @@ const Glenmoss = (() => {
       if(c){
         a.action='Eating '+c.type.toLowerCase();
         if(walk(a,c.x,v,4)&&a.cd<=0){
-          c.growth=.07;effect(w,a,'leaf');a.cd=3.8;a.swing=w.tick;
+          c.growth=.07;effect(w,a,'leaf',14,'crunch');a.cd=3.8;a.swing=w.tick;
           log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
         }
         return;
@@ -1763,7 +1769,7 @@ const Glenmoss = (() => {
     if(a.fall<10)return;
     delete a.fall;delete a.travel;
     a.home=a.goal=a.x;a.cd=10;a.action='Swimming';
-    effect(w,{x:a.x,alt:-11},'drop',1);
+    effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
   }
   // These stems and low boughs have matching coordinates in the artwork.
   const wildflowers=[-568,-512,-386,-312,-256,-190,-100,-71,-27,65,102,156,196,257,313,378,426,475,560];
@@ -1794,9 +1800,7 @@ const Glenmoss = (() => {
       offer(5,-32,'Resting by the streambed');offer(28,-32,'Resting by the streambed');
       return best;
     }
-    if(k==='Frog'){
-      offer(-21,0,'Sleeping in the reeds');offer(53,0,'Sleeping in the reeds');
-    }else if(k==='Butterfly'||k==='Bee'){
+    if(k==='Butterfly'||k==='Bee'){
       for(const x of wildflowers)offer(x,10,'Resting on a wildflower');
     }else{
       const bird=k==='Bluebird';
@@ -1870,12 +1874,42 @@ const Glenmoss = (() => {
       if(!dark(w)&&a.travel===undefined){a.action='Catching breath';a.wait=2.5}
     }
   }
+  // Hop between patches on the same bank and call during short stops.
+  // Keep the frog's rhythm independent of the valley's weather and raids.
+  function frogNight(w,a,v){
+    // In the last twenty minutes before sunrise return to the water's edge.
+    // On a real-time clock keep foraging until only the short trip remains.
+    const remaining=(dawn-time(w))*(w.localClock?3600*w.speed:hour);
+    if(remaining>0&&remaining<=3){
+      a.wait=0;
+      a.action='Returning to the reeds';
+      if(walk(a,a.home<12?-21:53,v,0)){
+        if(w.tick-(a.croak??-100)>15)a.croak=w.tick;
+        a.action='Calling from the reeds';
+      }
+      return;
+    }
+    if(a.wait>0){a.move=false;return}
+    a.action='Hopping';
+    if(!walk(a,a.goal,v,0))return;
+    a.seed??=(w.seed^Math.imul(a.id,1949))>>>0;
+    const bank=a.home<12?-37:51;
+    a.goal=bank+(a.x<bank+10?12:0)+Math.floor(rand(a)*8);
+    if(w.tick>=(a.nextCall??0)){
+      a.croak=w.tick;a.nextCall=w.tick+48+Math.floor(rand(a)*48);
+      a.action='Calling from the reeds';a.wait=1;
+    }else a.wait=.3+rand(a)*.65;
+  }
   function wildlife(w,a) {
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
-    const shelter=night||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+    const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
     if(a.bed&&(!shelter||!night&&a.travel!==undefined))leaveBed(a);
+    if(k==='Frog'&&!night&&a.nextCall!==undefined){
+      delete a.nextCall;delete a.croak;
+      a.wait=0;a.goal=a.home;
+    }
     if(k==='Trout'){
       if(a.travel!==undefined){flyIn(w,a);return}
       const leaping=w.tick-a.leap<8;
@@ -1887,7 +1921,7 @@ const Glenmoss = (() => {
       if(w.tick-a.leap<8){
         a.action='Jumping for insects';
         a.alt+=Math.sin((w.tick-a.leap)*Math.PI/8)*(-a.alt-4);
-        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1);
+        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
       }
       return;
     }
@@ -1906,11 +1940,12 @@ const Glenmoss = (() => {
     }
     if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
     if(k==='Frog'&&a.cd<=0){
-      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&!b.dead&&b.alt<=16,8);
+      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
       if(insect){
-        insect.dead=true;effect(w,insect,'pollen',2);a.action='Catching insects';a.cd=50;a.wait=2;return;
+        insect.dead=true;effect(w,insect,'pollen',2,'catch');a.action='Catching insects';a.move=false;a.cd=50;a.wait=2;return;
       }
     }
+    if(k==='Frog'&&night)return frogNight(w,a,v);
     if(hunter){
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){
@@ -1926,7 +1961,10 @@ const Glenmoss = (() => {
         if(c){
           a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
-          if(walk(a,c.x,v,2)) { a.goal=a.home; c.growth=Math.min(1,c.growth+.09);effect(w,c,'pollen');a.cd=8+rand(w)*14 }
+          if(walk(a,c.x,v,2)){
+            a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
+            effect(w,c,'pollen',14,k==='Bluebird'?'catch':k);a.cd=8+rand(w)*14;
+          }
           return;
         }
         a.cd=3;
@@ -1939,7 +1977,7 @@ const Glenmoss = (() => {
         a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
         if(walk(a,food.x+(a.id%5-2)*2,v,4)){
           if(tree)tree.fruit--;else crop.growth-=.28; a.goal=a.home;
-          effect(w,a,'leaf',6); a.cd=22+rand(w)*24;a.wait=1.8;
+          effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
           if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
         }
         return;
@@ -2224,7 +2262,7 @@ const Glenmoss = (() => {
       }
       if(task.work===11){
         h.fire-=30;
-        w.fx.push({...firePoint(h),type:'drop',t:w.tick});
+        w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
           putOut(w,h,a.kind);
           memory(w,a,'Put out the fire at '+fireName(h)+'.','fire');
@@ -2431,7 +2469,7 @@ const Glenmoss = (() => {
     w.stats.rescues++;a.story.rescues++;
     memory(w,a,'Saved '+p.kind+' from dying of their wounds.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
-    effect(w,p,'heart',26);
+    effect(w,p,'heart',26,'aid');
     log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
     return true;
   }
@@ -2564,7 +2602,7 @@ const Glenmoss = (() => {
       case 'fell':
         b.size=0;b.age=0;carry(w,a,'wood',5);
         log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
-        effect(w,b,'leaf',32);break;
+        effect(w,b,'leaf',32,'timber');break;
       case 'reap':
         if(b.growth<.55)break;
         w.stats.harvests++;b.growth=0;
@@ -2625,7 +2663,7 @@ const Glenmoss = (() => {
     weatherDamage(w);
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
       w.grain--;w.milled++;w.food+=2;
-      effect(w,{x:220},'pollen',21);
+      effect(w,{x:220},'pollen',21,'grain');
       if(w.milled%8===1)log(w,'The mill turned wheat into flour for the village.','leaf',{x:220});
     }
     for(const c of w.crops){
@@ -4388,7 +4426,6 @@ const Paint=(()=>{
     Sheep:['...wwwwww....','..wwwwwwww...','.wwsswwww####','wsswwwww#bbb#','wwwwwwwwb##bw','.wsswwwssbb#.','..#######....'],
     Squirrel:['..####....','.#rooo#...','#ro#####..','#oo#oo##o#','#oo#owww#.','.#roooo#..','..#####...'],
     Boar:['...#####..#..','..#rbbbb##b#.','.#rrbbbbbbb##','#bbbbbbb##bpp','.bbbbbbswww##','..########...'],
-    Frog:['.gg.gg.','.##g##.','#ggggg#','.gyyyg.','..###..'],
     Bluebird:['....####..','..##cccc#.','.#dcc##ccy','ccddccww#.','.#ddcww#..','..#####...','...y.y....'],
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
@@ -4409,6 +4446,13 @@ const Paint=(()=>{
     }
     const s=critters[k],x=-F(s[0].length/2),y=-s.length;
     sprite(s,pal,x,y);
+    if(k==='Frog'&&!a.move&&a.croak!==undefined){
+      const age=t-a.croak*Glenmoss.step;
+      if(age>=0&&age<.8){
+        const r=1+Math.abs(S(age*2.5*PI));
+        oval(2,-1.5,r,r,'#779445');oval(2,-1.5,r-.6,r-.6,'#e0da87');
+      }
+    }
     if(k==='Bluebird')rect(-3,-4,4,R(4*S(t*15)),'#2f78bc');
     if(a.move&&['Deer','Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
       const u=k==='Hen'?'#e79235':ink;
@@ -5200,7 +5244,7 @@ function createGlenmossAudio(onFallback=()=>{}){
   function setBuffered(useMedia){
     if(buffered===useMedia)return;
     buffered=useMedia;
-    lastAmbience=-1;nextChirp=0;
+    lastAmbience=-1;nextChirp=0;due.clear();
     if(player){player.close();player=null}
     if(media){media.close();media=null}
     if(flow){flow.stop();flow.disconnect();flow=null}
@@ -5314,23 +5358,38 @@ function createGlenmossAudio(onFallback=()=>{}){
     const panner=engine.createStereoPanner();
     panner.pan.value=Glenmoss.clamp(pan,-.88,.88);
     panner.connect(bus);
+    // Filtering a rich source through a moving resonance gives throats, reeds
+    // and creaking wood their own timbre independently of the pitch contour.
+    function vocal(from,mid,to,len,volume,delay,pulses,resonance){
+      const at=t+delay,tone=engine.createOscillator(),env=engine.createGain();
+      const curve=new Float32Array(129);
+      for(let i=1;i<curve.length-1;i++){
+        const phase=Math.PI*i/(curve.length-1);
+        const tremolo=pulses?.71-.29*Math.cos(phase*2*pulses):1;
+        curve[i]=volume*amount*Math.sin(phase)**2*tremolo;
+      }
+      tone.frequency.setValueAtTime(from,at);
+      tone.frequency.exponentialRampToValueAtTime(mid,at+len*.48);
+      tone.frequency.exponentialRampToValueAtTime(to,at+len);
+      env.gain.value=0;env.gain.setValueCurveAtTime(curve,at,len);
+      if(resonance){
+        const throat=engine.createBiquadFilter();
+        throat.type='bandpass';throat.Q.value=1.7;
+        throat.frequency.setValueAtTime(resonance,at);
+        throat.frequency.exponentialRampToValueAtTime(resonance*.7,at+len);
+        tone.type='sawtooth';tone.connect(throat).connect(env);
+      }else tone.connect(env);
+      env.connect(panner);
+      tone.start(at);tone.stop(at+len+.015);
+    }
     return {
       // A continuous pitch glide with a soft attack and release. A trill
       // undulates within a single note instead of repeatedly cutting it off.
       call(from,mid,to,len,volume,delay=0,pulses=0){
-        const at=t+delay,tone=engine.createOscillator(),env=engine.createGain();
-        const curve=new Float32Array(129);
-        for(let i=1;i<curve.length-1;i++){
-          const phase=Math.PI*i/(curve.length-1);
-          const tremolo=pulses?.71-.29*Math.cos(phase*2*pulses):1;
-          curve[i]=volume*amount*Math.sin(phase)**2*tremolo;
-        }
-        tone.frequency.setValueAtTime(from,at);
-        tone.frequency.exponentialRampToValueAtTime(mid,at+len*.48);
-        tone.frequency.exponentialRampToValueAtTime(to,at+len);
-        env.gain.value=0;env.gain.setValueCurveAtTime(curve,at,len);
-        tone.connect(env).connect(panner);
-        tone.start(at);tone.stop(at+len+.015);
+        vocal(from,mid,to,len,volume,delay,pulses);
+      },
+      reed(from,mid,to,resonance,len,volume,delay=0,pulses=0){
+        vocal(from,mid,to,len,volume,delay,pulses,resonance);
       },
       note(from,to,len,g,delay=0,wave='sine',attack=.005){
         const at=t+delay,o=engine.createOscillator();
@@ -5373,16 +5432,16 @@ function createGlenmossAudio(onFallback=()=>{}){
     function release(shot){
       shots.delete(shot);shot.track?.close();
     }
-    async function phrase(bus,pan,seconds,compose){
-      // At 10× speed many flashes can arrive during one rumble. Let
-      // overlapping rolls finish without opening a player for every flash.
-      if(bus===ambience&&[...shots].filter(s=>s.bus===ambience).length>=3)return;
+    async function phrase(bus,pan,seconds,compose,amount=1){
+      // Limit simultaneous media players at high speed. Short sounds such
+      // as paw steps release their slot as soon as the sound finishes.
+      if([...shots].filter(s=>s.bus===bus).length>=(bus===ambience?3:4))return;
       const shot={bus};
       shots.add(shot);
       try{
         const rate=Math.min(48000,ctx.sampleRate);
         const offline=new OfflineAudioContext(2,Math.ceil(rate*seconds),rate);
-        compose(voices(offline.destination,pan,1,0));
+        compose(voices(offline.destination,pan,amount,0));
         const buffer=await offline.startRendering();
         if(!shots.has(shot))return;
         shot.track=bufferedTrack(buffer,failed,()=>release(shot));
@@ -5424,12 +5483,160 @@ function createGlenmossAudio(onFallback=()=>{}){
     lastAt=at;lastTick=tick;lastSpeed=speed;
     return at;
   }
-  function cue(key,x,cam,width,speed,at){
-    const pan=2*(x-cam)/width,d=Math.abs(pan);
-    if(d>1.32)return;
-    const weight=Math.max(0,1-.54*d)/Math.max(1,Math.sqrt(speed*.67));
-    const {note,rush}=voices(effects,pan,weight,at),v=vary();
+  function compose(key,speed,{note,rush,call,reed}){
+    const v=vary();
     switch(key){
+      // Footfalls pick up the surface under the actor.
+      case 'boots':
+      case 'stone':
+      case 'snow':
+      case 'mud':
+        note(133*v,52,.14,.103);
+        if(key==='stone'){
+          rush(1810,370,.083,.16);
+          note(352*v,261,.086,.031);
+        }else if(key==='snow'){
+          rush(2140,710,.24,.156,0,'bandpass',.037,1.45);
+          rush(4640,1430,.19,.087,.043);
+        }else if(key==='mud'){
+          rush(1730,280,.17,.154);
+          note(204*v,381*v,.095,.039,.043);
+        }else rush(2310,572,.15,.145,.012);
+        break;
+      case 'plank':case 'ladder':
+        note(176*v,96,.18,.096);
+        note((key==='ladder'?645:358)*v,246,.118,.048);
+        rush(2860,511,.092,.064);
+        break;
+      case 'door':
+        reed(269*v,311*v,197*v,1034,.29,.072);
+        note(145*v,48,.23,.149,.218);
+        rush(1630,211,.113,.18,.22);
+        note(910,802,.076,.046,.248);
+        break;
+      case 'timber':
+        rush(552,2100,.35,.19,0,'bandpass',.075);
+        for(const d of [0,.064,.153,.211])note(375*v,92,.114,.124,d,'triangle');
+        rush(3800,382,.88,.28,.13,'bandpass',.24);
+        note(147,45,.53,.211,.42);
+        rush(503,107,.71,.38,.41,'lowpass',.03,1.5);
+        break;
+      case 'unload':
+        rush(1040,312,.22,.137);
+        note(196*v,68,.175,.118);
+        note(346*v,101,.14,.073,.088);
+        break;
+      case 'gather':
+        rush(2300,690,.33,.136,0,'bandpass',.072);
+        rush(1280,740,.26,.12,.18);
+        note(168*v,83,.162,.08,.31);
+        break;
+      case 'ore':
+        for(const d of [0,.059,.15]){
+          rush(3800,930,.12,.153,d);
+          note(2090*v-d*6090,980*v,.215,.081,d);
+        }
+        break;
+      case 'crunch':
+      case 'eat':
+        for(const d of [0,.2]){
+          rush(3270,1020,.109,.212,d,'bandpass',.017);
+          rush(810,390,.146,.135,d+.04);
+        }
+        break;
+      case 'mill':
+        rush(620,93,.75,.142,0,'lowpass',.19,2.2);
+        reed(139*v,112*v,168*v,411,.61,.064,0,4);
+        note(185*v,90,.19,.065,.34);
+        break;
+      case 'grain':
+        rush(980,2340,.63,.139,0,'bandpass',.08);
+        for(const d of [0,.124,.265])note(167*v,74,.17,.087,d);
+        break;
+      case 'strike':
+        rush(6300,980,.16,.195);
+        note(1870*v,741,.067,.043);
+        rush(480,880,.39,.164,.058,'bandpass',.055);
+        break;
+      case 'snuff':
+        rush(970,3870,.34,.21,0,'bandpass',.035);
+        break;
+      case 'flames':
+        rush(430,180,1.21,.28,0,'lowpass',.34,1.9);
+        rush(1920,730,.99,.085,0,'bandpass',.23);
+        for(let i=0;i<5;i++){
+          const d=Math.random()*.63;
+          rush(2600+2700*Math.random(),690,.041+Math.random()*.04,.08+Math.random()*.11,d);
+          if(i<2)note((290+i*280)*v,120,.072,.068,d);
+        }
+        break;
+      case 'torch':
+        rush(2010,560,.4,.102,0,'bandpass',.114);
+        rush(4590,1040,.057,.139,.12);
+        break;
+      case 'ignite':
+        rush(290,1590,.57,.21,0,'lowpass',.064,1.4);
+        rush(3460,710,.44,.185,.052);
+        break;
+      case 'shingles':
+        rush(1180,410,.53,.22,0,'bandpass',.081);
+        for(const delay of [0,.118,.38,.437,.56]){
+          rush(2450,440,.118,.149,delay);
+          note(614*v,258,.156,.094,delay);
+        }
+        break;
+      case 'hiss':
+        rush(4190,1350,1.14,.183,0,'bandpass',.059);
+        rush(1410,416,.6,.12);
+        break;
+      case 'bucket':
+        note(371*v,416*v,.23,.071);
+        note(856*v,765*v,.16,.05,.035);
+        rush(420,2450,.49,.18,.055,'bandpass',.16);
+        break;
+      case 'farewell':
+        reed(163*v,135*v,86*v,550,.59,.149);
+        rush(1180,480,.83,.11,.15,'bandpass',.14);
+        break;
+      case 'hurt':
+        reed(172*v,259*v,104*v,830,.27,.16);
+        rush(890,365,.24,.109);
+        break;
+      case 'aid':
+        rush(2780,1210,.29,.162,0,'bandpass',.073);
+        reed(194*v,154*v,123*v,659,.38,.171,.13);
+        break;
+      case 'child':
+        call(422*v,619*v,493*v,.182,.042);
+        call(501*v,680*v,475*v,.213,.038,.2);
+        break;
+      case 'baby':
+        reed(395*v,553*v,348*v,1680,.56,.189,0,4);
+        reed(417*v,531*v,326*v,1540,.44,.143,.56);
+        break;
+      case 'talk':
+        for(const [i,pitch] of [137,179,146].entries()){
+          reed(pitch*v,pitch*v*1.19,pitch*v*.94,680+i*115,.18,.159,.17*i);
+        }
+        break;
+      case 'funeral':case 'wedding':{
+        const root=key==='funeral'?220:523.25;
+        for(const [i,ratio] of (key==='funeral'?[1]:[1,1.25,1.5,2]).entries()){
+          const f=root*ratio;
+          note(f,f*.998,1.8,.084,i*.19);
+          note(f*2.01,f*2,.92,.04,i*.19);
+          note(f*2.72,f*2.71,.51,.018,i*.19);
+        }
+        break;
+      }
+      case 'reload':
+        rush(1250,2920,.19,.136,0,'bandpass',.064);
+        note(496*v,318,.106,.115,.09);
+        note(1087*v,990,.086,.076,.147);
+        break;
+      case 'fuse':
+        rush(4910,2900,.46,.151,0,'bandpass',.063);
+        break;
       case 'alarm':
         for(const delay of [0,.23]){
           note(714,712,1.15,.104,delay);
@@ -5457,6 +5664,11 @@ function createGlenmossAudio(onFallback=()=>{}){
         rush(2100,520,.38,.18);
         for(let i=0;i<4;i++)note(370*v+i*55,770+i*132,.088,.06,.045*i);
         break;
+      case 'cast':
+        rush(440,3610,.31,.236,0,'bandpass',.096);
+        note(580*v,1170,.087,.084,.29);
+        rush(2860,910,.18,.152,.294);
+        break;
       case 'crossbow':
         // Short latch click, woody stock knock and the bolt cutting through air.
         rush(5200,1300,.048,.32);
@@ -5468,12 +5680,120 @@ function createGlenmossAudio(onFallback=()=>{}){
         rush(2200,430,.18,.29);
         note(185*v,61,.21,.24);
         break;
-      case 'monster':
-        rush(540,90,.46,.47,0,'lowpass',.045,2.1);
-        note(108*v,51,.53,.23,0,'triangle',.055);
-        note(166*v,84,.35,.11,.043,'triangle',.05);
+      // Wildlife. The call, breath and movement of each animal share its position.
+      case 'Frog':
+        for(const [delay,pitch] of [[0,v],[.39,v*.83]]){
+          reed(115*pitch,162*pitch,96*pitch,690,.37,.303,delay,8);
+          call(252*pitch,317*pitch,203*pitch,.31,.073,delay+.02,7);
+          rush(940,330,.24,.091,delay+.045,'bandpass',.06,2);
+        }
         break;
-      case 'brute':
+      case 'Hen':
+        for(const delay of [0,.14,.4]){
+          const f=(delay===.4?570:441)*v;
+          reed(f,f*1.21,f*.74,1210,.135,.15,delay);
+          rush(1700,590,.14,.069,delay);
+        }
+        break;
+      case 'Sheep':
+        reed(161*v,233*v,158*v,1160,.86,.24,0,5.7);
+        call(321*v,465*v,316*v,.84,.035,0,5.7);
+        rush(1210,600,.35,.041,.52,'bandpass',.09);
+        break;
+      case 'Boar':
+        for(const delay of [0,.28]){
+          reed(91*v,119*v,68*v,510,.23,.292,delay,4);
+          rush(1150,340,.24,.284,delay,'bandpass',.04,2);
+        }
+        break;
+      case 'Fox':
+        reed(418*v,874*v,460*v,1780,.27,.14);
+        call(422*v,888*v,455*v,.28,.034);
+        rush(2200,930,.19,.074,.09);
+        break;
+      case 'Deer':
+        rush(470,2140,.53,.38,0,'bandpass',.078,1.6);
+        rush(830,390,.37,.28,.19);
+        reed(163,142,103,640,.27,.179,.2);
+        break;
+      case 'Squirrel':
+        for(const d of [0,.083,.15,.32])note(2040*v,939*v,.089,.137,d,'triangle');
+        break;
+      case 'Rabbit':
+        note(131*v,59,.18,.092);
+        rush(2100,512,.16,.092);
+        break;
+      case 'Bluebird':
+        call(1910*v,2930*v,2110*v,.19,.049);
+        call(2340*v,1880*v,1590*v,.15,.043,.18);
+        call(1690*v,2670*v,2230*v,.24,.047,.29,3);
+        break;
+      case 'osprey':
+        call(1410*v,1910*v,2130*v,.27,.038);
+        call(1510*v,2190*v,1630*v,.22,.03,.28);
+        break;
+      case 'Bee':
+        reed(202*v,237*v,189*v,540,.84,.149,0,3.5);
+        call(410*v,466*v,394*v,.82,.021,0,3);
+        break;
+      case 'Butterfly':
+      case 'wings':{
+        const small=key==='Butterfly';
+        for(const d of [0,.13,.26]){
+          rush(small?4000:1600,610,.135,small?.094:.216,d,'bandpass',.043);
+        }
+        break;
+      }
+      case 'Trout':
+      case 'plip':
+        note(440*v,948*v,.079,.091);
+        rush(3150,1110,.19,.163);
+        if(key==='Trout')rush(1420,355,.29,.149,.06,'bandpass',.025);
+        break;
+      case 'catch':
+        rush(2200,530,.063,.187);
+        note(943,327,.069,.093,.016);
+        break;
+      case 'hooves':
+        for(const d of [0,.105]){
+          note(176*v,71,.123,.118,d);
+          rush(1500,360,.15,.133,d);
+        }
+        break;
+      case 'scurry':
+        for(const d of [0,.084])rush(3300,900,.105,.191,d);
+        break;
+      // Monster signatures, also used at a lower level when one is nearby.
+      case 'Moss blob':
+        for(const d of [0,.075,.16])note(83*v+d*324,351*v,.19,.105,d,'triangle');
+        rush(1350,350,.23,.18);
+        break;
+      case 'Sporeling':
+        rush(430,3100,.32,.19,0,'bandpass',.056);
+        call(732*v,1210*v,332*v,.28,.072,0,6);
+        break;
+      case 'Nightwing':
+        for(const d of [0,.13,.25])call(3010*v,2120*v,1290*v,.105,.042,d);
+        rush(1430,390,.3,.21);
+        break;
+      case 'Marsh wisp':
+        call(639*v,835*v,501*v,.74,.069);
+        call(1278*v,1671*v,1003*v,.72,.023,.07,5);
+        break;
+      case 'Thorn imp':
+        reed(260*v,479*v,155*v,1510,.32,.21,0,5);
+        rush(3710,805,.27,.176);
+        break;
+      case 'Dire wolf':
+        reed(94*v,152*v,68*v,499,.54,.34,0,10);
+        rush(680,194,.4,.34,0,'lowpass',.05,2.4);
+        break;
+      case 'Hollow shade':
+        rush(2100,283,.82,.2,0,'bandpass',.125,2.4);
+        call(191*v,142*v,69*v,.74,.103);
+        call(292*v,209*v,117*v,.69,.065,.045,6);
+        break;
+      case 'Stone brute':
         rush(440,160,.63,.54,0,'lowpass',.024,2.8);
         note(109*v,43,.6,.34);
         rush(1800,400,.19,.24,.1);
@@ -5515,47 +5835,192 @@ function createGlenmossAudio(onFallback=()=>{}){
         break;
     }
   }
-  function step(w,cam,width,lag=0){
-    // Deduplicate a resynced tick, never two different swings of the same tool.
-    if(!enabled||w.tick<=lastTick)return;
-    if(media&&weatherVolume&&w.tick===w.lightning)media.phrase(ambience,.28,3.8,thunder);
-    if(ctx.state!=='running'){
-      if(media)lastTick=w.tick;
+  // Motion tracking is local to this listener. Looking around, replaying a
+  // snapshot or muting a channel must never consume the world's random seed.
+  const motion=new Map(),due=new Map();
+  const shortClips={plip:.22,scurry:.22,Rabbit:.21,hooves:.28,wings:.43,
+    Butterfly:.43,catch:.13,Trout:.39,crunch:.38,Fox:.32,Bluebird:.58,osprey:.55};
+  let millPhase;
+  const clock=()=>media?performance.now()/1000:now();
+  function ready(key,t,interval){
+    if(t<(due.get(key)??-1))return false;
+    due.set(key,t+interval);
+    return true;
+  }
+  function cue(key,x,cam,width,speed,at,bus,amount=1){
+    const wild=bus===wildlife;
+    if(!(wild?wildlifeVolume:actionVolume)||(!(wild&&media)&&ctx.state!=='running'))return;
+    const pan=2*(x-cam)/width,d=Math.abs(pan);
+    if(d>1.32)return;
+    const weight=amount*(1-.54*d)/Math.max(1,Math.sqrt(speed*.67));
+    if(wild&&media){
+      media.phrase(wildlife,pan,shortClips[key]||1,s=>compose(key,speed,s),weight);
+    }else compose(key,speed,voices(bus,pan,weight,at));
+  }
+  function movement(w,a,prev,t,emit,wild,cam,width){
+    const person=a.group==='person',animal=a.group==='animal';
+    const depth=a.depth||0;
+    // A new snapshot supplies a position, not a pile of missed footsteps.
+    const distance=prev?Math.hypot(a.x-prev.x,depth-prev.depth):0;
+    const moving=a.move&&!a.resting&&!a.inside&&!a.down&&distance>0&&distance<7;
+    const ladder=depth&&a.x===Glenmoss.pitX;
+    const stride=ladder?6:person?7:a.kind==='Stone brute'?10:8;
+    const travelled=moving?prev.travelled+distance:0;
+    motion.set(a.id,{x:a.x,depth,inside:!!a.inside,load:a.load,travelled:travelled%stride});
+    if(person&&prev){
+      if(!!a.inside!==prev.inside&&ready('door',t,.24))emit('door',a.x,.82);
+      if(prev.load&&!a.load&&!a.down)emit(prev.load==='ore'?'ore':'unload',a.x);
+    }
+    if(!moving||!a.id||Math.abs(a.x-cam)>width*.6)return;
+    if(animal){
+      const k=a.kind;
+      // Wing beats come in short phrases. Space them on the listener's clock.
+      if(k==='Trout'){
+        if(a.travel!==undefined&&!a.fall){
+          if(ready('osprey',t,7))wild('osprey',a.x);
+          if(ready('flight',t,.85))wild('wings',a.x,1.25);
+        }
+      }else if(k==='Bee'){
+        if(ready('buzz',t,2.4+Math.random()*2))wild(k,a.x);
+      }else if(k==='Bluebird'||k==='Butterfly'){
+        if(ready('flight',t,1.6+Math.random()))wild(k==='Bluebird'?'wings':k,a.x,.7);
+      }else if(k==='Frog'||k==='Rabbit'){
+        const landing=Math.floor((w.tick*.6+a.id)/Math.PI);
+        if(landing!==Math.floor(((w.tick-1)*.6+a.id)/Math.PI)&&ready('hop',t,.69))
+          wild(k==='Frog'?'plip':'Rabbit',a.x,.58);
+      }else if(travelled>=stride&&ready('paws',t,a.flight?.21:.53)){
+        wild(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
+      }
       return;
     }
-    const at=tickTime(w.tick,w.speed,lag);
-    const emit=(k,x)=>{if(actionVolume!==0)cue(k,x,cam,width,w.speed,at)};
+    if(a.alt>0){
+      if(a.kind==='Nightwing'&&ready('nightwing',t,.55))emit('wings',a.x,1.25);
+      return;
+    }
+    if(travelled<stride||!ready('foot',t,.075))return;
+    const ground=ladder?'ladder':depth?'stone':a.x>=-18&&a.x<=50?'plank':
+      w.snow>.12?'snow':Glenmoss.wet(w)?'mud':'boots';
+    const weight=person?(a.age<13?.54:a.fear?1:.76):a.kind==='Stone brute'?1.65:.97;
+    emit(a.kind==='Moss blob'?'plip':ground,a.x,weight);
+    if(a.load==='ore'&&ready('ore',t,1.5))emit('ore',a.x,.42);
+  }
+  function step(w,cam,width,lag=0){
+    if(!enabled||w.tick<=lastTick)return;
+    const t=clock(),running=ctx.state==='running';
+    if(!media&&!running)return;
+    if(w.tick!==lastTick+1){motion.clear();millPhase=undefined}
+    const at=running?tickTime(w.tick,w.speed,lag):0;
+    if(!running){lastTick=w.tick;lastSpeed=0}
+    const emit=(k,x,level)=>cue(k,x,cam,width,w.speed,at,effects,level);
+    const wild=(k,x,level)=>cue(k,x,cam,width,w.speed,at,wildlife,level);
+    if(weatherVolume&&w.tick===w.lightning){
+      const pan=Glenmoss.clamp(2*((w.strikeX??cam)-cam)/width,-.8,.8);
+      if(media)media.phrase(ambience,pan,3.8,thunder);
+      else thunder(voices(ambience,pan,1,at));
+    }
     if(w.festival)for(const s of w.festival.shots){
+      if(w.tick===s.launch-5)emit('fuse',s.x);
       if(w.tick===s.launch)emit('rocket',s.x);
       if(w.tick===s.burst)emit('firework',s.cx);
     }
+    if(w.court?.wed===w.tick)emit('wedding',w.court.x);
+    if(w.funeral?.quiet===1&&ready('funeral',t,8))emit('funeral',w.funeral.x);
     for(const a of w.actors){
+      if(a.croak===w.tick&&ready('croak',t,1.35))wild('Frog',a.x);
+      if(a.startled===w.tick&&a.hurt!==w.tick&&ready('startle',t,.25))wild(a.kind,a.x);
       if(a.alarm===w.tick)emit('alarm',a.x);
       if(a.task?.fallTick===w.tick)emit('collapse',a.x);
-      if(a.swing!==w.tick)continue;
-      if(a.group==='person'){
-        if(a.style===3)emit('crossbow',a.x);
-        else {
-          const job=a.swingJob||a.task?.job;
-          // Watering already emits a drop effect below.
-          if(job&&job!=='water'&&job!=='eat')emit(job,a.x);
-        }
-      }else if(a.group==='monster')emit(a.kind==='Stone brute'?'brute':'monster',a.x);
+      if(a.leap===w.tick)wild('plip',a.x);
+      if(a.shot===w.tick-7&&!a.down&&!a.inside)emit('reload',a.x);
+      if(a.task?.job==='fish'&&a.task.work===1)emit('cast',a.x);
+      if(a.task?.job==='collect'&&a.task.work===1)emit('gather',a.x);
+      if(a.task?.job==='rescue'&&a.task.work===1)emit('aid',a.x,.63);
+      if(a.swing===w.tick){
+        if(a.group==='person'){
+          const job=a.shot===w.tick?'crossbow':a.swingJob||a.task?.job;
+          if(job&&job!=='water')emit(job,a.x);
+        }else if(a.group==='monster')emit(a.kind,a.x);
+      }
+      if(a.id!==undefined)movement(w,a,motion.get(a.id),t,emit,wild,cam,width);
+    }
+    if(motion.size>w.actors.length){
+      const live=new Set(w.actors.map(a=>a.id));
+      for(const id of motion.keys())if(!live.has(id))motion.delete(id);
     }
     for(const f of w.fx){
       if(f.t!==w.tick)continue;
-      if(f.type==='drop')emit('splash',f.x);
+      if(f.sound){
+        if(Glenmoss.animals.includes(f.sound)||f.sound==='catch'||f.sound==='crunch')wild(f.sound,f.x);
+        else emit(f.sound,f.x);
+      }
+      if(f.type==='drop'&&f.sound!=='Trout')emit('splash',f.x);
       if(f.type==='hit')emit('impact',f.x);
       if(f.type==='poof')emit('fade',f.x);
+      if(f.type==='spark')emit('strike',f.x);
+      if(f.type==='smoke')emit('snuff',f.x);
+      if(f.type==='shingles')emit('shingles',f.x);
+      if(f.type==='bucket')emit('bucket',f.x);
+      if(f.type==='farewell')emit('farewell',f.x);
+      if(f.type==='ember')emit('ignite',f.x,.58);
     }
-    if(!media&&weatherVolume&&w.tick===w.lightning)thunder(voices(ambience,.28,1,at));
+    if(!actionVolume)return;
+    if(w.blades!==undefined){
+      const phase=Math.floor((w.blades+.36)*2/Math.PI)%4;
+      if(millPhase!==undefined&&phase!==millPhase&&ready('mill',t,1.2))emit('mill',220);
+      millPhase=phase;
+    }
+    for(const group of [w.houses,w.trees])for(const b of group||[]){
+      if(b.burnedAt===w.tick)emit(b.type?'timber':'collapse',b.x);
+      // Lightning fires age immediately. Embers land after that tick's fires were counted.
+      if(b.fire&&w.tick%10===0&&(b.fireAge===0||b.fireAge===1&&w.lightning===w.tick))
+        emit('ignite',b.x);
+    }
   }
-  function scene(w){
-    const t=media?performance.now()/1000:now();
-    if(!enabled||(!weatherVolume&&!wildlifeVolume)||t<lastAmbience+.18||(!media&&ctx.state!=='running'))return;
+  // Listen only to active sources. Continuous sounds overlap gently in real
+  // time, so turning up simulation speed never accelerates a call or a fire.
+  function surroundings(w,cam,width,t,night){
+    const nearby=a=>Math.abs(a.x-cam)<width*.59;
+    const play=(key,a,bus,amount)=>cue(key,a.x,cam,width,1,now()+lead,bus,amount);
+    if(actionVolume){
+      let fire;
+      for(const group of [w.trees,w.houses])for(const a of group||[]){
+        if(a.fire&&nearby(a)&&(!fire||Math.abs(a.x-cam)<Math.abs(fire.x-cam)))fire=a;
+      }
+      if(fire&&ready('fire',t,.49))play('flames',fire,effects,fire.fire>30?1.15:.89);
+    }
+    for(const a of w.actors||[]){
+      if(a.dead||a.resting||a.hidden||a.inside||a.down||a.depth||!nearby(a))continue;
+      if(a.group==='animal'){
+        if(!wildlifeVolume||a.flight||a.travel!==undefined||
+           !['Bluebird','Sheep','Hen','Boar','Fox','Squirrel','Deer'].includes(a.kind))continue;
+        // Stagger the residents, leaving room for quieter sounds between calls.
+        const key='call:'+a.kind;
+        if(!due.has(key))due.set(key,t+.3+Math.random()*7);
+        if(t>=due.get(key)&&ready('animal',t,1.4+Math.random()*1.4)){
+          due.set(key,t+8+Math.random()*15);
+          play(a.kind,a,wildlife,.83);
+        }
+      }else if(actionVolume&&a.group==='monster'){
+        if(!a.retreat&&a.swing!==w.tick&&ready('growl',t,3.1+Math.random()*3.2))
+          play(a.kind,a,effects,.58);
+      }else if(actionVolume&&a.group==='person'){
+        if(night&&a.age>=18&&!a.vigil&&a.task?.job!=='douse'&&ready('torch',t,1.2+Math.random()*2))
+          play('torch',a,effects,.7);
+        if(a.fear||a.vigil||a.move||a.task?.job==='rescue')continue;
+        const partner=w.actors.find(b=>b!==a&&b.group==='person'&&!b.inside&&!b.depth&&
+          !b.down&&!b.fear&&Math.abs(a.x-b.x)<28);
+        if(partner&&ready('voices',t,4+Math.random()*4))
+          play(a.age<13||partner.age<13?'child':'talk',a,effects,.9);
+      }
+    }
+  }
+  function scene(w,cam=0,width=548){
+    const t=clock();
+    if(!enabled||(!weatherVolume&&!wildlifeVolume&&!actionVolume)||t<lastAmbience+.18||(!media&&ctx.state!=='running'))return;
     lastAmbience=t;
     const storm=w.weather==='Storm',wet=storm||w.weather==='Rain',breezy=w.weather==='Wind';
     const night=Glenmoss.dark(w);
+    surroundings(w,cam,width,t,night);
     const breeze=breezy?.36:storm?.32:.125,rustle=breezy?.058:night?.009:.022;
     const rainfall=storm?.205:wet?.131:0;
     if(media){
@@ -5563,11 +6028,13 @@ function createGlenmossAudio(onFallback=()=>{}){
     }else{
       wind(breeze,1.35);leaves(rustle,1.1);rain(rainfall,1.05);
     }
+    // Keep distant birds softer than the calls of the nearby flock.
     if(!wildlifeVolume||wet||t+(media?0:.5)<nextChirp)return;
     const at=media?t:Math.max(t+lead,nextChirp),pan=Math.random()*1.55-.77;
+    const level=night?1:.5;
     nextChirp=at+2.8+Math.random()*5;
-    if(media)media.phrase(wildlife,pan,1.35,v=>birdsong(v,night));
-    else birdsong(voices(wildlife,pan,1,at),night);
+    if(media)media.phrase(wildlife,pan,1.35,v=>birdsong(v,night),level);
+    else birdsong(voices(wildlife,pan,level,at),night);
   }
   function birdsong({call},night){
     if(night){
@@ -5607,6 +6074,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     active(on){
       if(enabled===on)return;
       enabled=on;lastSpeed=0;level(mix,on?.78:0,.03);
+      if(!on){motion.clear();millPhase=undefined}
       player?.volume(on?waterVolume*.78:0);media?.update();
     },
     step,scene
@@ -6506,7 +6974,10 @@ function createGlenmossAudio(onFallback=()=>{}){
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
   let audio=null,muted=true;
-  const volumes=[viewSettings.volume??.54,viewSettings.effects??.62,viewSettings.waterfall??viewSettings.volume??.54,viewSettings.wildlife??viewSettings.volume??.54];
+  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
+  // Preserve explicit levels (including zero) and migrate the original combined slider.
+  const volumes=sliders.map(s=>viewSettings[s.id]??
+    (s.id!=='effects'?viewSettings.volume:undefined)??Number(s.defaultValue)/100);
   const buffered=$('#buffered');
   buffered.checked=viewSettings.buffered??(/Firefox\//.test(navigator.userAgent)&&/Linux/.test(navigator.platform));
   buffered.onchange=()=>{
@@ -6514,7 +6985,6 @@ function createGlenmossAudio(onFallback=()=>{}){
     store('settings',viewSettings);
     if(audio){audio.setBuffered(buffered.checked);if(!muted)setSound(true)}
   };
-  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
   function mixAudio(){
     audio?.setVolumes(...volumes);
     audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready);
@@ -6530,7 +7000,9 @@ function createGlenmossAudio(onFallback=()=>{}){
         audio.setBuffered(buffered.checked);
       }catch{note('Web Audio is unavailable in this browser');return}
       if(!volumes.some(Boolean)){
-        volumes[0]=volumes[2]=volumes[3]=.54;volumes[1]=.62;initSliders();
+        // If every slider is at zero, leave the two continuous layers off.
+        for(const i of [1,3])volumes[i]=viewSettings[sliders[i].id]=Number(sliders[i].defaultValue)/100;
+        initSliders();
       }
     }
     muted=!on;viewSettings.sound=on;
@@ -6620,7 +7092,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       dirty=false;
     }
     if(frame++%5===0){update();tooltip()}
-    if(audio&&!muted&&ready&&!w.paused)audio.scene(w);
+    if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,world.width);
   }
   resize();update();
   setInterval(checkCalendar,1000);

@@ -1183,7 +1183,6 @@ const Paint=(()=>{
     Sheep:['...wwwwww....','..wwwwwwww...','.wwsswwww####','wsswwwww#bbb#','wwwwwwwwb##bw','.wsswwwssbb#.','..#######....'],
     Squirrel:['..####....','.#rooo#...','#ro#####..','#oo#oo##o#','#oo#owww#.','.#roooo#..','..#####...'],
     Boar:['...#####..#..','..#rbbbb##b#.','.#rrbbbbbbb##','#bbbbbbb##bpp','.bbbbbbswww##','..########...'],
-    Frog:['.gg.gg.','.##g##.','#ggggg#','.gyyyg.','..###..'],
     Bluebird:['....####..','..##cccc#.','.#dcc##ccy','ccddccww#.','.#ddcww#..','..#####...','...y.y....'],
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
@@ -1204,6 +1203,13 @@ const Paint=(()=>{
     }
     const s=critters[k],x=-F(s[0].length/2),y=-s.length;
     sprite(s,pal,x,y);
+    if(k==='Frog'&&!a.move&&a.croak!==undefined){
+      const age=t-a.croak*Glenmoss.step;
+      if(age>=0&&age<.8){
+        const r=1+Math.abs(S(age*2.5*PI));
+        oval(2,-1.5,r,r,'#779445');oval(2,-1.5,r-.6,r-.6,'#e0da87');
+      }
+    }
     if(k==='Bluebird')rect(-3,-4,4,R(4*S(t*15)),'#2f78bc');
     if(a.move&&['Deer','Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
       const u=k==='Hen'?'#e79235':ink;
