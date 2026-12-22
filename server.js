@@ -8,13 +8,30 @@ const bundle=require('./bundle');
 const port=Number(process.env.PORT||3000);
 const host=process.env.HOST||'127.0.0.1';
 const standalone=process.argv.includes('--standalone');
+const enableMcp=process.argv.includes('--mcp');
+if(enableMcp&&(standalone||!['127.0.0.1','localhost','::1'].includes(host))){
+  console.error('MCP requires the shared Node.js server with a loopback HOST.');
+  process.exit(1);
+}
+if(enableMcp){
+  try{require.resolve('@modelcontextprotocol/sdk/server/mcp.js');require.resolve('zod')}
+  catch{
+    console.error('Install the optional MCP tools with npm ci, then run npm run mcp.');
+    process.exit(1);
+  }
+}
+// Keep the default server and standalone viewer dependency-free.
+const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w});
 const page=bundle(!standalone);
 const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,'valley.json'));
 let w, timer, last, fraction=0;
 function persist(){
   if(!w)return;
   try{
-    fs.writeFileSync(save+'.new',JSON.stringify(w));
+    // A session can end without notice. Persist its work, never a visitor
+    // that no client will be able to control after a restart.
+    const snapshot={...w,actors:w.actors.filter(a=>!a.agent)};
+    fs.writeFileSync(save+'.new',JSON.stringify(snapshot));
     fs.renameSync(save+'.new',save);
   } catch(err){console.error('Unable to save',err.message)}
 }
@@ -47,6 +64,7 @@ const server=http.createServer((req,res)=>{
   try{url=new URL(req.url,'http://localhost')}catch{return send(400,'text/plain','Bad request')}
   if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))return send(200,'text/html',page);
   if(req.method==='GET'&&url.pathname==='/favicon.ico')return send(204,'image/png','');
+  if(mcp&&url.pathname==='/mcp')return mcp(req,res);
   if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
     if(req.method==='POST'&&(req.headers['x-glenmoss']!=='watch'||req.headers['sec-fetch-site']==='cross-site'))return send(403,'text/plain','Forbidden');
     try{
@@ -84,7 +102,11 @@ const server=http.createServer((req,res)=>{
   }
   send(404,'text/plain','Not found');
 });
-server.listen(port,host,()=>console.log('Glenmoss is ready at http://'+host+':'+port));
+server.listen(port,host,()=>{
+  const base='http://'+(host==='::1'?'[::1]':host)+':'+server.address().port;
+  console.log('Glenmoss is ready at '+base);
+  if(mcp)console.log('MCP · '+base+'/mcp');
+});
 for (const signal of ['SIGINT','SIGTERM']){
   process.on(signal,()=>{clearInterval(timer);persist();server.close();process.exit(0)});
 }

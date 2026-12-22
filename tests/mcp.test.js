@@ -1,0 +1,130 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const os=require('node:os');
+const fs=require('node:fs');
+const http=require('node:http');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const {setTimeout:delay}=require('node:timers/promises');
+const {Client}=require('@modelcontextprotocol/sdk/client/index.js');
+const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
+const {endpoint}=require('../mcp/http');
+const v=require('../src/world');
+const token='temporary-test-world';
+const auth={Authorization:'Bearer '+token};
+
+async function valley(t,enabled=true){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-test-'));
+  const save=path.join(dir,'valley.json'),w=v.create(1);
+  w.paused=true;
+  fs.writeFileSync(save,JSON.stringify(w));
+  const child=spawn(process.execPath,[require.resolve('../server'),...(enabled?['--mcp']:[])],{
+    env:{...process.env,GLENMOSS_SAVE:save,GLENMOSS_MCP_TOKEN:token,PORT:'0',HOST:'127.0.0.1'},
+    stdio:['ignore','pipe','inherit']
+  });
+  t.after(async()=>{
+    if(child.exitCode===null&&child.signalCode===null){child.kill();await once(child,'exit')}
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  const line=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Server stopped')})]);
+  const url=String(line[0]).split('\n')[0].split(' ').at(-1);
+  return {url,save,snapshot:async()=>await (await fetch(url+'/world')).json()};
+}
+async function connect(t,url,stdio=false){
+  const transport=stdio?new StdioClientTransport({
+    command:process.execPath,args:[require.resolve('../mcp/stdio')],
+    env:{PORT:new URL(url).port,GLENMOSS_MCP_TOKEN:token,HOST:'127.0.0.1'}
+  }):new StreamableHTTPClientTransport(new URL(url+'/mcp'),{requestInit:{headers:auth}});
+  const client=new Client({name:'glenmoss-tests',version:'1'});
+  await client.connect(transport);
+  const close=async()=>{
+    if(!stdio&&transport.sessionId)await transport.terminateSession().catch(()=>{});
+    await client.close();
+  };
+  t.after(close);
+  const call=async(name,args={},error=false)=>{
+    const r=await client.callTool({name,arguments:args});
+    assert.equal(!!r.isError,error,r.content[0].text);
+    if(!error)assert.deepEqual(r.structuredContent,JSON.parse(r.content[0].text));
+    return r.structuredContent;
+  };
+  return {call,client,transport,close};
+}
+
+test('MCP is opt-in, checks origin and optional bearer token, and rejects unknown sessions',async t=>{
+  const normal=await valley(t,false);
+  assert.equal((await fetch(normal.url+'/mcp')).status,404);
+  const {url}=await valley(t);
+  const req=headers=>fetch(url+'/mcp',{method:'POST',body:'{}',headers});
+  assert.equal((await req({})).status,401);
+  assert.equal((await req({...auth,Origin:'https://elsewhere.example'})).status,403);
+  assert.equal((await req({...auth,'mcp-session-id':'not-a-session'})).status,404);
+  assert.equal((await req(auth)).status,400);
+});
+
+test('HTTP and stdio visitors share one valley, never one identity or job reservation',async t=>{
+  const {url,snapshot,save}=await valley(t);
+  const a=await connect(t,url),b=await connect(t,url,true);
+  const expected=['get_resources','get_status','list_duties','login','logout','select_duty'];
+  for(const {client} of [a,b]){
+    assert.deepEqual((await client.listTools()).tools.map(o=>o.name).sort(),expected);
+  }
+  await a.call('select_duty',{duty:'guard'},true);
+  for(const name of ['',' <name> ','Pip','Frog','A'.repeat(21)])await a.call('login',{name},true);
+  const login=await a.call('login',{name:'Nova'});
+  assert.equal(login.villager.state,'arriving');
+  assert.equal(login.clock.paused,true);
+  await a.call('login',{name:'Nova'});
+  await a.call('login',{name:'Imposter'},true);
+  await b.call('login',{name:'nova'},true);
+  await b.call('login',{name:'Étoile'});
+  const res=await b.call('get_resources');
+  assert.equal(res.visitors,2);
+  assert.equal(res.residents,3);
+  assert.deepEqual(res.stores,{food:10,wheat:0,timber:5,iron:2});
+  const available=await b.call('list_duties');
+  assert.ok(available.duties.some(job=>job.id==='build'));
+  await a.call('select_duty',{duty:'build'});
+  await b.call('select_duty',{duty:'build'},true);
+  await b.call('select_duty',{duty:'guard',id:1},true);
+  await b.call('select_duty',{duty:'guard'});
+  assert.equal((await a.call('get_status')).villager.duty,'build');
+  assert.equal((await b.call('get_status')).villager.duty,'guard');
+  const w=await snapshot();
+  assert.equal(w.actors.filter(p=>p.agent).length,2);
+  assert.ok(!JSON.stringify(w).includes(a.transport.sessionId));
+  // A save preserves the village work, without reviving disconnected agents.
+  await fetch(url+'/world?paused=true',{method:'POST',headers:{'X-Glenmoss':'watch'}});
+  const loaded=v.restore(JSON.parse(fs.readFileSync(save,'utf8')));
+  assert.ok(!loaded.actors.some(p=>p.agent));
+  assert.equal(loaded.next,w.next);
+  await b.call('logout');
+  assert.equal((await b.call('get_status')).villager.state,'not_logged_in');
+  await a.close();
+  assert.ok(!(await snapshot()).actors.some(p=>p.agent));
+  await b.call('login',{name:'Nova'});
+  await b.close();
+  assert.ok(!(await snapshot()).actors.some(p=>p.agent));
+});
+
+test('a dead visitor can rejoin and abandoned HTTP sessions release their workers',async t=>{
+  const w=v.create(121);
+  const server=http.createServer(endpoint(()=>w,{token,idleMs:600}));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections()});
+  const a=await connect(t,'http://127.0.0.1:'+server.address().port);
+  await a.call('login',{name:'Quill'});
+  const p=w.actors.find(a=>a.agent);
+  p.down=1;p.life=0;
+  v.tick(w);
+  assert.equal((await a.call('get_status')).villager.state,'dead');
+  await a.call('list_duties',{},true);
+  await a.call('login',{name:'Quill'});
+  assert.ok(w.actors.some(b=>b.agent&&b.id!==p.id));
+  for(let i=0;i<40&&w.actors.some(a=>a.agent);i++)await delay(50);
+  assert.ok(!w.actors.some(a=>a.agent));
+});

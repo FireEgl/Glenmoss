@@ -126,7 +126,7 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #focus #drop{flex:none}
 #focus{bottom:calc(var(--gap) + var(--h) + 14px);left:50%;transform:translateX(-50%);gap:12px;padding:8px 10px;min-width:270px;max-width:calc(100vw - 2 * var(--gap))}
 #face{width:48px;height:48px;background:#fff1;border-radius:9px}
-#who{font-size:16px;color:var(--gold)}
+#who{font-size:16px;color:var(--gold);overflow-wrap:anywhere}
 #action{font-size:13px;margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #drop{margin-left:auto}
 #hint,.name,#notice{position:fixed;pointer-events:none;border-radius:9px;color:white;font-size:14px;line-height:1.5;background:#141c31ed;padding:7px 12px;text-align:center;transform:translate(-50%,-100%)}
@@ -198,6 +198,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #threat svg{width:16px;height:16px;display:block;color:var(--gold)}
 #danger{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .name{white-space:nowrap}
+.row.visitor,.name.visitor{color:#74f8eb;background-color:#272452ee}
+.row.visitor:hover{background-color:#373464}
+.row.visitor>div:nth-child(2){overflow-wrap:anywhere}
+.row.visitor .small{color:#d3ccf9}
 @media(max-width:780px),(max-height:490px){#threat,#fireworkView{top:calc(var(--gap) + 57px);height:36px;font-size:13px}}
 @media(max-width:570px){#threat,#fireworkView{top:calc(var(--gap) + 50px);height:34px;font-size:12px}}
 #world.fitted{cursor:default}

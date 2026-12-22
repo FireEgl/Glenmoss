@@ -211,6 +211,15 @@
       }
       if(!ready)lastCollapse=fresh.mine.blockage?.t;
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
+      // MCP tools can change visitors while the simulation clock is paused.
+      const guests=fresh.actors.filter(a=>a.agent);
+      const joined=guests.filter(a=>!w.actors.some(p=>p.agent&&p.id===a.id));
+      if(ready&&joined.length){
+        const who=joined.length===1?joined[0].kind:joined.length+' AI villagers';
+        note(who+' joined · Follow in Journal → Village',4500);
+      }
+      if(joined.length||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty)))
+        lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp)fraction=0;
       if(hasError)note('Reconnected to Glenmoss');
@@ -519,9 +528,15 @@
   }
   function identity(a){
     if(a.group==='monster')return a.kind+' · '+a.life+' HP';
+    if(a.agent)return a.kind+' · AI villager';
     return a.role?a.kind+' · '+a.role+' · '+a.age:a.kind;
   }
   function familyDetail(p){
+    if(p.agent){
+      const {food,grain,wood,ore}=p.delivered;
+      const loads=[food&&food+' food',grain&&grain+' wheat',wood&&wood+' timber',ore&&ore+' iron'].filter(Boolean);
+      return p.action+(loads.length?'\nDelivered '+loads.join(' · '):'');
+    }
     const mate=people().find(a=>a.id===p.spouse);
     const pair=w.family.match?.pair;
     const date=pair?.includes(p.id)&&people().find(a=>a.id!==p.id&&pair.includes(a.id));
@@ -627,7 +642,7 @@
     while(layer.children.length>visible.length)layer.lastChild.remove();
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
-      b.className='name';b.textContent=a.kind+' · '+a.action;b.style.left=sx(a.x)+'px';b.style.top=sy(Paint.pose(a,t)-(a.fear?45:28))+'px';
+      b.className=a.agent?'name visitor':'name';b.textContent=a.kind+' · '+a.action;b.style.left=sx(a.x)+'px';b.style.top=sy(Paint.pose(a,t)-(a.fear?45:a.agent?39:28))+'px';
     });
   }
   function clock(hour){
@@ -779,6 +794,7 @@
     const title=s=>{const g=document.createElement('div');g.className='group';g.textContent=s;list.append(g)};
     const row=(name,detail,symbol,fn)=>{
       const b=document.createElement(fn?'button':'div');b.className='row';
+      if(symbol?.agent)b.classList.add('visitor');
       if(fn)b.onclick=()=>fn();
       const art=document.createElement('div');art.className='symbol';
       if(typeof symbol==='string')art.innerHTML=icon(symbol);
@@ -798,6 +814,11 @@
     }else if(tab==='Village'){
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
+      const guests=people().filter(a=>a.agent);
+      if(guests.length){
+        for(const p of guests)row(identity(p),familyDetail(p),p,()=>follow(p));
+        title('Village');
+      }
       row('Nighttime monster arrivals',Math.round(Glenmoss.monsterPressure(w)*100)+'% of the full village rate','shield');
       row('Iron mine · '+w.mine.ore+' iron in stores',mineReport()+'\n1 iron per build, rebuild or repair','mine',viewMine);
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
@@ -814,10 +835,11 @@
         const p=tending(l);
         row(l.name,lampStatus(l),'lantern',()=>p?follow(p):pointAt(l.x));
       }
-      title(people().length+' villagers');
-      for(const p of people())row(identity(p),p.action,p,()=>follow(p));
+      const residents=people().filter(p=>!p.agent);
+      title(residents.length+' villagers');
+      for(const p of residents)row(identity(p),p.action,p,()=>follow(p));
     }else if(tab==='Families'){
-      const living=people().sort((a,b)=>a.generation-b.generation||b.age-a.age);
+      const living=people().filter(p=>!p.agent).sort((a,b)=>a.generation-b.generation||b.age-a.age);
       let generation=0;
       for(const p of living){
         if(p.generation!==generation){generation=p.generation;title('Generation '+generation)}

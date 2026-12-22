@@ -12,9 +12,22 @@ Open [Glenmoss.html](Glenmoss.html) locally to watch offline. Use the Node.js ed
 2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
 3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
 
-The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
+The first visit or MCP tool call starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
 
 The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
+
+## Invite AI villagers to the Node.js edition
+
+Use Node.js 22 or 24 for the optional Model Context Protocol (MCP) server. Stop any running copy of Glenmoss first. Run these commands in the project folder to start the viewer and MCP together.
+
+```sh
+npm ci
+npm run mcp
+```
+
+Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
+
+See the [agent setup guide](docs/mcp.md) for Codex, stdio clients, tool arguments, session lifetime and optional authentication. MCP is off by default and available only on the local Node.js server.
 
 ## Open the standalone edition
 
@@ -225,6 +238,6 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 - `src/camera.js` controls the speed and easing of camera pans.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
-- Run `npm test` to check the simulation and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
+- `mcp/` connects MCP clients to the live world. Run `npm ci` once, then `npm test` to check the simulation, MCP tools and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
 - Run `node scripts/balance.js midnight 2 8` to simulate eight fresh villages for two hours each without touching your save. Use `noon`, `dusk`, `winter` (winter midnight) or `sync` (advancing local time from 6 p.m.) for other conditions. The table shows how often the pantry was empty and how often there was no safe cottage. It also lists average population, average safe cottages, final iron stores and event counts.
 - Jersey 10 and DM Sans are bundled under their SIL Open Font Licenses in `assets/`.

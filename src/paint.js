@@ -982,10 +982,18 @@ const Paint=(()=>{
   const defending=a=>a.action==='Defending the village'||a.action==='Running into range';
   const running=a=>a.move&&((a.fear&&!a.inside)||defending(a)||a.task?.job==='rescue');
   const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
+  // The wandering crystal stays visible above tools and the mining helmet.
+  function visitorCrystal(a,t){
+    const y=-34+R(1.5*S(3*t+a.id));
+    glow(0,y+4,12,'#57fff4a0');
+    sprite(['...#...','..#w#..','.#wcc#.','#wcccb#','.#cbb#.','..#b#..','...#...'],
+      {'#':'#22194b',w:'#ffffff',c:'#69fff3',b:'#288ed9'},-3,y);
+    if(S(t*4+a.id)>.5)dot(5,y+1,'#f5fffc');
+  }
   function person(a,t){
     if(a.age<13)return youngster(a,t);
     if(a.age<18)ctx.scale(.88,.88);
-    const k=a.style%8, [,,shirt,trim]=outfits[k];
+    const k=a.agent?7:a.style%8, [,,shirt,trim]=outfits[k];
     const [hair,light]=a.age>=60?['#9c99a5','#ffefd9']:outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=t*strideRate(a),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
@@ -999,6 +1007,7 @@ const Paint=(()=>{
       ctx.translate(R(bend*.9),R(bend*1.1));
     }
     const pal={'#':ink,h:hair,H:light,a:shirt,A:trim,s:tan?'#cc7549':'#f59e63',S:tan?'#f29f64':'#ffce88',p:'#da644b',w:'#fff6cf',b:'#694137',o:'#ffbe36',y:'#fff77a',d:'#473149'};
+    if(a.agent)Object.assign(pal,{a:'#6146c4',A:'#a583ff',v:'#362678',c:'#4efaea',C:'#edffff'});
     const stride=a.move?R(S(pace)*(run?2.8:1.6)):0;
     for(let j of [-1,1]){
       let x=j*(2+stride)-2,y=-4-(a.move&&stride*j>0?1:0);
@@ -1008,6 +1017,12 @@ const Paint=(()=>{
     ctx.save();ctx.translate(-6+(run||helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
     // Shift the head down by whole pixels to keep the bowed pose crisp.
     const bow=a.vigil?2+R(S(t*2+a.id)*.65):0;
+    if(a.agent){
+      // A violet travelling cloak with a turquoise hem and two tails.
+      const sway=a.move?R(1.5*S(pace)):0;
+      sprite(['.....#####','....#Aaaa#','....#aaav#','...#Aaaav#','...#aavvv#',
+        '..#Aaavva#','..#aavva#.', '.#ccccca#.','#vav##va#.','###...##..'],pal,-4+sway,9);
+    }
     sprite([
       '...#aAAAa#..',
       '..#aaaAaa#..',
@@ -1041,6 +1056,14 @@ const Paint=(()=>{
     if(a.age>=50){rect(2,4,2,3,'#c1bcca');dot(3,4,'#fff2db')}
     if(a.age>=60){line(4,5,8,5,'#eee0c4');dot(7,6,ink);dot(6,7,'#c4745c')}
     if(k===5)sprite(['....####....','..##oooo##..','.#oyyyyyo#..','.#ooooooo##.','############'],pal,0,-2);
+    if(a.agent){
+      if(a.task?.job!=='mine')sprite([
+        '....######....','...#AAAAaa#...','..#AAaaaaaa#..','.#Aaaaaaccca#.',
+        '.#aaaaccvvvv#.','#Aaavc#.....#.','#aavc#.......','#avvc#.......',
+        '#avvc#.......','.#vvc#.......','.#vvc#.......','..###........'
+      ],pal,-1,-3);
+      rect(2,10,8,2,ink);rect(3,10,6,1,pal.c);dot(7,10,pal.o,2);dot(7,10,pal.w);
+    }
     if(a.cause){
       rect(7,5,2,1,pal.S);rect(7,6,3,1,ink);
     }
@@ -1051,7 +1074,7 @@ const Paint=(()=>{
     }
     rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);
     const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!defending(a);
-    const armed=k===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
+    const armed=a.style===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
     if(a.vigil){
       // Fold both hands around a white flower.
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
@@ -1271,6 +1294,7 @@ const Paint=(()=>{
       person(a,t);
       if(torch)drawTorch(a,t,torch);
       if(a.task?.job==='mine')miner(a,t);
+      if(a.agent&&!a.down&&!a.fear&&!a.vigil)visitorCrystal(a,t);
       if(a.fear&&(a.move||t*10-a.fear.since<20)){
         const lift=R(2*Math.abs(S(t*7)));
         sprite(['.####.','#wwwy#','#wyyy#','#yyyo#','#yyyo#','.yyo#.','.####.','......','.####.','.yyo#.','.yyo#.','.####.'],
@@ -1564,6 +1588,7 @@ const Paint=(()=>{
         spill(x,y,54,46,wispLight,.61*pulse);
         spill(x,G(x),44,12,wispLight,.68*strength*pulse);
       }else if(a.group==='person'){
+        if(a.agent&&!a.fear&&!a.vigil)spill(x,pose(a,t)-27,22,21,wispLight,.55);
         if(a.task?.job==='mine'){
           const y=a.depth&&pos?R(pos.depth):pose(a,t);
           spill(x+a.dir*10,y-17,30,25,warmLight,.34);

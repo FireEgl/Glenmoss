@@ -1,0 +1,98 @@
+'use strict';
+const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
+const {z}=require('zod');
+const {version}=require('../package.json');
+const v=require('../src/world');
+
+const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
+  'Use select_duty with an available id. Work continues between calls. Check get_status to see actual progress. '+
+  'Do not poll continuously. Call logout when leaving the valley.';
+const tools={
+  login:{
+    description:'Join this valley as one new villager. Pick a unique name of 1–20 characters starting with a letter.',
+    input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
+  },
+  list_duties:{
+    description:'List duties your villager can choose right now. Other workers, time, danger and stock levels affect the list.',
+    readOnly:true
+  },
+  select_duty:{
+    description:'Set a standing duty by id from list_duties. The villager performs it in the world and handles emergencies, meals and rest. Use auto for ordinary village work.',
+    input:{duty:z.string().min(1).max(32)}
+  },
+  get_resources:{
+    description:'Inspect stores, fields, trees, mine access, threats and projects. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
+    readOnly:true
+  },
+  get_status:{
+    description:'Check your villager, assignment, current action, health, cargo, completed deliveries and village clock. If dead, login again for a new visit.',
+    readOnly:true
+  },
+  logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
+};
+function serverFor(call){
+  const server=new McpServer({name:'glenmoss',version},{instructions});
+  for(const [name,spec] of Object.entries(tools)){
+    server.registerTool(name,{
+      description:spec.description,inputSchema:z.strictObject(spec.input||{}),
+      annotations:{readOnlyHint:!!spec.readOnly,destructiveHint:name==='logout',openWorldHint:false}
+    },args=>call(name,args));
+  }
+  return server;
+}
+
+function reply(data){
+  return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,...(data.error?{isError:true}:{})};
+}
+function status(a){
+  if(!a)return {state:'not_logged_in'};
+  if(a.dead)return {state:'dead',name:a.kind};
+  return {name:a.kind,state:a.down?'wounded':a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
+    duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
+    health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.round(a.hunger),
+    carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
+    delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
+    cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
+}
+// Ownership lives only in this transport session. Neither a villager id nor a
+// display name, both visible in the viewer, is a credential.
+function villageSession(getWorld){
+  let visitor;
+  function leave(){
+    if(visitor&&!visitor.dead)v.leaveVillage(getWorld(),visitor);
+    visitor=null;
+  }
+  const server=serverFor((name,args)=>{
+    const w=getWorld();
+    const minutes=Math.floor(v.time(w)*60+.00001);
+    const time=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':');
+    const clock={tick:w.tick,day:v.day(w),time,dark:v.dark(w),weather:w.weather,
+      season:v.season(w),paused:w.paused,speed:w.speed,locked:!!w.timeLock};
+    const result=extra=>reply({clock,villager:status(visitor),...extra});
+    if(name==='get_resources')return result(v.resources(w));
+    if(name==='get_status')return result();
+    if(name==='logout'){leave();return result()}
+    if(name==='login'){
+      const display=args.name.normalize('NFC').replace(/ +/g,' ');
+      const match=s=>s.toLowerCase()===display.toLowerCase();
+      if(visitor&&!visitor.dead){
+        if(match(visitor.kind))return result();
+        return result({error:'This session already has a villager. Log out before changing names.'});
+      }
+      if(w.actors.some(a=>match(a.kind))||Object.keys(v.species).some(match))
+        return result({error:'Name taken. Pick a different villager name.'});
+      if(w.actors.filter(a=>a.agent).length>=6)return result({error:'All six visiting places are occupied.'});
+      visitor=v.joinVillage(w,display);
+      return result();
+    }
+    if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
+    if(name==='select_duty'&&v.selectDuty(w,visitor,args.duty))return result();
+    const jobs=v.dutyTasks(w,visitor);
+    const duties=Object.entries(jobs).map(([id,t])=>({id,description:t.label,x:t.x}));
+    const info=duties.length?{}:{reason:'Finish the current activity or recover before switching duties.'};
+    if(name==='select_duty')info.error='Duty unavailable. Choose from the current list or try again later.';
+    return result({duties,...info});
+  });
+  return {server,leave};
+}
+module.exports={serverFor,villageSession};
