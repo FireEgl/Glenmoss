@@ -104,10 +104,20 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .row .link{margin-left:auto;color:#afc2dc}
 .row .link svg{width:16px}
 .group{padding:12px 5px;color:var(--gold)}
+#life,.back{font-size:13px;color:var(--gold);gap:6px;padding:7px 9px;white-space:nowrap}
+#life{background:#ffdb7915;flex:none}
+#life:hover,.back:hover{background:#ffdb7929}
+#life svg{width:17px;height:17px}
+.back{margin-bottom:7px}
+.totals{display:flex;flex-wrap:wrap;column-gap:16px;row-gap:6px;padding:10px 6px;background:#ffffff09;border-radius:8px}
+.totals span{display:flex;gap:5px;align-items:center;font-size:12px;color:#ccdbeb}
+.totals strong{font-size:14px;font-weight:600;color:#a3f4cb}
+#focus>div{min-width:0}
+#focus #drop{flex:none}
 #focus{bottom:calc(var(--gap) + var(--h) + 14px);left:50%;transform:translateX(-50%);gap:12px;padding:8px 10px;min-width:270px;max-width:calc(100vw - 2 * var(--gap))}
 #face{width:48px;height:48px;background:#fff1;border-radius:9px}
 #who{font-size:16px;color:var(--gold)}
-#action{font-size:13px;margin:4px 0;white-space:nowrap}
+#action{font-size:13px;margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #drop{margin-left:auto}
 #hint,.name,#notice{position:fixed;pointer-events:none;border-radius:9px;color:white;font-size:14px;line-height:1.5;background:#141c31ed;padding:7px 12px;text-align:center;transform:translate(-50%,-100%)}
 #hint{z-index:1;white-space:nowrap}
@@ -144,7 +154,11 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
   #logo{width:28px;height:28px}
   .tools{gap:4px}
   .tabs{gap:1px}
-  .tabs button{font-size:13px}
+  .tabs button{font-size:clamp(11px,3.25vw,13px)}
+  #focus{gap:5px}
+  #who{font-size:14px}
+  #life{font-size:12px;padding:6px}
+  #life svg{display:none}
   #journal span,#percent{display:none}
   #journal{width:43px;padding:0}
   #book{width:26px;height:26px}

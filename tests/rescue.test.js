@@ -70,6 +70,10 @@ test('only the nearest adult runs to the patient and completes 2.5 seconds of ca
     assert.equal(world.actors[0].down,0);
     assert.equal(world.actors[0].life,4);
     assert.equal(world.stats.rescues,1);
+    assert.equal(world.actors[1].story.rescues,0);
+    assert.equal(world.actors[2].story.rescues,1);
+    assert.match(world.actors[2].story.entries[0].msg,/Saved Rowan/);
+    assert.match(world.actors[0].story.entries[0].msg,/helped back up by Pip/);
     assert.equal(world.stats.deaths,0);
     assert.equal(world.events.filter(e=>e.msg==='Pip helped Rowan back up.').length,1);
   }

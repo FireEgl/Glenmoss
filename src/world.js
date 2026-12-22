@@ -181,6 +181,41 @@ const Vale = (() => {
     w.family.history.unshift(w.events[0]);
     w.family.history.length=Math.min(48,w.family.history.length);
   }
+  // Keep each life separate from the much shorter rolling events feed.
+  // Limit storage for unattended worlds, preserving the opening entry.
+  function memory(w,p,msg,icon='heart'){
+    if(!p?.story)return;
+    const entries=p.story.entries;
+    entries.unshift({msg,icon,...stamp(w)});
+    if(entries.length>48)entries.splice(47,1);
+  }
+  function beginStory(w,p,msg){
+    p.story={entries:[],kills:0,rescues:0,homes:0,repairs:0,iron:0};
+    memory(w,p,msg,'home');
+  }
+  function chapter(w,name,msg,icon,at){
+    const events=w.family.chronicle;
+    events.unshift({name,msg,icon,x:at.x,...stamp(w)});
+    events.length=Math.min(events.length,48);
+    return name;
+  }
+  function recoverStory(w,p){
+    // Match older family records by identity or the known dates of family
+    // milestones. Never attribute an event by a reused first name alone.
+    const births=new Set([p.birthday]);
+    for(const child of p.children||[]){
+      const q=w.actors.find(a=>a.id===child.id);
+      if(q)births.add(q.birthday);
+    }
+    const entries=w.family.history.filter(e=>e.id===p.id||
+      (e.t===p.married&&e.msg.includes(' married at '))||
+      (births.has(e.t)&&e.msg.includes(' welcomed ')));
+    if(p.group==='person'){
+      beginStory(w,p,'Detailed records began at age '+p.age+'.');
+      p.story.since=w.tick;
+      p.story.entries.push(...entries.slice(0,47));
+    }else if(entries.length)p.story={entries};
+  }
   function initLife(w,a,age){
     a.age=age;a.birthday=w.tick-age*yearTicks;
     a.lifespan=72+((Math.imul(a.id,13)+w.seed%17)%17);
@@ -190,8 +225,14 @@ const Vale = (() => {
   function initFamilies(w){
     w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300};
     for(const key of ['marriages','births','deaths','rescues'])w.stats[key]??=0;
-    for(const p of w.actors)if(p.group==='person'&&p.birthday===undefined)
-      initLife(w,p,[29,26,22,41,30,24][p.style]??28);
+    w.family.chronicle??=[];w.family.archive??=[];
+    for(const p of w.actors)if(p.group==='person'){
+      if(p.birthday===undefined)initLife(w,p,[29,26,22,41,30,24][p.style]??28);
+      if(p.story)continue;
+      if(w.tick)recoverStory(w,p);
+      else beginStory(w,p,'Founded Mossvale as a '+p.role.toLowerCase()+', aged '+p.age+'.');
+    }
+    for(const g of w.family.graves)if(!g.story)recoverStory(w,g);
     return w;
   }
   function vacantTrade(people){
@@ -205,6 +246,12 @@ const Vale = (() => {
   }
   function memorial(w,p,people,cause='old age'){
     const mate=people.find(q=>q.id===p.spouse);
+    for(const q of people){
+      if(q===p||q.dead||q.group!=='person')continue;
+      const bond=q===mate?'spouse':q.parents.some(r=>r.id===p.id)?'parent':
+        q.children.some(r=>r.id===p.id)?'child':p.parents.some(r=>q.parents.some(k=>k.id===r.id))?'sibling':null;
+      if(bond)memory(w,q,'Lost their '+bond+' '+p.kind+' to '+(cause==='mine collapse'?'a cave-in':cause)+'.','memorial');
+    }
     if(mate){
       delete mate.spouse;delete mate.married;
       mate.widowed=p.kind;mate.mourning=w.tick+2*yearTicks;
@@ -213,13 +260,65 @@ const Vale = (() => {
     if(w.family.match?.pair.includes(p.id))delete w.family.match;
     p.dead=true;w.stats.deaths++;
     const graves=w.family.graves;
-    const x=[-448,-433,-418][(w.stats.deaths-1)%3];
-    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,x,...stamp(w),cause});
-    graves.length=Math.min(3,graves.length);
+    memory(w,p,'Died '+(cause==='mine collapse'?'in a mine collapse':'of '+cause)+' at '+p.age+'.','memorial');
+    // Never move a headstone while its funeral is pending.
+    const x=[-448,-433,-418,-403,-388,-373].find(x=>!graves.some(g=>g.x===x))??-358;
+    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,story:p.story,x,...stamp(w),cause,pending:true});
+    archiveGraves(w);
     const death=cause==='mine collapse'?' died in a mine collapse at age ':
       cause==='wounds'?' died of wounds at age ':' died of old age at ';
     remember(w,p.kind+death+p.age+'.',graves[0],'memorial');
     if(!p.inside&&!p.depth)effect(w,p,'farewell',18);
+  }
+  function archiveGraves(w){
+    const {graves,archive}=w.family;
+    for(let i=graves.length-1;i>=3;i--)if(!graves[i].pending){
+      const [g]=graves.splice(i,1);
+      archive.unshift(g);
+      archive.length=Math.min(32,archive.length);
+    }
+  }
+  function funeral(w){
+    // Deaths can come in quick succession. Keep the oldest unheld service first.
+    const g=w.family.graves.findLast(g=>g.pending);
+    if(!g||w.tick<g.t+12||w.court)return;
+    const danger=w.houses.some(h=>h.fire)||scorched(w,g.x)||
+      w.actors.some(m=>hostile(m)&&Math.abs(m.x-g.x)<105);
+    if(danger){delete w.funeral;return}
+    const eligible=w.actors.filter(a=>a.group==='person'&&!a.dead&&!a.down&&!a.depth&&
+      !a.fear&&a.age>=2&&a.travel===undefined&&!a.cargo&&!nearbyFoe(w,a)&&
+      !['mine','collect','rescue','douse'].includes(a.task?.job)&&
+      !w.actors.some(m=>hostile(m)&&m.x>Math.min(g.x,a.x)-56&&m.x<Math.max(g.x,a.x)+56));
+    if(!eligible.length){delete w.funeral;return}
+    const f=w.funeral??={id:g.id,x:g.x,name:g.name,start:w.tick,spots:[],quiet:0};
+    // Keep places stable while people arrive from opposite ends of the valley.
+    f.spots=f.spots.map(id=>eligible.some(p=>p.id===id)?id:null);
+    for(const p of eligible)if(!f.spots.includes(p.id)){
+      const empty=f.spots.indexOf(null);
+      f.spots[empty<0?f.spots.length:empty]=p.id;
+    }
+    const present=eligible.filter(p=>p.vigil===g.id);
+    if(!present.length){f.quiet=0;return}
+    if(present.length===eligible.length||w.tick-f.start>380)f.quiet++;
+    if(f.quiet<70)return;
+    delete g.pending;delete w.funeral;
+    g.flowers=true;
+    for(const p of present)memory(w,p,'Mourned '+g.name+' at the graveside.','memorial');
+    const text='The village gathered to mourn '+g.name+'.';
+    remember(w,text,g,'memorial');
+    chapter(w,'Farewell to '+g.name,present.map(p=>p.kind).join(', ')+' · At the graveside','memorial',g);
+    archiveGraves(w);
+  }
+  function attendFuneral(w,a){
+    const f=w.funeral,i=f.spots.indexOf(a.id);
+    if(i<0)return false;
+    const side=i%2?1:-1,x=f.x+side*(16+16*Math.floor(i/2));
+    a.task=null;a.wait=0;
+    if(walk(a,x,28,1)){
+      a.dir=-side;a.vigil=f.id;
+      a.action='Mourning '+f.name;
+    }else a.action='Going to '+f.name+'’s funeral';
+    return true;
   }
   function newBaby(w,a,b,h){
     const child=settler(w,h.x,6+w.stats.births%2);
@@ -227,6 +326,7 @@ const Vale = (() => {
     child.kind=nextName(w);child.role='Baby';child.look=a.look??a.style;
     child.generation=1+Math.max(a.generation,b.generation);
     child.parents=[a,b].map(p=>({id:p.id,name:p.kind}));
+    beginStory(w,child,'Born to '+a.kind+' and '+b.kind+' in cottage '+(h.style+1)+'.');
     child.kin=[[a.id,b.id]];
     for(let i=0;i<3;i++){
       const level=[...new Set([...(a.kin[i]||[]),...(b.kin[i]||[])])];
@@ -236,10 +336,12 @@ const Vale = (() => {
     child.inside=true;child.nursery=h.id;child.action='Sleeping in cottage '+(h.style+1);
     for(const p of [a,b]){
       p.children.push({id:child.id,name:child.kind});
+      memory(w,p,'Welcomed '+child.kind+' with '+(p===a?b:a).kind+'.');
       p.nextBaby=w.tick+9*yearTicks;
       p.home=h.id;
     }
     w.food-=3;w.stats.births++;
+    if(w.stats.births===1)chapter(w,'The first valley birth',child.kind+' was born to '+a.kind+' and '+b.kind+'.','heart',h);
     remember(w,a.kind+' and '+b.kind+' welcomed '+child.kind+' in cottage '+(h.style+1)+'.',h);
     effect(w,h,'heart',56);
   }
@@ -259,11 +361,13 @@ const Vale = (() => {
       }else if(Math.abs(a.x-c.x+8)<=2&&Math.abs(b.x-c.x-8)<=2){
         c.wed=w.tick;
         for(const [p,q] of [[a,b],[b,a]]){
+          memory(w,p,'Married '+q.kind+' at cottage '+(homes.find(h=>h.id===c.home).style+1)+'.');
           p.spouse=q.id;p.married=w.tick;p.home=c.home;p.nextBaby=w.tick+300;
           delete p.widowed;delete p.mourning;
           effect(w,p,'heart',29);
         }
         delete f.match;w.stats.marriages++;f.nextCourt=w.tick+700;
+        if(w.stats.marriages===1)chapter(w,'The first wedding',a.kind+' and '+b.kind+' exchanged vows.','heart',c);
         remember(w,a.kind+' and '+b.kind+' married at cottage '+(homes.find(h=>h.id===c.home).style+1)+'.',c);
       }
       return;
@@ -291,7 +395,7 @@ const Vale = (() => {
     if(w.wood&&w.houses.some(h=>h.build===9&&h.burnedAt===undefined))return;
     if(!safe||time(w)>17.5||w.tick-f.match.since<270||!available(a)||!available(b))return;
     const h=nearest(homes,(a.x+b.x)/2);
-    if(w.actors.some(m=>m.group==='monster'&&Math.abs(m.x-h.x)<112))return;
+    if(w.actors.some(m=>hostile(m)&&Math.abs(m.x-h.x)<112))return;
     w.court={pair:[a.id,b.id],home:h.id,x:h.x+5,until:w.tick+420};
   }
   function attendWedding(w,a){
@@ -320,11 +424,15 @@ const Vale = (() => {
       if(was<18&&age>=18){
         p.style=vacantTrade(people.filter(q=>!q.dead));p.role=roles[p.style];
         p.joined=w.tick;delete p.nursery;
+        memory(w,p,'Became a '+p.role.toLowerCase()+' at 18.','leaf');
         remember(w,p.kind+' turned 18 and became a '+p.role.toLowerCase()+'.',p,'leaf');
         effect(w,p,'heart',25);
       }else if(age===2)p.role='Child';
       else if(age===13)p.role='Teen';
-      else if(age===60)remember(w,p.kind+' celebrated a 60th birthday.',p,'leaf');
+      else if(age===60){
+        memory(w,p,'Celebrated their 60th birthday.','leaf');
+        remember(w,p.kind+' celebrated a 60th birthday.',p,'leaf');
+      }
     }
     const living=people.filter(p=>!p.dead),homes=w.houses.filter(safeHome);
     if(w.stats.deaths){
@@ -335,11 +443,12 @@ const Vale = (() => {
           !p.down&&!p.fear&&p.travel===undefined&&!['mine','douse','collect','rescue'].includes(p.task?.job));
         if(helper){
           helper.look??=helper.style;helper.style=trade;helper.role=roles[trade];helper.task=null;
+          memory(w,helper,'Took over as the village '+helper.role.toLowerCase()+'.','home');
           remember(w,helper.kind+' took over as the village '+helper.role.toLowerCase()+'.',helper,'home');
         }
       }
     }
-    courtship(w,living,homes);
+    if(!w.funeral)courtship(w,living,homes);
     // A nursery can share its parents' cottage, but a sixth villager needs
     // four sound homes. Newborns first appear indoors, never in open fields.
     const room=homes.length>=4?6:Math.min(5,3+homes.length);
@@ -370,6 +479,11 @@ const Vale = (() => {
     const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,5);
     a.action=visit?(arrived?(a.age>=13?'Learning from ':'Playing with '):'Following ')+parent.kind:
       arrived?'Picking wildflowers':'Exploring near home';
+    if(arrived&&visit&&a.age>=13&&!a.mentor){
+      a.mentor=parent.id;
+      memory(w,a,'Began learning from '+parent.kind+', the village '+parent.role.toLowerCase()+'.','leaf');
+      memory(w,parent,'Began teaching '+a.kind+' the work of a '+parent.role.toLowerCase()+'.','leaf');
+    }
     if(arrived&&!visit&&w.tick%100===0)effect(w,a,'pollen',10);
   }
   const game=['Rabbit','Deer','Boar'];
@@ -422,8 +536,8 @@ const Vale = (() => {
   function startShift(w,a){
     const mine=w.mine;
     if(a.style===3||w.tick<mine.next||w.actors.some(b=>b.task?.job==='mine'))return false;
-    if(a.style===1&&w.tick<mine.next+110)return false;
-    if(mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
+    if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
+    if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
     const index=mine.blockage?.index??mine.drives.reduce((best,d,i)=>d.loads<mine.drives[best].loads?i:best,0);
     const label=mine.blockage?'Going to clear the shaft':'Heading to the mine';
     a.task={job:'mine',phase:'approach',index,label,x:pitX};
@@ -465,6 +579,7 @@ const Vale = (() => {
             b.cleared+=10;
             if(b.cleared>=100){
               delete m.blockage;t.work=0;
+              memory(w,a,'Reopened the mine after the cave-in.','mine');
               log(w,a.kind+' cleared the rubble and reopened the mine.','mine',a);
             }
           }
@@ -514,7 +629,7 @@ const Vale = (() => {
           a.action='Caught in a cave-in';a.move=false;
           break;
         }
-        const danger=a.depth<=25&&nearest(w.actors,pitX,b=>!b.dead&&b.group==='monster',51);
+        const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
         if(danger){
           a.action='Hiding below the entrance';
           danger.warned=w.tick+80;
@@ -534,14 +649,22 @@ const Vale = (() => {
           m.blockage={index:t.index,y:Math.round(a.depth),t:w.tick,cleared:0,name:a.kind};
           m.next=w.tick+115;
           log(w,'The mineshaft collapsed. Rock and broken timbers block the ladder.','mine',a);
+          chapter(w,'The level '+(1+[42,80,118].indexOf(d.level))+' cave-in',
+            'The shaft collapsed while '+a.kind+' was hauling iron.','mine',{x:pitX});
           memorial(w,a,w.actors,'mine collapse');
         }
         break;
     }
   }
-  function reinforce(w,h){
-    if(w.mine.ore<1||h.armor)return;
+  function payIron(w,h){
+    if(h.ironPaid)return true;
+    if(w.mine.ore<1)return false;
     w.mine.ore--;w.mine.used++;
+    h.ironPaid=true;
+    return true;
+  }
+  function reinforce(w,h){
+    delete h.ironPaid;
     h.armor=3;
     log(w,'The builders fitted iron braces to cottage '+(h.style+1)+'.','mine',h);
   }
@@ -623,7 +746,7 @@ const Vale = (() => {
       // return home takes over from daytime work.
       if(!night&&a.task?.work&&a.task.job!=='watch'&&!a.task.rebuilding&&a.task.job!=='repair')return false;
       const end=night&&home&&a.style!==3?home.x:a.x;
-      const clear=l=>a.style===3||!w.actors.some(m=>m.group==='monster'&&!m.dead&&
+      const clear=l=>a.style===3||!w.actors.some(m=>hostile(m)&&
         m.x>Math.min(a.x,l.x)-96&&m.x<Math.max(a.x,l.x)+96);
       // After dark, only pick up lamps nearby or on the walk back to shelter.
       // A round already underway can still finish beyond that stretch.
@@ -656,6 +779,8 @@ const Vale = (() => {
     const w={version:2,mine:newMine(0),seed,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
       actors:[],houses:[],trees:[],crops:[],food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
+    // The founders brought enough iron for two projects. Later loads have to be mined.
+    w.mine.ore=2;
     sites.forEach((x,i)=>w.houses.push({id:w.next++,x,build:i===0?10:i===1?5:0,health:100,style:i}));
     [-601,-581,-554,-435,-416,-398,-377,-274,-249,-229,-202,-56,175,269,292,389,415,451,478,496,580,604].forEach((x,i)=>{
       w.trees.push({id:w.next++,x,size:1,fruit:fruitTrees.includes(x)?4:0,
@@ -677,7 +802,9 @@ const Vale = (() => {
     log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
     log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
     raid(w,'Stone brute',-1);
-    return initLanterns(initFamilies(w));
+    initFamilies(w);
+    chapter(w,'The founding of Mossvale','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    return initLanterns(w);
   }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
@@ -733,6 +860,7 @@ const Vale = (() => {
     scheduleRaid(w);
     return a;
   }
+  const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
   function damage(w,a,hit,attacker,shot){
     const stray=shot&&shot.id!==a.id;
     if(stray){
@@ -745,16 +873,32 @@ const Vale = (() => {
       }
     }
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
-    if(a.life>0)return;
+    if(a.life>0){
+      if(a.group==='monster'&&!a.retreat){
+        // Commit to one escape route, even if another bolt lands on the way.
+        a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
+        a.dir=a.retreat;a.goal=a.retreat*entry;a.move=true;
+        delete a.prey;delete a.lastHouse;delete a.warned;delete a.swing;
+        a.action='Retreating '+(a.retreat<0?'west':'east');
+        log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
+      }
+      return;
+    }
     if(a.group==='person'){
       a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
       a.fear=null;
       a.action=woundStatus(a);w.stats.injuries++;
+      memory(w,a,'Struck down by '+(shot?attacker.kind+'’s bolt':'a '+attacker.kind.toLowerCase())+'.','shield');
       if(!stray)log(w,attacker.kind+' struck down '+a.kind+'.','shield',a);
       return;
     }
     a.dead=true;
     if(a.group==='monster'){
+      if(attacker.story){
+        attacker.story.kills++;
+        if(attacker.story.kills===1||attacker.story.kills%5===0)
+          memory(w,attacker,'Defeated a '+a.kind.toLowerCase()+' · Victory '+attacker.story.kills+'.','shield');
+      }
       log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
     }else if(stray||(shot&&(attacker.down||attacker.dead))){
@@ -954,6 +1098,13 @@ const Vale = (() => {
     const [v,range,fly]=species[a.kind];
     const previousAlt=a.alt;
     a.alt=previousAlt+clamp(fly-previousAlt,-5,5);
+    if(a.retreat){
+      // Escape beyond the visible edge. The normal walk helper clamps to land.
+      const speed=a.kind==='Stone brute'?19:Math.max(32,v*2.2);
+      a.x+=a.retreat*speed*step;
+      if(a.x*a.retreat>=entry)a.dead=true;
+      return;
+    }
     if(nocturnal&&!dark(w)&&w.weather!=='Storm'){
       a.dead=true;effect(w,a,'poof',8);return;
     }
@@ -1231,8 +1382,9 @@ const Vale = (() => {
     }
     const ruin=w.houses.find(h=>h.burnedAt!==undefined&&open(h));
     const site=ruin||w.houses.find(h=>h.build<10);
-    const ready=site&&site.burnedAt===undefined&&(site.build>0||w.food>=7);
-    const damaged=h=>h.build===10&&!h.fire&&open(h)&&
+    const supplied=h=>h.ironPaid||w.mine.ore>=1;
+    const ready=site&&supplied(site)&&site.burnedAt===undefined&&(site.build>0||w.food>=7);
+    const damaged=h=>h.build===10&&!h.fire&&open(h)&&supplied(h)&&
       (h.repairTicks!==undefined||(w.wood&&(h.health<86||h.scorch||h.tiles)));
     const breach=nearest(w.houses,a.x,h=>h.health<=5&&damaged(h));
     const repair=breach||nearest(w.houses,a.x,damaged);
@@ -1245,7 +1397,7 @@ const Vale = (() => {
     // Rebuild a lost home before expanding. Neither a full pantry nor a
     // surviving house is required. The mill accepts deliveries after a fire.
     if(builder&&ruin){
-      if((w.wood||ruin.repairTicks!==undefined)&&w.tick>=ruin.burnedAt+45)return assign('build',ruin,'Rebuilding cottage '+(ruin.style+1));
+      if(supplied(ruin)&&(w.wood||ruin.repairTicks!==undefined)&&w.tick>=ruin.burnedAt+45)return assign('build',ruin,'Rebuilding cottage '+(ruin.style+1));
       if(!w.wood&&tree)return assign('fell',tree,'Cutting timber to rebuild');
     }
     // Patch breaches first. Keep other builders available for construction,
@@ -1255,6 +1407,8 @@ const Vale = (() => {
       if(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst))
         return assign('repair',repair,'Repairing a cottage');
     }
+    // Don't leave a village without iron doing fieldwork forever.
+    if(!w.mine.ore&&w.houses.some(h=>!h.ironPaid&&(h.build<10||h.health<86||h.tiles||h.scorch))&&startShift(w,a))return;
     if(a.role==='Farmer'&&empty&&Math.abs(a.x-empty.x)<50)return assign('sow',empty,'Planting '+empty.type.toLowerCase());
     // Keep a worker bringing in food while other villagers fix storm damage.
     if(w.food<=10&&ripe&&(a.role==='Farmer'||a.role==='Gardener'||(builder&&w.actors.some(p=>p.task?.job==='repair'))))
@@ -1285,6 +1439,9 @@ const Vale = (() => {
     const {amount,grain}=a.cargo;
     if(a.load==='ore'){
       w.mine.ore+=amount;w.mine.delivered+=amount;
+      if(w.mine.delivered===amount)chapter(w,'First iron',a.kind+' brought the first load of iron back to the village.','mine',{x:pitX});
+      if(!a.story.iron)memory(w,a,'Brought back their first load of iron.','mine');
+      a.story.iron+=amount;
       log(w,a.kind+' brought home '+amount+' iron ore.','mine',a);
     }else if(a.load==='wood')w.wood+=amount;
     else {w.food+=amount;w.grain+=grain}
@@ -1321,7 +1478,7 @@ const Vale = (() => {
     // Already inside a sound cottage, stay put even if a monster reaches the door.
     let left=-edge,right=edge;
     for(const b of w.actors){
-      if(b.group!=='monster'||b.dead)continue;
+      if(!hostile(b))continue;
       if(b.x<a.x)left=Math.max(left,b.x+13);
       else right=Math.min(right,b.x-13);
     }
@@ -1383,7 +1540,12 @@ const Vale = (() => {
     // burnedAt is the existing save field for a ruin awaiting reconstruction.
     h.burnedAt=w.tick;h.build=0;h.health=0;delete h.lantern;
     for(const key of ['armor','tiles','scorch','hit','fire','fireAge','spread','soakedUntil',
-      'repairTicks','attackTicks','attackedAt'])delete h[key];
+      'ironPaid','repairTicks','attackTicks','attackedAt'])delete h[key];
+    const district=['Orchard Lane','Eastbank','West Meadow','Mill Hill','Pine Hollow','High Ridge'][h.style];
+    const name=chapter(w,cause?'The fall of '+district:'The '+district+' fire',
+      'Cottage '+(h.style+1)+(cause?' fell to '+cause.toLowerCase()+'.':' burned to the ground.'),cause?icon:'fire',h);
+    for(const p of w.actors)if(p.group==='person'&&!p.dead&&(p.home===h.id||Math.abs(p.x-h.x)<55))
+      memory(w,p,'Survived '+name[0].toLowerCase()+name.slice(1)+'.',cause?icon:'fire');
     if(cause){
       h.collapsed=true;
       log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
@@ -1477,7 +1639,10 @@ const Vale = (() => {
       if(task.work===11){
         h.fire-=30;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick});
-        if(h.fire<=0)putOut(w,h,a.kind);
+        if(h.fire<=0){
+          putOut(w,h,a.kind);
+          memory(w,a,'Put out the fire at '+fireName(h)+'.','fire');
+        }
         a.task=null;
       }
     }
@@ -1487,6 +1652,9 @@ const Vale = (() => {
     const rebuilt=h.burnedAt!==undefined;
     delete h.burnedAt;delete h.collapsed;
     addPorch(w,h);
+    a.story.homes++;
+    memory(w,a,(rebuilt?'Rebuilt':'Completed')+' cottage '+(h.style+1)+'.','home');
+    if(rebuilt)chapter(w,'Cottage '+(h.style+1)+' rises again',a.kind+' finished rebuilding the cottage.','home',h);
     w.stats.built++;reinforce(w,h);effect(w,h,'heart',63);
     log(w,a.kind+(rebuilt?' finished rebuilding cottage '+(h.style+1)+'.':' finished a cottage for the village.'),'home',h);
   }
@@ -1495,8 +1663,8 @@ const Vale = (() => {
     if(h.fire||(rebuilding?t.job!=='build':h.build!==10)){a.task=null;return}
     // A repair costs one timber. A rebuild costs one per ten points.
     // Save the paid section and partial swing on the site across interruptions.
+    if((h.repairTicks===undefined&&!w.wood)||!payIron(w,h)){a.task=null;return}
     if(h.repairTicks===undefined){
-      if(!w.wood){a.task=null;return}
       w.wood--;
       h.repairTicks=0;
       if(rebuilding&&!h.health)log(w,a.kind+' began rebuilding cottage '+(h.style+1)+'.','home',h);
@@ -1521,6 +1689,8 @@ const Vale = (() => {
       const roof=h.tiles||h.scorch;
       delete h.repairTicks;delete h.tiles;delete h.scorch;
       delete h.attackedAt;delete h.attackTicks;
+      a.story.repairs++;
+      if(a.story.repairs===1)memory(w,a,'Completed their first repair at cottage '+(h.style+1)+'.','home');
       w.stats.repairs++;reinforce(w,h);
       log(w,a.kind+(roof?' restored the roof of cottage '+(h.style+1)+'.':' mended a cottage wall.'),'home',h);
     }
@@ -1584,7 +1754,10 @@ const Vale = (() => {
     }
     const show=w.festival;
     if(show.t===undefined)return;
-    if(w.tick===show.t)log(w,'Midnight fireworks lit up the valley for Day '+show.number+'.','fireworks',show);
+    if(w.tick===show.t){
+      log(w,'Midnight fireworks lit up the valley for Day '+show.number+'.','fireworks',show);
+      chapter(w,'The Day '+show.number+' jubilee','Fireworks lit the sky at midnight.','fireworks',show);
+    }
     if(w.tick>=show.end)delete w.festival;
   }
   function celebrate(w,a){
@@ -1621,8 +1794,11 @@ const Vale = (() => {
   }
   function nearbyFoe(w,a){
     const guard=a.style===3;
-    return nearest(w.actors,a.x,b=>!b.dead&&b.group==='monster'&&(
+    const foe=nearest(w.actors,a.x,b=>hostile(b)&&(
       !guard||Math.abs(b.x-a.x)<(b.raid?crossbowRange+70:143)||b.warned>w.tick||(b.raid&&(b.lastHouse||Math.abs(b.x)<166))),guard?Infinity:a.fear?134:96);
+    // A ranger can fire a follow-up shot, but won't chase a fugitive across the map.
+    if(foe||!guard||a.life<3)return foe;
+    return nearest(w.actors,a.x,b=>b.retreat&&!b.dead&&Math.abs(b.x-a.x)<=crossbowRange);
   }
   function assignRescues(w){
     const patients=w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
@@ -1631,7 +1807,7 @@ const Vale = (() => {
       !a.depth&&!a.fear&&a.travel===undefined&&!['mine','collect'].includes(a.task?.job)&&!nearbyFoe(w,a);
     for(const p of patients){
       // Avoid sending a civilian through a monster, or into a burning home.
-      const clear=a=>!scorched(w,p.x)&&!w.actors.some(m=>m.group==='monster'&&!m.dead&&
+      const clear=a=>!scorched(w,p.x)&&!w.actors.some(m=>hostile(m)&&
         m.x>Math.min(p.x,a.x)-96&&m.x<Math.max(p.x,a.x)+96);
       const current=w.actors.find(a=>a.task?.job==='rescue'&&a.task.id===p.id);
       if(current){
@@ -1666,12 +1842,15 @@ const Vale = (() => {
     if(w.food>=2){w.food-=2;p.life=8;p.hunger=30}
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
-    w.stats.rescues++;
+    w.stats.rescues++;a.story.rescues++;
+    memory(w,a,'Saved '+p.kind+' from dying of their wounds.');
+    memory(w,p,'Was helped back up by '+a.kind+'.');
     effect(w,p,'heart',26);
     log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
     return true;
   }
   function worker(w,a){
+    delete a.vigil;
     if(a.down)return;
     const home=nearestHome(w,a.x),guard=a.style===3;
     if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,22,0);return}
@@ -1688,6 +1867,7 @@ const Vale = (() => {
     if(retreat){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
+    if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
     if(a.age<18)return childhood(w,a,home);
     if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
     if(a.task&&['repair','deliver','eat'].includes(a.task.job)&&w.houses.some(h=>h.x===a.task.x&&(h.fire||h.build!==10)))a.task=null;
@@ -1784,7 +1964,7 @@ const Vale = (() => {
     switch(t.job){
       case 'eat':if(w.food){w.food--;a.hunger=0;effect(w,a,'heart',23)}break;
       case 'build':
-        if(!w.wood)break;
+        if(!w.wood||b.build>=10||!payIron(w,b))break;
         if(!b.build)log(w,a.kind+' laid the foundations of a new cottage.','home',b);
         b.build++;w.wood--;
         if(b.build===10)finishCottage(w,a,b);
@@ -1887,6 +2067,7 @@ const Vale = (() => {
         const p=enter(w,settler(w,x,style),Math.sign(x),x);
         initLife(w,p,20+((w.seed>>>8)%14));
         if(w.stats.deaths||people.some(q=>q.kind===p.kind))p.kind=nextName(w);
+        beginStory(w,p,'Came to Mossvale as a '+p.role.toLowerCase()+', aged '+p.age+'.');
         p.travel=x;
         if(rescue){w.family.nextAid=w.tick+360;w.food+=3}
         else w.food-=4;
@@ -1947,6 +2128,7 @@ const Vale = (() => {
     fireworks(w);
     arrows(w);
     assignRescues(w);
+    funeral(w);
     if(w.ospreys)w.ospreys=w.ospreys.filter(b=>Math.abs(b.x+b.dir*(w.tick-b.t)*3.6)<entry);
     for(const a of w.actors){
       if(a.dead||a.enteredAt===w.tick)continue;

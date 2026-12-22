@@ -3,6 +3,7 @@
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const world=$('#world'), {clamp}=Vale;
   const icons={
+    story:'<path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14M5 9l4 .5M5 13l4 .5M15 9.5l4-.5M15 13.5l4-.5"/>',
     fireworks:'<path d="M12 2v4m0 8v8M3 10h5m8 0h5M5 3l4 4m6 0 4-4M5 17l4-4m6 0 4 4M2 6h.1M22 14h.1M7 21h.1M17 20h.1"/>',
     lantern:'<path d="M9 6V4a3 3 0 0 1 6 0v2M7 6h10l3 3H4zM6 9l1 10h10l1-10M5 22h14M12 12q-4 5 0 5t0-5z"/>',
     heart:'<path d="M12 21 3 12C-2 5 7 0 12 7 17 0 26 5 21 12Z"/>',
@@ -430,19 +431,21 @@
     following=a.id;target=bounds(a.x);
     Paint.portrait($('#face'),a);
     $('#who').textContent=identity(a);
+    $('#life').hidden=a.group!=='person';
     $('#focus').hidden=false;dirty=true;update();
   }
   function pointAt(x){
     stopFollowing();mineMode(false);target=bounds(x);closePanels();dirty=true;
   }
   function condition(h){
+    const iron=h.ironPaid?' · Iron supplied':w.mine.ore<1?' · Needs iron':'';
     if(h.burnedAt!==undefined){
-      if(h.health||h.repairTicks!==undefined)return 'Rebuilding · '+h.health+'%';
-      return h.collapsed?'Destroyed · Needs rebuilding':'Burned down · Needs rebuilding';
+      if(h.health||h.repairTicks!==undefined)return 'Rebuilding · '+h.health+'%'+iron;
+      return (h.collapsed?'Destroyed':'Burned down')+(iron||' · Needs rebuilding');
     }
-    if(h.build<10)return 'Under construction · '+h.build*10+'%';
+    if(h.build<10)return 'Under construction · '+h.build*10+'%'+iron;
     const status=h.fire?'On fire':h.health<=5?'Unsafe':h.attackedAt===w.tick?'Under attack':h.scorch?'Scorched roof':h.tiles?'Missing shingles':'';
-    return (status?status+' · ':'')+h.health+'% intact';
+    return (status?status+' · ':'')+h.health+'% intact'+(!h.fire&&(h.health<86||h.scorch||h.tiles||h.ironPaid)?iron:'');
   }
   function tending(l){
     return people().find(p=>p.task?.job==='relight'&&p.task.id===l.id);
@@ -457,7 +460,7 @@
   function mineReport(){
     const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.load==='ore');
     if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
-    return miner?miner.kind+' · '+miner.action:w.mine.delivered+' ore delivered · '+w.mine.used+' used for braces';
+    return miner?miner.kind+' · '+miner.action:w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
   }
   function graveDetail(g){
     const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause==='wounds'?' · Died of wounds':'';
@@ -488,7 +491,7 @@
       return {title:'Cottage '+(h.style+1),text:condition(h)+(n.length?' · '+n.map(p=>p.kind).join(', '):'')};
     }
     for(const g of w.family.graves)if(Math.abs(wx-g.x)<7&&dy>=0&&dy<15)
-      return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g)};
+      return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g),grave:g.id};
     for(const c of w.crops)if(Math.abs(wx-c.x)<4&&dy>0&&dy<17)return {title:c.type,text:Math.round(c.growth*100)+'% grown · '+Math.round(c.water*100)+'% moisture'};
     for(const b of w.trees)if(Math.abs(wx-b.x)<12&&dy>2&&dy<Math.max(8,b.size*75))return {title:b.type+' tree',text:b.fire?'On fire':b.burnedAt!==undefined?'Charred stump':b.size<1?Math.round(b.size*100)+'% grown':b.type==='Apple'?b.fruit+' apples':'Fully grown'};
     if(Math.abs(wx-220)<21&&dy>0&&dy<78)return {title:'East windmill',text:w.grain?'Grinding grain':'Waiting for wheat'};
@@ -499,7 +502,7 @@
     const hint=$('#hint');
     if(!hover||drag||$('#hud').hidden){hint.hidden=true;return}
     const {x,y}=hover,item=inspect(x,y);
-    world.style.cursor=item?.a||item?.mine?'pointer':'';
+    world.style.cursor=item?.a||item?.mine||item?.grave?'pointer':'';
     if(!item){hint.hidden=true;return}
     hint.innerHTML='<span>'+item.title+'</span><br>'+item.text;
     hint.hidden=false;let d=hint.offsetWidth/2;
@@ -527,15 +530,15 @@
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
     const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
-    const target=patient||fire||w.actors.find(a=>a.raid&&!a.dead)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
+    const target=patient||fire||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
     if(+b.dataset.target!==target.id){
-      Paint.portrait($('#raider'),target===fire?{group:'fire'}:target);
+      Paint.portrait($('#raider'),target===fire?{group:'fire'}:target===w.funeral?{group:'grave'}:target);
       b.dataset.target=target.id;
-      b.title=patient?'Follow the wounded villager':fire?'Show the fire':'Follow the attacking monster';
+      b.title=patient?'Follow the wounded villager':fire?'Show the fire':w.funeral?'Visit the graveside':'Follow the attacking monster';
     }
-    const label=target===fire?
+    const label=target===w.funeral?(target.quiet?'Mourning ':'Gathering for ')+target.name:target===fire?
       (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
       (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+fire.health+'% intact'):
       target.kind+' · '+target.action;
@@ -543,6 +546,7 @@
   }
   $('#threat').onclick=()=>{
     const id=+$('#threat').dataset.target;
+    if(w.funeral?.id===id){pointAt(w.funeral.x);return}
     const h=w.houses.find(h=>h.id===id)||w.trees.find(t=>t.id===id);
     if(h){pointAt(h.x);return}
     const a=w.actors.find(a=>a.id===id);
@@ -602,6 +606,55 @@
     updateNames();
   }
 
+  let storyId=null;
+  function showStory(id){
+    storyId=id;tab='History';
+    for(const b of $$('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    $('#list').scrollTop=0;
+    if($('#diary').hidden)toggle('diary','journal');
+    else journal();
+  }
+  function historyPage(list,row,title){
+    const living=people(),graves=w.family.graves,dead=[...graves,...w.family.archive];
+    const p=living.find(a=>a.id===storyId),g=dead.find(a=>a.id===storyId);
+    const subject=p||g;
+    if(!subject&&storyId!=='chronicle'){
+      row('Valley chronicle',w.family.chronicle[0]?.name||'Major village events','story',()=>showStory('chronicle'));
+      title('Life stories');
+      for(const a of living)row(identity(a),a.action,a,()=>showStory(a.id));
+      if(dead.length){
+        title('In memory');
+        for(const a of dead)row(a.name+' · '+a.role,graveDetail(a),'memorial',()=>showStory(a.id));
+      }
+      return;
+    }
+    const back=document.createElement('button');
+    back.className='back';back.textContent='‹  Back to history';back.onclick=()=>showStory(null);
+    list.append(back);
+    if(storyId==='chronicle'){
+      title('Valley chronicle');
+      if(!w.family.chronicle.length)row('A new volume','Major events will appear here as they happen.','story');
+      for(const e of w.family.chronicle)row(e.name,eventTime(e)+'\n'+e.msg,e.icon,e.icon==='mine'?viewMine:()=>pointAt(e.x));
+      return;
+    }
+    if(p)row(identity(p),familyDetail(p),p,()=>follow(p));
+    else row(g.name+' · '+g.role,graveDetail(g),'memorial',graves.includes(g)?()=>pointAt(g.x):null);
+    const data=subject.story;
+    if(!data){row('Earlier life','This memorial predates the village records.','story');return}
+    if(data.kills!==undefined){
+      const stats=document.createElement('div');stats.className='totals';
+      if(data.since)title('Totals since detailed records began');
+      for(const [value,label,single] of [[data.kills,'monsters slain','monster slain'],[data.rescues,'lives saved','life saved'],
+          [data.homes,'homes built','home built'],[data.repairs,'repairs','repair'],[data.iron,'iron hauled']]){
+        if(!value&&stats.childElementCount>=2)continue;
+        const item=document.createElement('span'),num=document.createElement('strong');
+        num.textContent=value;item.append(num,value===1&&single?single:label);stats.append(item);
+      }
+      list.append(stats);
+    }
+    title('Life story');
+    for(const e of data.entries)row(e.msg,eventTime(e),e.icon);
+  }
   function journal(){
     lastJournal=w.tick;const list=$('#list'),scroll=list.scrollTop;
     list.replaceChildren();
@@ -619,14 +672,17 @@
       if(fn){const end=document.createElement('div');end.className='link';end.innerHTML=icon('arrow');b.append(end)}
       list.append(b);
     };
-    if(tab==='Events'){
+    if(tab==='History'){
+      historyPage(list,row,title);
+    }else if(tab==='Events'){
       title(Vale.season(w)+' · Day '+Vale.day(w)+' · '+w.weather);
       for(const e of w.events)row(e.msg,eventTime(e),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
     }else if(tab==='Village'){
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       row('Monster arrivals',Math.round(Vale.monsterPressure(w)*100)+'% of the full village rate','shield');
-      row('Iron mine · '+w.mine.ore+' ore in stores',mineReport(),'mine',viewMine);
+      row('Iron mine · '+w.mine.ore+' iron in stores',mineReport()+'\n1 iron per build, rebuild or repair','mine',viewMine);
+      if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
         const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;
         row('Cottage '+(h.style+1),condition(h)+(h.build===10?' · '+n+' inside':'')+(h.armor?' · Reinforced':''),h.fire?'fire':'home',()=>pointAt(h.x));
@@ -700,6 +756,7 @@
   document.onfullscreenchange=()=>setButton($('#full'),document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit full screen':'Full screen','F');
   $('#mineView').onclick=()=>viewMine(true);
   $('#journal').onclick=()=>toggle('diary','journal');
+  $('#life').onclick=()=>showStory(following);
   $('#settings').onclick=()=>toggle('options','settings');
   $('#full').onclick=screenMode;$('#drop').onclick=()=>stopFollowing();
   $('#hideView').onclick=$('#hideUI').onclick=()=>setUIHidden(true);
@@ -724,7 +781,7 @@
   $$('[data-close]').forEach(b=>b.onclick=closePanels);
   $$('[data-rate]').forEach(b=>b.onclick=()=>change({speed:+b.dataset.rate,paused:false}));
   $$('[data-tab]').forEach(b=>b.onclick=()=>{
-    tab=b.dataset.tab;$$('[data-tab]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
+    storyId=null;tab=b.dataset.tab;$$('[data-tab]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
     $('#list').scrollTop=0;journal();
   });
   world.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?.25:-.25,e.clientX)};
@@ -756,6 +813,7 @@
       else{
         const item=inspect(e.clientX,e.clientY);
         if(item?.a)follow(item.a);
+        else if(item?.grave)showStory(item.grave);
         else if(item?.mine)viewMine();
         else if(item&&e.pointerType!=='mouse')note(item.title+' · '+item.text);
         else if(following)stopFollowing();
@@ -874,11 +932,13 @@
     }
     else if($('#roam').checked&&!w.paused){
       roamClock-=dt;
-      const raid=w.actors.find(a=>a.raid),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
+      const raid=w.actors.find(a=>a.raid&&!a.retreat),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
       if(w.festival){
         target=bounds(w.festival.x);roamClock=0;
       }else if(fire){
         target=bounds(fire.x);roamClock=0;
+      }else if(w.funeral){
+        target=bounds(w.funeral.x);roamClock=0;
       }else if(raid){
         target=bounds(raid.x*.75);roamClock=0;
       }else if(roamClock<=0){

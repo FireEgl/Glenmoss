@@ -883,7 +883,9 @@ const Paint=(()=>{
     }
     sprite(['..#####...','.#HHhhh#..','#HHhhHHh#.','#hhhSSSh#.','#hhSSS#SS#','#hsSSS#Ss#',
       '.#hsSSss#.','..##ss##..','..#aAAa#..','.#AaaAaA#.','.#saaaaS#.','..#aAAa#..','..######..'],pal,-5,-16-bob);
-    if(a.action==='Picking wildflowers'){
+    if(a.vigil){
+      line(2,-6,6,-10,'#7fab47');dot(5,-11,'#fff9c4',3);dot(6,-10,'#ffc269');
+    }else if(a.action==='Picking wildflowers'){
       line(4,-5,7,-10,'#629632');rect(6,-12,3,3,'#fffbc3');dot(7,-11,'#ffab44');
     }
   }
@@ -892,11 +894,36 @@ const Paint=(()=>{
     rect(x-6,y-3,13,4,ink);rect(x-5,y-3,11,2,'#71677b');
     sprite(['..#####..','.#lllll#.','#llsssss#','#lsddsss#','#lssssss#','#lsdddds#','#lssssss#','#lsddsss#','#sssssss#','#ddddddd#'],
       {'#':ink,l:'#e4dbd1',s:'#9f99a0',d:'#71687a'},x-4,y-13);
+    if(g.pending)return;
+    if(g.flowers){
+      line(x-5,y-1,x+4,y-2,'#8abd55',2);
+      for(let i=-1;i<=1;i++){
+        dot(x+i*3-1,y-4+Math.abs(i),i?'#fff4ce':'#f4a6cf',3);
+        dot(x+i*3,y-3+Math.abs(i),'#ffc059');
+      }
+    }
     for(const side of [-1,1]){
       line(x+side*5,y-1,x+side*6,y-5,'#60943f');
       dot(x+side*6-1,y-6,side===1?'#ff8490':'#fff4b3',3);
       dot(x+side*6,y-5,'#ec9429');
     }
+  }
+  function vigil(f,t){
+    const x=f.x,y=G(x);
+    for(const side of [-1,1]){
+      const u=x+7*side,base=G(u);
+      rect(u-1,base-5,3,5,ink);rect(u,base-4,1,3,'#ffeac6');
+      glow(u,base-6,10+S(t*7+side),'#ffaf4f9f');
+      rect(u-1,base-7,3,2,'#ff9731');rect(u,base-8+R(S(t*9+side)),1,3,'#fffab4');
+    }
+    // A few light petals drift up from the headstone during the silence.
+    if(!f.quiet)return;
+    for(let i=0;i<7;i++){
+      const k=(t*.25+i/7)%1;
+      ctx.globalAlpha=S(k*PI);
+      dot(x+R(S(7*k+i)*6+k*6),y-14-R(24*k),i%2?'#fff8ce':'#ffd5df',i%3?1:2);
+    }
+    ctx.globalAlpha=1;
   }
   function wedding(c,t){
     const age=t-c.wed*.1;
@@ -977,6 +1004,18 @@ const Paint=(()=>{
     }
     const helping=a.task?.job==='rescue'&&!a.move;
     ctx.save();ctx.translate(-6+(run||helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
+    // Shift the head down by whole pixels to keep the bowed pose crisp.
+    const bow=a.vigil?2+R(S(t*2+a.id)*.65):0;
+    sprite([
+      '...#aAAAa#..',
+      '..#aaaAaa#..',
+      '..#a#aAoa#..',
+      '..###aaaab#.',
+      '..#s#bboob#.',
+      '..###aaaaa#.',
+      '...#######..'
+    ],pal,0,10);
+    if(bow)ctx.translate(2,bow);
     sprite([
       '...######...',
       '..#HHHHhh#..',
@@ -987,14 +1026,7 @@ const Paint=(()=>{
       '.#hssSS#SSS#',
       '.#hsSppSSSs#',
       '..#hsSSSSs#.',
-      '...##sss##..',
-      '...#aAAAa#..',
-      '..#aaaAaa#..',
-      '..#a#aAoa#..',
-      '..###aaaab#.',
-      '..#s#bboob#.',
-      '..###aaaaa#.',
-      '...#######..'
+      '...##sss##..'
     ],pal);
     if((k===1||k===6)&&a.task?.job!=='mine'){
       sprite(['....######....','...#yyyyoo#...','...#oooobb#...','.##yyyyyyyy##.','#oooooooooooo#','.############.'],pal,-1,-3);
@@ -1007,10 +1039,20 @@ const Paint=(()=>{
     if(a.age>=50){rect(2,4,2,3,'#c1bcca');dot(3,4,'#fff2db')}
     if(a.age>=60){line(4,5,8,5,'#eee0c4');dot(7,6,ink);dot(6,7,'#c4745c')}
     if(k===5)sprite(['....####....','..##oooo##..','.#oyyyyyo#..','.#ooooooo##.','############'],pal,0,-2);
+    if(bow){
+      rect(7,5,2,1,pal.S);rect(7,6,3,1,ink);
+      if(bow>1)dot(8,7,'#a7e4ff');
+      ctx.translate(-2,-bow);
+    }
     rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);
     const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!defending(a);
     const armed=k===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
-    if(armed){
+    if(a.vigil){
+      // Fold both hands around a white flower.
+      line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
+      line(12,14,15,7,'#669b48',2);rect(15,9,3,2,'#99c662');
+      rect(13,7,5,2,'#fff7d2');rect(14,5,2,6,'#fffcf0');rect(14,7,2,2,'#ffa845');
+    }else if(armed){
       crossbow(a,t,pal);
     }else if(job==='rescue'){
       if(helping){
@@ -1477,6 +1519,7 @@ const Paint=(()=>{
     ctx.translate(R(-left),Y);
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;
+    if(w.funeral)spill(w.funeral.x,G(w.funeral.x)-6,53,30,warmLight,.64);
     for(const h of w.houses){
       if(!litHouse(h)||!visible(h.x))continue;
       const x=h.x,y=G(x),warm=.91+.035*S(t*2.1+x)+.025*S(t*4.3-x);
@@ -1518,7 +1561,7 @@ const Paint=(()=>{
           const u=x+a.dir*10,y=pose(a,t)-22+taperTip(a.task);
           spill(u,y,27,23,warmLight,.42+.03*S(18*t));
           spill(u,G(u),22,7,warmLight,.23);
-        }else if(a.age>=18&&!a.depth&&a.task?.job!=='douse'&&night>.55){
+        }else if(a.age>=18&&!a.vigil&&!a.depth&&a.task?.job!=='douse'&&night>.55){
           const torch=heldTorch(a,t,night);
           torches.set(a.id,torch);
           const u=x+a.dir*torch.x,y=pose(a,t)+torch.y;
@@ -1737,7 +1780,6 @@ const Paint=(()=>{
       }
       ctx.globalAlpha=1;
     }
-    for(const g of w.family.graves)grave(g);
     crops(w,t);
     for(const l of w.lighting.posts){
       const x=l.x-6,y=l.y+20;
@@ -1760,6 +1802,7 @@ const Paint=(()=>{
       ctx.restore();
     }
 
+    for(const g of w.family.graves)grave(g);
     mine(w.mine,t);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
     for(let i=0;i<3;i++){
@@ -1808,6 +1851,7 @@ const Paint=(()=>{
       // A bundled infant peeks out from the nursery window.
       ctx.save();ctx.translate(R(p.x)-17,G(p.x)-14);youngster(p,t);ctx.restore();
     }
+    if(w.funeral)vigil(w.funeral,t);
     if(w.festival)fireworks(w.festival,t,flash);
     for(const group of ['animal','person','monster']){
       for(const a of w.actors){
@@ -1836,7 +1880,9 @@ const Paint=(()=>{
   function portrait(canvas,a){
     ctx=canvas.getContext('2d');ctx.clearRect(0,0,32,32);
     ctx.save();ctx.translate(16,29);
-    if(a.group==='fire'){
+    if(a.group==='grave'){
+      ctx.translate(0,-4);grave({x:0});
+    }else if(a.group==='fire'){
       flame(1,-2,.5,26,4);flame(-5,-1,1,16,2);flame(6,-1,0,17,2);
     }else if(a.group==='person')person({...a,move:false,task:null},0);
     else if(a.group==='monster'){

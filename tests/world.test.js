@@ -107,7 +107,7 @@ test('standalone bundle has no external assets or connection requirement',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(13);
+  const w=v.create(22);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -124,10 +124,12 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   // The first brute travels across the orchard before Ash intercepts it.
   assert.ok(w.houses[0].health===100);
   assert.ok(w.houses[1].build>5);
-  assert.ok(w.actors.find(a=>a.role==='Farmer').inside);
+  assert.equal(w.actors.find(a=>a.role==='Farmer').action,'Planting wheat');
   assert.equal(w.actors.find(a=>a.role==='Ranger').action,'Defending the village');
+  const brute=w.actors.find(a=>a.raid),x=brute.x;
   run(w,70);
-  assert.ok(w.events.some(e=>e.msg.includes('defeated a stone brute')));
+  assert.ok(w.events.some(e=>e.msg.includes('wounded stone brute')));
+  assert.ok(brute.x<x&&brute.life>0);
   assert.ok(w.crops[0].growth>0,'field replanted after harvest');
   run(w,330);
   assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
@@ -236,7 +238,7 @@ test('a wounded ranger withdraws to safety and a miner waits under a guarded ent
   w.actors=[ranger,miner];run(w,20);
   assert.equal(miner.depth,0);
   assert.equal(miner.load,'ore');
-  assert.equal(w.mine.ore,0);
+  assert.equal(w.mine.ore,2,'only the founding supply is in stores');
   run(w,65);
   assert.equal(w.mine.delivered,2);
 });
@@ -271,7 +273,7 @@ test('all five tunnels are excavated and ore moves up the ladder before it reach
       walkedHome=false;
       delivered=m.delivered;
     }
-    assert.equal(m.ore+m.used,m.delivered);
+    assert.equal(m.ore+m.used,m.delivered+2);
     if(w.houses.some(h=>h.armor>0))sawBraces=true;
   }
   assert.deepEqual([...phases],['down','dig','extract','return','up']);

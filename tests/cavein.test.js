@@ -54,7 +54,8 @@ test('the next miner clears ten layers from above, then returns to the existing 
   const {index,y}=w.mine.blockage,dug=w.mine.drives[index].dug;
   const deceased=w.family.graves[0].id;
   const progress=[];
-  for(let i=0;i<1100&&w.mine.blockage;i++){
+  // Allow for the funeral and a night indoors before the next shift.
+  for(let i=0;i<2500&&w.mine.blockage;i++){
     const b=w.mine.blockage,p=miner(w);
     if(p){
       assert.notEqual(p.id,deceased);

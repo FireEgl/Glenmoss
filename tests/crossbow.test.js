@@ -30,7 +30,21 @@ test('the ranger fires in either direction at 120 pixels and reloads between sho
     assert.equal(target.life,life);
     while(w.tick<shot.hit)v.tick(w);
     assert.equal(target.life,life-2);
+    assert.equal(target.retreat,side);
+    // A retreat can take the target out of range before the next shot.
+    while(w.tick<shot.born+14)v.tick(w);
+    assert.equal(w.arrows.length,0);
+    assert.equal(guard.shot,shot.born);
+  }
+});
+
+test('the ranger reloads and fires again at a retreating monster still in range',()=>{
+  for(const side of [-1,1]){
+    const {w,target}=scene('Stone brute',80*side);
+    v.tick(w);
+    const [shot]=w.arrows;
     while(w.tick<shot.born+13)v.tick(w);
+    assert.equal(target.retreat,side);
     assert.equal(w.arrows.length,0);
     v.tick(w);
     assert.equal(w.arrows[0].born,shot.born+14);

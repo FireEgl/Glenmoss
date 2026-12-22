@@ -35,7 +35,8 @@ Quit the old version first. To keep a Node.js world, copy its `valley.json` into
 | Click the zoom percentage or press 0 | Return to the village |
 | Select a person or creature | Follow them and see their current activity |
 | Hover over a house, tree or crop | Inspect its condition |
-| Alert below the clock | Follow a wounded villager, find a fire or watch an attack |
+| Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
+| Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
 | J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
 | Settings | Turn on the roaming camera, show names and activities, adjust the four volume levels, or disable lightning flashes |
 | Hide UI or H | Hide all controls, names, notices and the pointer. Press H or Escape, or click or tap anywhere to bring them back |
@@ -95,6 +96,8 @@ After the opening stone brute and moss blob arrive, the chances of raids and roa
 
 The ranger sprints toward a monster until it comes within 120 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 
+A monster that survives a hit immediately abandons its prey, crops or siege and retreats away from the shot. It keeps running or flying toward the same edge, even after another hit. The ranger can fire again while the monster is in range and gives priority to attackers. An escape does not count as a kill.
+
 Crossbow bolts follow a fixed path once fired. The first exposed creature in the way takes the hit, even during a hunt. A villager can be wounded, an animal can be killed and another monster can shield the target. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 
 When a monster or a stray bolt knocks a villager down, they drop their load and stay on the ground. Select the alert below the clock to follow them. A pulsing red heart and a shrinking bar show how much of their **45 seconds of simulation time** remains. If the timer runs out, the villager dies of their wounds.
@@ -105,11 +108,13 @@ Strong winds can rip off shingles. Lightning can scorch a cottage or set its roo
 
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
 
-For a surviving cottage, the first worker uses one timber to start repairs. Each hammer strike restores 1% of the cottage’s health and takes one second of work at normal speed. If the worker flees or heads indoors, another villager can resume the job without spending more timber. Follow the worker or open **Journal → Village** to watch the percentage change.
+Every new cottage, full rebuild or repair job requires **one iron** from the village supply. The founders bring two iron. Builders pay for the iron and the first timber together. The site keeps the iron through breaks, changes of worker and reloads. At completion the iron reinforces the walls. **Journal → Village** shows the stockpile and marks jobs waiting for iron.
+
+For a surviving cottage, one timber covers the whole repair. Each hammer strike restores 1% of the cottage’s health and takes one second of work at normal speed. If the worker flees or heads indoors, another villager can resume the job without spending more timber. Follow the worker or open **Journal → Village** to watch the percentage change.
 
 Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
 
-At zero health a cottage collapses, loses its iron braces and leaves a ruin. Villagers rebuild on the same site at 1% per second of hammering. Each 10% section costs one timber. A full rebuild takes 100 seconds of work and ten timber. Travel, gathering wood and interruptions add time. New cottages still use the original construction speed. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
+At zero health a cottage collapses, loses its iron braces and leaves a ruin. Villagers rebuild on the same site at 1% per second of hammering. Each 10% section costs one timber. A full rebuild takes 100 seconds of work, ten timber and one iron. Travel, gathering wood and interruptions add time. New cottages still use the original construction speed. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
 
 Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
 
@@ -135,6 +140,16 @@ Look for a baby in a cottage window. Children start exploring at two, become tee
 
 Each year of life takes 24 seconds at normal speed. At **10×**, a newborn grows up in about 43 seconds and lives for roughly three minutes.
 
+## Funerals and living history
+
+After a death, select the funeral alert below the clock to visit the grave. Villagers who can safely leave their duties walk over, bow their heads and bring flowers. Candlelight marks the gathering. Once the mourners assemble, they observe seven seconds of silence and leave a bouquet. If the cemetery becomes dangerous, the service waits until the way is clear. Each death gets its own service, even when several villagers die close together. Babies stay home and villagers can finish a mining shift or tend to the wounded first.
+
+Select a villager and choose **Life story**, click a gravestone, or open **Journal → History**. Life stories record marriages, births, teaching, changes of trade, family losses, funerals, rescues and work around the valley. The totals count monsters slain, lives saved, homes completed, repairs and iron delivered. Select the name at the top to follow a living villager or visit a recent grave.
+
+**Journal → History → Valley chronicle** records the first wedding and birth, major fires, cave-ins, rebuilding, funerals and centennial celebrations. Select an entry to visit its location.
+
+For long-running worlds, Mossvale keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Pending services keep their gravestones until the funeral ends. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
+
 ## Follow a mining shift
 
 Select the pickaxe or the timber frame just west of the bridge. Villagers take turns extending a ladder shaft and cutting five branching tunnels across three levels. A miner walks to the exposed rock, breaks out iron ore and brings it up the ladder. If a monster is close to the entrance, the miner waits below ground until it moves away.
@@ -143,7 +158,7 @@ Each trip up the ladder with ore has a 5% chance of a cave-in. Falling rock kill
 
 A red sign at the entrance and a red dot on the mine button mark a blocked shaft. The next miner clears the rubble in ten pickaxe strikes before resuming work. Check **Journal → Village** for progress. The mine keeps its tunnels and any clearing work through a save and reload.
 
-The village gains the ore once the miner reaches a cottage. Builders spend it on iron braces that halve damage from the next three monster blows or damaging gusts. The seams keep yielding ore after the tunnels reach their full length. Open **Journal → Village** to check ore in storage and see who is working. Select the miner’s name to follow them.
+The village gains the iron once the miner delivers it to a safe cottage or, if no cottage is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. The seams keep yielding ore after the tunnels reach their full length. Open **Journal → Village** to check ore in storage and see who is working. Select the miner’s name to follow them.
 
 ## Source
 
