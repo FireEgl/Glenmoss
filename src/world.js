@@ -163,6 +163,9 @@ const Vale = (() => {
   // Evacuate failing walls, but keep them exposed until they actually fall.
   const standing=h=>h.build===10&&h.health>0&&!h.fire;
   const safeHome=h=>standing(h)&&h.health>5;
+  // Six sound cottages produce the original encounter rate. A damaged
+  // cottage contributes its remaining integrity until it becomes unsafe.
+  const monsterPressure=w=>clamp(w.houses.reduce((n,h)=>n+(safeHome(h)?h.health:0),0)/(sites.length*100),0,1);
   const maxResidents=w=>Math.min(arrivals.length,2+w.houses.filter(safeHome).length);
   // A life year is 24 seconds of simulation time. Keep the clock in ticks so
   // offline and connected worlds agree, even when interrupted by a save.
@@ -186,7 +189,7 @@ const Vale = (() => {
   }
   function initFamilies(w){
     w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300};
-    for(const key of ['marriages','births','deaths'])w.stats[key]??=0;
+    for(const key of ['marriages','births','deaths','rescues'])w.stats[key]??=0;
     for(const p of w.actors)if(p.group==='person'&&p.birthday===undefined)
       initLife(w,p,[29,26,22,41,30,24][p.style]??28);
     return w;
@@ -213,7 +216,8 @@ const Vale = (() => {
     const x=[-448,-433,-418][(w.stats.deaths-1)%3];
     graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,x,...stamp(w),cause});
     graves.length=Math.min(3,graves.length);
-    const death=cause==='mine collapse'?' died in a mine collapse at age ':' died of old age at ';
+    const death=cause==='mine collapse'?' died in a mine collapse at age ':
+      cause==='wounds'?' died of wounds at age ':' died of old age at ';
     remember(w,p.kind+death+p.age+'.',graves[0],'memorial');
     if(!p.inside&&!p.depth)effect(w,p,'farewell',18);
   }
@@ -241,7 +245,7 @@ const Vale = (() => {
   }
   function courtship(w,people,homes){
     const available=p=>!p.down&&!p.fear&&!p.depth&&!p.cargo&&p.travel===undefined&&
-      !['mine','douse','collect'].includes(p.task?.job);
+      !['mine','douse','collect','rescue'].includes(p.task?.job);
     const f=w.family;
     if(!w.court&&w.tick<f.nextCourt)return;
     const safe=!dark(w)&&w.weather!=='Storm'&&homes.length&&!w.houses.some(h=>h.fire);
@@ -305,7 +309,7 @@ const Vale = (() => {
     return true;
   }
   function generations(w){
-    const people=w.actors.filter(a=>a.group==='person');
+    const people=w.actors.filter(a=>a.group==='person'&&!a.dead);
     for(const p of people){
       // Once the shaft gives way, let the impact resolve the death.
       if(p.task?.phase==='collapse')continue;
@@ -328,7 +332,7 @@ const Vale = (() => {
       const trade=vacantTrade(living);
       if([0,1,3].includes(trade)){
         const helper=living.find(p=>p.age>=18&&[2,4,5].includes(p.style)&&!p.depth&&!p.cargo&&
-          !p.down&&!p.fear&&p.travel===undefined&&!['mine','douse','collect'].includes(p.task?.job));
+          !p.down&&!p.fear&&p.travel===undefined&&!['mine','douse','collect','rescue'].includes(p.task?.job));
         if(helper){
           helper.look??=helper.style;helper.style=trade;helper.role=roles[trade];helper.task=null;
           remember(w,helper.kind+' took over as the village '+helper.role.toLowerCase()+'.',helper,'home');
@@ -665,7 +669,7 @@ const Vale = (() => {
     w.crops[0].growth=1;
     const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
       Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
-      Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32],'Moss blob':[-459],Sporeling:[447]};
+      Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32],'Moss blob':[-459]};
     for(const [kind,xs] of Object.entries(starts))for(const x of xs){
       if(monsters.includes(kind))immigrant(w,kind,x);
       else creature(w,kind,x);
@@ -677,6 +681,11 @@ const Vale = (() => {
   }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    // Old saves stored time until automatic recovery. Give those villagers
+    // the full rescue window once, without resetting new saves on reload.
+    if(w.stats.rescues===undefined)for(const p of w.actors)if(p.down){
+      p.down=woundTicks;p.action=woundStatus(p);
+    }
     w.mine??=newMine(w.tick);
     if(w.localClock)refreshClock(w,now);
     refreshSeason(w,now);
@@ -700,7 +709,7 @@ const Vale = (() => {
     });
     w.version=2;w.arrows=[];w.nextHunt=w.tick;
     Object.assign(w.stats,{hunts:0,losses:0,breaches:0,injuries:0});
-    raid(w,dark(w)?'Dire wolf':'Stone brute',-1);
+    if(monsterPressure(w)>0)raid(w,dark(w)?'Dire wolf':'Stone brute',-1);
     return initLanterns(initFamilies(w));
   }
   const villagerRunSpeed=40;
@@ -711,6 +720,9 @@ const Vale = (() => {
     if (a.move) {a.dir=Math.sign(d);a.x+=a.dir*Math.min(Math.abs(d),v*step)}
     return !a.move;
   }
+  function scheduleRaid(w){
+    w.nextAttack=w.tick+(dark(w)||w.weather==='Storm'?125:300)+Math.floor(rand(w)*65);
+  }
   function raid(w,kind,side){
     const a=enter(w,creature(w,kind,side*440),side,0);
     a.raid=true;
@@ -718,7 +730,7 @@ const Vale = (() => {
     a.cd=.8;
     w.stats.visitors++;
     log(w,'A '+kind.toLowerCase()+' is approaching from the '+(side<0?'west.':'east.'),'shield',a);
-    w.nextAttack=w.tick+(dark(w)||w.weather==='Storm'?125:300)+Math.floor(rand(w)*65);
+    scheduleRaid(w);
     return a;
   }
   function damage(w,a,hit,attacker,shot){
@@ -735,9 +747,9 @@ const Vale = (() => {
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
     if(a.life>0)return;
     if(a.group==='person'){
-      a.life=0;a.down=125;a.task=null;a.move=false;a.load='';a.cargo=null;
+      a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
       a.fear=null;
-      a.action='Wounded';w.stats.injuries++;
+      a.action=woundStatus(a);w.stats.injuries++;
       if(!stray)log(w,attacker.kind+' struck down '+a.kind+'.','shield',a);
       return;
     }
@@ -1594,33 +1606,90 @@ const Vale = (() => {
       show.t===undefined||w.tick<show.t?'Ready for midnight':'Watching the fireworks';
     return true;
   }
+  const woundTicks=45/step,aidTicks=2.5/step;
+  const woundStatus=p=>'Wounded · '+Math.ceil(p.down*step)+'s left';
+  function advanceWounds(w){
+    // Run once before any worker moves. Only hands-on treatment pauses
+    // the countdown, never a promise to help from across the valley.
+    for(const p of w.actors)if(p.down&&!p.dead){
+      p.move=false;
+      if(p.tendedAt===w.tick-1)continue;
+      delete p.tendedAt;
+      if(--p.down<=0)memorial(w,p,w.actors,'wounds');
+      else p.action=woundStatus(p);
+    }
+  }
+  function nearbyFoe(w,a){
+    const guard=a.style===3;
+    return nearest(w.actors,a.x,b=>!b.dead&&b.group==='monster'&&(
+      !guard||Math.abs(b.x-a.x)<(b.raid?crossbowRange+70:143)||b.warned>w.tick||(b.raid&&(b.lastHouse||Math.abs(b.x)<166))),guard?Infinity:a.fear?134:96);
+  }
+  function assignRescues(w){
+    const patients=w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
+    if(!patients.length)return;
+    const available=a=>a.group==='person'&&!a.dead&&!a.down&&a.age>=18&&a.life>=3&&
+      !a.depth&&!a.fear&&a.travel===undefined&&!['mine','collect'].includes(a.task?.job)&&!nearbyFoe(w,a);
+    for(const p of patients){
+      // Avoid sending a civilian through a monster, or into a burning home.
+      const clear=a=>!scorched(w,p.x)&&!w.actors.some(m=>m.group==='monster'&&!m.dead&&
+        m.x>Math.min(p.x,a.x)-96&&m.x<Math.max(p.x,a.x)+96);
+      const current=w.actors.find(a=>a.task?.job==='rescue'&&a.task.id===p.id);
+      if(current){
+        if(available(current)&&clear(current))continue;
+        current.task=null;
+      }
+      const helper=nearest(w.actors,p.x,a=>a.task?.job!=='rescue'&&available(a)&&clear(a));
+      if(!helper)continue;
+      // Leave room beside the prone villager, even if the helper started
+      // very close or the patient fell at the edge of the valley.
+      let side=Math.sign(helper.x-p.x)||1;
+      if(Math.abs(p.x+side*14)>edge)side=-side;
+      helper.task={job:'rescue',id:p.id,x:p.x+side*14,work:0};
+      helper.wait=0;
+    }
+  }
+  function helpUp(w,a){
+    const t=a.task,p=w.actors.find(p=>p.id===t.id&&p.down&&!p.dead);
+    if(!p){a.task=null;return false}
+    if(!walk(a,t.x,villagerRunSpeed,1)||Math.abs(p.x-a.x)>15){
+      a.action='Running to help '+p.kind;
+      return true;
+    }
+    a.dir=Math.sign(p.x-a.x)||a.dir;
+    p.dir=a.dir;
+    a.action='Helping '+p.kind+' up';
+    p.action='Receiving aid from '+a.kind;
+    p.tendedAt=w.tick;
+    if(++t.work<aidTicks)return true;
+    delete p.tendedAt;
+    p.down=0;p.life=4;p.hunger=88;
+    if(w.food>=2){w.food-=2;p.life=8;p.hunger=30}
+    p.action='Back on their feet';p.wait=1;
+    a.task=null;a.action='Checking on '+p.kind;a.wait=1;
+    w.stats.rescues++;
+    effect(w,p,'heart',26);
+    log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
+    return true;
+  }
   function worker(w,a){
+    if(a.down)return;
     const home=nearestHome(w,a.x),guard=a.style===3;
     if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,22,0);return}
     const wasInside=a.inside;
     a.inside=false;
     if(!w.festival&&a.task?.job==='fireworks')a.task=null;
-    if(a.down){
-      a.down--;a.move=false;
-      if(!a.down){
-        a.life=4;a.hunger=88;
-        if(w.food>=2){w.food-=2;a.life=8;a.hunger=30}
-        log(w,a.kind+' recovered from the attack.','shield',a);
-      }
-      return;
-    }
     const shelter=dark(w)||w.weather==='Storm';
     if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
     a.hunger=Math.min(100,a.hunger+.143);
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(a.task?.job==='mine'&&a.task.phase!=='approach'){mineWork(w,a);return}
-    const foe=nearest(w.actors,a.x,b=>!b.dead&&b.group==='monster'&&(
-      !guard||Math.abs(b.x-a.x)<(b.raid?crossbowRange+70:143)||b.warned>w.tick||(b.raid&&(b.lastHouse||Math.abs(b.x)<166))),guard?Infinity:a.fear?134:96);
+    const foe=nearbyFoe(w,a);
     const retreat=!guard||a.life<3||(a.fear&&a.life<6);
     if(retreat){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
     if(a.age<18)return childhood(w,a,home);
+    if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
     if(a.task&&['repair','deliver','eat'].includes(a.task.job)&&w.houses.some(h=>h.x===a.task.x&&(h.fire||h.build!==10)))a.task=null;
     // Only villagers who were outside this tick can tend a lamp before bed.
     if(!(guard&&foe)){
@@ -1802,6 +1871,7 @@ const Vale = (() => {
       if(t.type==='Apple'&&t.size>=.8&&!winter&&t.age%(seasonNow==='Autumn'?12:26)===0)t.fruit=Math.min(6,t.fruit+1);
     }
     generations(w);
+    const pressure=monsterPressure(w);
     if(w.tick%100===0){
       const people=w.actors.filter(a=>a.group==='person'&&!a.dead);
       const homes=w.houses.filter(safeHome);
@@ -1821,13 +1891,17 @@ const Vale = (() => {
         if(rescue){w.family.nextAid=w.tick+360;w.food+=3}
         else w.food-=4;
       }
+      const roamLimit=Math.ceil(pressure*(species['Moss blob'][3]+species.Sporeling[3]));
       for(const k of [...animals,...monsters.slice(0,2)]){
+        const roaming=monsters.includes(k);
+        if(roaming&&w.actors.filter(a=>a.group==='monster'&&!a.raid&&!a.dead).length>=roamLimit)continue;
         // Leave daylight for the osprey to cross both banks.
         if(k==='Trout'&&(dark(w)||time(w)>14.1))continue;
         const count=w.actors.filter(a=>a.kind===k).length;
-        if(count<species[k][3]&&rand(w)<(game.includes(k)?.38:.25)){
+        const chance=roaming?.25*pressure:game.includes(k)?.38:.25;
+        if(count<species[k][3]&&rand(w)<chance){
           const parent=w.actors.find(b=>b.kind===k);
-          let x=pick(w,[-1,1])*(monsters.includes(k)?380+rand(w)*150:197+rand(w)*340);
+          let x=pick(w,[-1,1])*(roaming?380+rand(w)*150:197+rand(w)*340);
           if(k==='Deer'||k==='Boar')x=pick(w,[-1,1])*(172+rand(w)*124);
           if(k==='Trout')x=16;
           else if(k==='Frog')x=pick(w,[-19,53]);
@@ -1841,10 +1915,14 @@ const Vale = (() => {
       }
     }
     const danger=dark(w)||w.weather==='Storm';
-    if(w.tick>=w.nextAttack&&w.actors.filter(a=>a.raid&&!a.dead).length<(danger?2:1)){
-      const kind=pick(w,danger?monsters.slice(3):monsters.slice(0,3));
-      const side=pick(w,[-1,1]);
-      raid(w,kind,side);
+    const raidLimit=Math.ceil(pressure*(danger?2:1));
+    if(w.tick>=w.nextAttack&&w.actors.filter(a=>a.raid&&!a.dead).length<raidLimit){
+      // A missed opportunity consumes the normal cooldown as well. Never
+      // retry once a second or remove monsters already in the valley.
+      if(pressure===1||rand(w)<pressure){
+        const kind=pick(w,danger?monsters.slice(3):monsters.slice(0,3));
+        raid(w,kind,pick(w,[-1,1]));
+      }else scheduleRaid(w);
     }
     // Unpreserved food spoils in a full pantry.
     if(w.food>38&&w.tick%30===0)w.food--;
@@ -1864,9 +1942,11 @@ const Vale = (() => {
     w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
     burnWicks(w);
     transitionLight(w,night);
+    advanceWounds(w);
     if(w.tick%10===0)nature(w);
     fireworks(w);
     arrows(w);
+    assignRescues(w);
     if(w.ospreys)w.ospreys=w.ospreys.filter(b=>Math.abs(b.x+b.dir*(w.tick-b.t)*3.6)<entry);
     for(const a of w.actors){
       if(a.dead||a.enteredAt===w.tick)continue;
@@ -1884,6 +1964,6 @@ const Vale = (() => {
     w.actors=w.actors.filter(a=>!a.dead);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Vale;

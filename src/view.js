@@ -460,15 +460,16 @@
     return miner?miner.kind+' · '+miner.action:w.mine.delivered+' ore delivered · '+w.mine.used+' used for braces';
   }
   function graveDetail(g){
-    return 'Age '+g.age+' · Day '+(g.day??Vale.day({tick:g.t}))+(g.cause==='mine collapse'?' · Mine collapse':'');
+    const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause==='wounds'?' · Died of wounds':'';
+    return 'Age '+g.age+' · Day '+(g.day??Vale.day({tick:g.t}))+cause;
   }
   function inspect(x,y) {
     let best=null,dist=19;
     for(const a of w.actors) {
       if(a.hidden||a.inside)continue;
-      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?11:4;
+      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down?5:11):4;
       const d=Math.hypot(sx(a.x)-x,sy(Paint.pose(a,t)-height)-y)*world.width/innerWidth;
-      if(d<dist&&d<(a.group==='monster'?16:height===11?13:9)){dist=d;best=a}
+      if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
     }
     const wx=toWorld(x),wy=y/innerHeight*world.height-baseline,dy=Vale.ground(wx)-wy;
     for(const l of Vale.lanterns(w)){
@@ -525,15 +526,16 @@
   function updateThreat(){
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
-    const target=fire||w.actors.find(a=>a.raid&&!a.dead)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
+    const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
+    const target=patient||fire||w.actors.find(a=>a.raid&&!a.dead)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
     if(+b.dataset.target!==target.id){
-      Paint.portrait($('#raider'),fire?{group:'fire'}:target);
+      Paint.portrait($('#raider'),target===fire?{group:'fire'}:target);
       b.dataset.target=target.id;
-      b.title=fire?'Show the fire':'Follow the attacking monster';
+      b.title=patient?'Follow the wounded villager':fire?'Show the fire':'Follow the attacking monster';
     }
-    const label=fire?
+    const label=target===fire?
       (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
       (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+fire.health+'% intact'):
       target.kind+' · '+target.action;
@@ -623,6 +625,7 @@
     }else if(tab==='Village'){
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
+      row('Monster arrivals',Math.round(Vale.monsterPressure(w)*100)+'% of the full village rate','shield');
       row('Iron mine · '+w.mine.ore+' ore in stores',mineReport(),'mine',viewMine);
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
         const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;

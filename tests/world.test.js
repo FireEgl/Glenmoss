@@ -53,7 +53,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle',()=>{
   // This valley sees injuries, successful raids and multiple cave-ins.
-  const w=v.create(26), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(15), seasons=new Set(), weather=new Set(), kinds=new Set();
   let peakResidents=0,collapses=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
@@ -107,7 +107,7 @@ test('standalone bundle has no external assets or connection requirement',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(24);
+  const w=v.create(13);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -463,7 +463,7 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
 test('gusts tear off shingles and use one brace to halve damage',()=>{
   for(const armor of [0,3]){
     // This valley gets a gust on the first weather update, before wildlife arrives.
-    const w=cottageWeather(9,'Wind'),h=w.houses[0];
+    const w=cottageWeather(1,'Wind'),h=w.houses[0];
     h.armor=armor;
     run(w,10);
     assert.ok(h.tiles);

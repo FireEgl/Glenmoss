@@ -952,7 +952,7 @@ const Paint=(()=>{
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
   const defending=a=>a.action==='Defending the village'||a.action==='Running into range';
-  const running=a=>a.move&&((a.fear&&!a.inside)||defending(a));
+  const running=a=>a.move&&((a.fear&&!a.inside)||defending(a)||a.task?.job==='rescue');
   function person(a,t){
     if(a.age<13)return youngster(a,t);
     if(a.age<18)ctx.scale(.88,.88);
@@ -975,7 +975,8 @@ const Paint=(()=>{
       let x=j*(2+stride)-2,y=-4-(a.move&&stride*j>0?1:0);
       rect(x,y,4,4,ink);rect(x+1,y+1,2,2,'#664140');dot(x+3,y+3,ink);
     }
-    ctx.save();ctx.translate(-6+(run?2:scared?R(S(t*23)):0),-21-bob+(scared&&!run?3:0));
+    const helping=a.task?.job==='rescue'&&!a.move;
+    ctx.save();ctx.translate(-6+(run||helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
     sprite([
       '...######...',
       '..#HHHHhh#..',
@@ -1011,6 +1012,16 @@ const Paint=(()=>{
     const armed=k===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
     if(armed){
       crossbow(a,t,pal);
+    }else if(job==='rescue'){
+      if(helping){
+        // Kneel, reach forward and wrap a bandage.
+        const y=11+R(S(t*9)*2);
+        line(7,11,14,y,ink,4);line(7,11,14,y,pal.S,2);
+        rect(13,y-1,6,4,ink);rect(14,y,4,2,'#fff6cf');dot(16,y,'#bba897');
+      }else{
+        sprite(['..####..','..#..#..','########','#aaawaa#','#aawwwa#','#aaawaa#','########'],
+          {'#':ink,a:'#478477',w:'#fff8c9'},9,10);
+      }
     }else if(job==='relight'){
       // Lift a burning taper from the hand to the lantern wick.
       const tip=taperTip(task),grip=14-R(taperReach(task)*3);
@@ -1196,6 +1207,12 @@ const Paint=(()=>{
     if(t*10-a.hurt<4)ctx.translate(-3,0);
     if(a.group==='person'){
       if(a.down){
+        const treated=a.tendedAt!==undefined;
+        const y=-23-R(S(t*(treated?4:7)));
+        const color=treated?'#6ae7ad':'#ff5867';
+        sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
+          {'#':ink,r:color,w:'#fff6dc'},-4,y);
+        rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Vale.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);
       }
       person(a,t);
@@ -1520,7 +1537,7 @@ const Paint=(()=>{
 
   function heldTorch(a,t,night){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
-    const busy=a.load||defending(a)||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
+    const busy=a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
     const bob=a.move?R(Math.abs(S(t*(running(a)?16:10)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));

@@ -35,7 +35,7 @@ Quit the old version first. To keep a Node.js world, copy its `valley.json` into
 | Click the zoom percentage or press 0 | Return to the village |
 | Select a person or creature | Follow them and see their current activity |
 | Hover over a house, tree or crop | Inspect its condition |
-| Monster alert below the clock | Follow the attacker during a raid |
+| Alert below the clock | Follow a wounded villager, find a fire or watch an attack |
 | J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
 | Settings | Turn on the roaming camera, show names and activities, adjust the four volume levels, or disable lightning flashes |
 | Hide UI or H | Hide all controls, names, notices and the pointer. Press H or Escape, or click or tap anywhere to bring them back |
@@ -91,9 +91,15 @@ A startled animal picks an escape route and keeps running even after a monster g
 
 Monsters also eat crops and attack the village. A stone brute approaches the first cottage at the start. Night and storms bring more frequent raids. An exclamation mark appears over a frightened villager. Workers sound an alarm, abandon their tasks and run for a cottage they can reach safely. If monsters block the path, villagers flee into the open.
 
+After the opening stone brute and moss blob arrive, the chances of raids and roaming monsters depend on the cottages. Each fully intact cottage contributes one sixth of the original spawn chance. Three give half the original chance and six restore it. Damage reduces a cottage’s contribution in proportion to its remaining health. Burning, breached, ruined and unfinished cottages contribute nothing. If the last safe cottage falls, new arrivals stop. Monsters already in the valley stay. Check **Journal → Village** to see the current percentage.
+
 The ranger sprints toward a monster until it comes within 120 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 
 Crossbow bolts follow a fixed path once fired. The first exposed creature in the way takes the hit, even during a hunt. A villager can be wounded, an animal can be killed and another monster can shield the target. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
+
+When a monster or a stray bolt knocks a villager down, they drop their load and stay on the ground. Select the alert below the clock to follow them. A pulsing red heart and a shrinking bar show how much of their **45 seconds of simulation time** remains. If the timer runs out, the villager dies of their wounds.
+
+The nearest available adult runs to help once the route is safe. The heart turns mint and the countdown pauses when treatment begins. If danger interrupts the rescue, the timer resumes and another adult can take over. After 2.5 seconds of care the villager gets back up with four health, or eight if the village can spare two portions of food. The journal records rescues and deaths.
 
 Strong winds can rip off shingles. Lightning can scorch a cottage or set its roof on fire. Watch for glowing embers that can ignite nearby trees and other cottages. Wind carries them farther. Rain, storms and snow slow the damage, but villagers still need to put the fire out.
 
@@ -115,7 +121,7 @@ Lanterns that are out at dawn stay dark through the day. Rounds start at 5:36 p.
 
 At dusk, windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The lighting fades at dawn. Thin morning mist keeps the villagers visible as the sun rises. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
-Villagers survive combat injuries. Badly wounded villagers drop their loads and need time to recover. Animals killed by hunters or predators are replaced by migrants, including juveniles.
+Animals killed by hunters or predators are replaced by migrants, including juveniles.
 
 The founding villagers and local wildlife are already in the valley when you first open it. All monsters, new settlers and incoming wildlife enter from beyond the west or east edge, even in the whole-valley view. Watch for ospreys carrying trout over the stream. A fish that slips free can join the local population.
 

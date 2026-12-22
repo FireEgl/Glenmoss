@@ -89,7 +89,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
 });
 
 test('gusts and lightning can destroy an unsafe cottage without igniting it',()=>{
-  for(const [weather,seed,ticks] of [['Wind',9,10],['Storm',2,60]]){
+  for(const [weather,seed,ticks] of [['Wind',1,10],['Storm',2,60]]){
     const w=v.create(seed),h=w.houses[0];
     w.weather=weather;w.nextAttack=10000;
     w.actors=w.actors.filter(a=>a.role);
