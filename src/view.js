@@ -1,0 +1,726 @@
+(() => {
+  'use strict';
+  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+  const world=$('#world'), {clamp}=Vale;
+  const icons={
+    fireworks:'<path d="M12 2v4m0 8v8M3 10h5m8 0h5M5 3l4 4m6 0 4-4M5 17l4-4m6 0 4 4M2 6h.1M22 14h.1M7 21h.1M17 20h.1"/>',
+    lantern:'<path d="M9 6V4a3 3 0 0 1 6 0v2M7 6h10l3 3H4zM6 9l1 10h10l1-10M5 22h14M12 12q-4 5 0 5t0-5z"/>',
+    heart:'<path d="M12 21 3 12C-2 5 7 0 12 7 17 0 26 5 21 12Z"/>',
+    memorial:'<path d="M5 19V9a7 7 0 0114 0v10M3 20h18M9 10h6m-5 4h4"/>',
+    fire:'<path d="M12 2c2 6-5 7-3 12-2-1-3-3-3-5-6 10 4 16 11 11 6-4 2-11-1-13 0 2 0 4-2 5 2-4 0-8-2-10Z"/>',
+    mine:'<path d="M4 20 17 7M9 4q9-1 11 11l-5-6z"/>',
+    mute:'<path d="M11 4 5.8 8H3v8h2.8l5.2 4zM16 10l5 5m0-5-5 5"/>',
+    sound:'<path d="M11 4 5.8 8H3v8h2.8l5.2 4zM15 9q3 3 0 6m3-9q6 6 0 12"/>',
+    settings:'<path d="m9.6 3 .5-1h3.8l.5 2.1 2 .9 2.2-1.1 2.5 2.8-1.2 2.1.7 1.7 1.4.5v3l-1.9.8-.8 1.8.9 2.1-2.5 2.2-2.1-.9-1.6.6-.6 1.4H10l-.7-1.9-1.9-.8-2 .8-2.3-2.6 1-2-.8-1.8-1.3-.6V10l1.8-.7.9-1.8-.8-2L6.5 3l2 1z"/><circle cx="12" cy="12" r="3.4"/>',
+    full:'<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+    shrink:'<path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/>',
+    pause:'<g stroke="none" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/></g>',
+    play:'<path fill="currentColor" d="M6 4v16l13-8z"/>',minus:'<path d="M5 12h14"/>',plus:'<path d="M5 12h14m-7-7v14"/>',
+    eye:'<path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff:'<path d="m3 3 18 18M9.5 5.5Q16 3.5 22 12l-2.6 3.3M6 7Q4 8.5 2 12q7 10 15 5M10 10a3 3 0 0 0 4 4"/>',
+    close:'<path d="m5 5 14 14M5 19 19 5"/>',
+    pop:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M11 11h10v8H11z"/>',
+    arrow:'<path d="m9 6 6 6-6 6"/>',home:'<path d="M2 11 12 3l10 8M5 9v12h14V9m-9 12v-8h4v8"/>',
+    tree:'<path d="M12 2 5 11h3l-5 7h18l-5-7h3zM12 18v4"/>',
+    leaf:'<path d="M20 3C19 7 1 0 5 16c12 7 16-4 15-13ZM3 21l10-10"/>',
+    shield:'<path d="M4 5q5 0 8-3 3 3 8 3 2 13-8 17Q3 18 4 5Z"/>',
+    sky:'<circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+    paw:'<path d="M6 18c-2-2 3-7 6-7s8 5 6 7q-2 2-6 0-4 2-6 0Z"/><circle cx="4" cy="10" r="1.5"/><circle cx="20" cy="10" r="1.5"/><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>'
+  };
+  const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[k]+'</svg>';
+  $$('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)));
+  function setButton(b,k,text,key){
+    if(b.dataset.icon!==k){b.innerHTML=icon(k);b.dataset.icon=k}
+    b.setAttribute('aria-label',text);b.title=text+' ('+key+')';
+  }
+  function pixels(canvas,rows,colors){
+    const c=canvas.getContext('2d');
+    c.clearRect(0,0,canvas.width,canvas.height);
+    rows.forEach((r,y)=>[...r].forEach((v,x)=>{
+      if(colors[v]){c.fillStyle=colors[v];c.fillRect(x,y,1,1)}
+    }));
+  }
+  pixels($('#logo'),[
+    '..........yy............','.........yggg...........','........yglgll...y......','.......yglgglll.ygg.....',
+    '......ygggggldl.ggl.....','.......gggllld.yggll....','......yggllddd..gll.....','.....ygllgggll.gglld....',
+    '....ygggggglllldlllld...','...yglllllllddd..b......','......lldbbdd....b......','..yy.....bb...yyggggg...',
+    '.yyggyyggbbgyyggllgggg..','ygggygggggggggggggllllg.','lgllgggllgggggllldllddd.','.lddlddllglllddddbbdbd..',
+    '..bbdbbbaaldbaabbabb....','...baaoabbbbaobbbbd.....','....dbbbaobbbbbddd......','......dbbbbddd..........',
+    '.......dbdd.............','.........d..............'
+  ],{y:'#e0f774',g:'#94d951',l:'#48a955',d:'#25715a',a:'#dc873b',o:'#ffc961',b:'#935236'});
+  pixels($('#book'),[
+    '....................','.......############.', '....###tttttttttt#s#','..##ttttaaaaaaaasss#','.##ttaabbaaaaaaasss#',
+    '.#ataabbbaaayyyaass#','.#ataabbaayyyaaaass#','.#ataabbbaaaaaaaass#','.#ataabbaaaaaaaaass#','.#ataabbbaaaaaaaass#',
+    '.#ataabbaaaaaaaaass#','.#ataabbaaaaaaaaass#','.#asaaaasssssssss###','.#asssss########wws#','.#ss####wwwwwwwwwws#',
+    '.###wwwwwwwwppwwwws#','.#sswwwwwwwwppsss###','..##ssssssssp####...','....########p.......','....................'
+  ],{'#':'#422835',a:'#c37138',b:'#813934',s:'#894131',t:'#ffa645',y:'#ffdf77',w:'#fff2bb',p:'#fb5243'});
+  pixels($('#pick'),[
+    '...........##.......',
+    '.......#####b#......',
+    '....###wsss##o#.....',
+    '..##wwwhhhss##......',
+    '.##hsss##hhs#s#.....',
+    '..#####.##aa#ws#....',
+    '........#aoo#hws#...',
+    '.......#aoo###hws#..',
+    '......#aoo#..#shh#..',
+    '.....#aoo#....#shs#.',
+    '....#aoo#.....#shs#.',
+    '...#aoo#.......#hs#.',
+    '..#aoo#........#ss#.',
+    '.#aob#..........#s#.',
+    '#aob#...........#s#.',
+    '#ob#.............#..',
+    '.##.................'
+  ],{'#':'#222038',o:'#ce783b',b:'#8f4223',a:'#ffce68',w:'#fffce5',h:'#bddeee',s:'#7896b4'});
+  const favicon=document.createElement('link');favicon.rel='icon';favicon.href=$('#logo').toDataURL();document.head.append(favicon);
+  let skyKey='';
+  function weatherIcon(){
+    const night=Vale.dark(w),key=w.weather+night+Vale.season(w);
+    if(key===skyKey)return;
+    skyKey=key;const c=$('#skyIcon').getContext('2d');
+    $('#weather').title=Vale.season(w)+' · '+w.weather;
+    $('#weather').setAttribute('aria-label',$('#weather').title);
+    c.clearRect(0,0,20,20);
+    const dot=(x,y,col,u=1,v=1)=>{c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y),u,v)};
+    const circle=(x,y,r,col)=>{for(let j=-r;j<=r;j++){const dx=Math.round(Math.sqrt((r+.27)**2-j*j));dot(x-dx,y+j,col,dx*2+1)}};
+    if(night){
+      circle(9,10,7,'#ffdd78');circle(10,8,6,'#fff4bf');
+      c.globalCompositeOperation='destination-out';circle(13,6,6,'#000');c.globalCompositeOperation='source-over';
+      dot(17,7,'#fff',1,3);dot(16,8,'#fff',3,1);
+    }else{
+      for(let i=0;i<8;i++)for(let j=7.5;j<=9;j+=.5)dot(9+Math.cos(i*Math.PI/4)*j,9+Math.sin(i*Math.PI/4)*j,'#ffcd46',2,2);
+      circle(10,10,5,'#ff9829');circle(9,9,5,'#ffcc34');circle(9,8,4,'#ffea64');dot(6,7,'#fffba5',3,2);
+    }
+    if(w.weather!=='Clear'){
+      circle(8,11,4,'#dceafa');circle(14,10,5,'#eff7ff');dot(4,13,'#9ec3e1',15,3);
+      if(Vale.wet(w))for(let i=6;i<19;i+=4)dot(i,17,w.weather==='Snow'?'#ffffff':'#5cc9f8',w.weather==='Snow'?2:1,3);
+      if(w.weather==='Wind'||w.weather==='Mist')dot(1,17,'#fff',12,1);
+    }
+  }
+  const saved=(k,f)=>{try{return JSON.parse(localStorage.getItem('mossvale.'+k))??f}catch{return f}};
+  function store(k,v){try{localStorage.setItem('mossvale.'+k,JSON.stringify(v));return true}catch{return false}}
+  const connected=!!document.body.dataset.connected;
+  let popout=null;
+  let w=connected?Vale.create():saved('world',null);
+  if(w?.version===1)store('world.v1',w);
+  w=w?Vale.restore(w):Vale.create();
+  let lastCollapse=w.mine.blockage?.t;
+  let cam=0,target=0,roamClock=0,zoom=1,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
+  let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
+  const observe=()=>w.actors.find(a=>a.id===following);
+  const people=()=>w.actors.filter(a=>a.group==='person');
+  const {valleyWidth}=Vale;
+  const bounds=x=>clamp(x,(world.width-valleyWidth)/2,(valleyWidth-world.width)/2);
+  let fitZoom=0;
+  const fitted=()=>world.width===valleyWidth;
+  let baseline=0,verticalPan=0,atMine=false,beforeMine=1;
+  const sx=x=>((x-cam)/world.width+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/world.height;
+  function desiredBaseline(){
+    const h=world.height;
+    if(fitted()){
+      // Leave space below the deepest tunnel for the viewing controls.
+      return Math.min(h*.69,Math.max(h*.37,h-135-(h/innerHeight)*85));
+    }
+    if(atMine)return Math.min(h*.42,h*.69-w.mine.depth);
+    const depth=observe()?.depth||0;
+    return Math.min(h*.741-verticalPan,h*.72-depth+(depth?0:h*.03));
+  }
+  function mineMode(on){
+    atMine=on;verticalPan=0;
+    $('#mineView').setAttribute('aria-pressed',String(on));
+    $('#mineView').title=on?'Return to the valley (B)':'View mine (B)';
+    $('#mineView').setAttribute('aria-label',on?'Return to the valley':'View mine');
+  }
+  function viewMine(toggle=false){
+    stopFollowing();closePanels();
+    if(atMine&&toggle){zoom=beforeMine;target=0;mineMode(false)}
+    else {
+      if(!atMine)beforeMine=zoom;
+      zoom=1;target=Vale.pitX;mineMode(true);
+    }
+    resize();
+  }
+  const toWorld=x=>cam+(x/innerWidth-.5)*world.width;
+  function note(msg,delay=2450){
+    if($('#hud').hidden)return;
+    $('#notice').textContent=msg;$('#notice').hidden=false;
+    clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,delay);
+  }
+  function persist(){
+    if(!connected&&!popout&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
+  }
+  async function sync(command){
+    const id=++requestId;
+    try{
+      const url='/world'+(command?'?'+new URLSearchParams(command):'');
+      const response=await fetch(url,command?{method:'POST',headers:{'X-Mossvale':'watch'}}:{cache:'no-store'});
+      if(!response.ok)throw new Error('Connection error');
+      const fresh=await response.json();
+      if(id!==requestId)return;
+      // A server snapshot can cross a strike between frames. Recover only a
+      // short gap during normal playback, never a backlog from a hidden tab.
+      const gap=fresh.tick-w.tick;
+      if(audio&&!muted&&ready&&!document.hidden&&!command&&!w.paused&&!fresh.paused&&
+         fresh.speed===w.speed&&gap>0&&gap*Vale.step/w.speed<=.2){
+        while(w.tick+1<fresh.tick){
+          Vale.tick(w);
+          audio.step(w,cam,world.width,(fresh.tick-w.tick)*Vale.step/w.speed);
+        }
+        audio.step(fresh,cam,world.width);
+      }
+      if(!ready)lastCollapse=fresh.mine.blockage?.t;
+      w=fresh;ready=true;dirty=true;
+      if(command||!displayStamp)fraction=0;
+      if(hasError)note('Reconnected to Mossvale');
+      hasError=false;update();
+    }catch{
+      if(!hasError)note('Waiting for the Mossvale server…',4200);
+      hasError=true;ready=false;
+    }
+  }
+  function change(settings){
+    Object.assign(w,settings);update();dirty=true;
+    if(connected)sync(settings);else persist();
+  }
+  const viewSettings=saved('settings',{});
+  for(let id of ['roam','labels','flash']){
+    const b=$('#'+id);
+    b.checked=viewSettings[id]??(id==='flash'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);
+    b.onchange=()=>{
+      viewSettings[id]=b.checked;store('settings',viewSettings);dirty=true;
+      if(id==='roam'&&b.checked){stopFollowing(false);roamClock=0}
+      updateNames();
+    };
+  }
+  function manual(){
+    if($('#roam').checked){$('#roam').checked=false;$('#roam').onchange()}
+  }
+  function resize(){
+    // Zero represents automatic fit. Recompute it from the window, not a fixed percentage.
+    const base=Math.min(valleyWidth,innerWidth/clamp(innerWidth/548,innerHeight/440,innerHeight/265));
+    fitZoom=base/valleyWidth;
+    if(zoom<=fitZoom)zoom=0;
+    world.width=zoom?Math.round(base/zoom):valleyWidth;
+    world.height=Math.round(world.width*innerHeight/innerWidth);
+    if(fitted())mineMode(false);
+    verticalPan=clamp(verticalPan,0,world.height*.47+85);
+    baseline=desiredBaseline();
+    cam=bounds(cam);target=bounds(target);dirty=true;
+    $('#percent').textContent=Math.round((zoom||fitZoom)*100)+'%';
+    $('#minus').disabled=fitted();$('#plus').disabled=zoom>=2.25;
+    $('#fit').setAttribute('aria-pressed',String(fitted()));
+    $('#fit').title=fitted()?'Return to village (V)':'Fit the entire valley (V)';
+    $('#fit').setAttribute('aria-label',$('#fit').title.slice(0,-4));
+    world.classList.toggle('fitted',fitted());
+  }
+  function magnify(by,x=innerWidth/2){
+    if((by<0&&fitted())||(by>0&&zoom>=2.25))return;
+    const point=toWorld(x);
+    zoom=zoom?zoom+by:(Math.floor(fitZoom*4)+1)/4;
+    resize();
+    if(!following)target=cam=bounds(cam+point-toWorld(x));
+  }
+  function fit(){
+    if(fitted()){home();return}
+    zoom=0;resize();
+  }
+  function stopFollowing(stopRoam=true){
+    if(stopRoam)manual();
+    following=null;target=cam;$('#focus').hidden=true;dirty=true;
+  }
+  function home(){
+    stopFollowing();mineMode(false);zoom=1;resize();target=0;
+  }
+  function identity(a){
+    return a.role?a.kind+' · '+a.role+' · '+a.age:a.kind;
+  }
+  function familyDetail(p){
+    const mate=people().find(a=>a.id===p.spouse);
+    const pair=w.family.match?.pair;
+    const date=pair?.includes(p.id)&&people().find(a=>a.id!==p.id&&pair.includes(a.id));
+    const notes=[];
+    if(mate)notes.push('Married to '+mate.kind);
+    else if(date)notes.push('Courting '+date.kind);
+    else if(p.widowed)notes.push('Widowed · '+p.widowed);
+    if(p.parents.length)notes.push('Parents · '+p.parents.map(q=>q.name).join(' & '));
+    if(p.children.length)notes.push((p.children.length===1?'Child':'Children')+' · '+p.children.map(q=>q.name).join(' & '));
+    if(!notes.length)notes.push(p.action);
+    return notes.join('\n');
+  }
+  function follow(a){
+    closePanels();manual();mineMode(false);
+    following=a.id;target=bounds(a.x);
+    Paint.portrait($('#face'),a);
+    $('#who').textContent=identity(a);
+    $('#focus').hidden=false;dirty=true;update();
+  }
+  function pointAt(x){
+    stopFollowing();mineMode(false);target=bounds(x);closePanels();dirty=true;
+  }
+  function condition(h){
+    if(h.burnedAt!==undefined){
+      if(h.health||h.repairTicks!==undefined)return 'Rebuilding · '+h.health+'%';
+      return h.collapsed?'Destroyed · Needs rebuilding':'Burned down · Needs rebuilding';
+    }
+    if(h.build<10)return 'Under construction · '+h.build*10+'%';
+    const status=h.fire?'On fire':h.health<=5?'Unsafe':h.attackedAt===w.tick?'Under attack':h.scorch?'Scorched roof':h.tiles?'Missing shingles':'';
+    return (status?status+' · ':'')+h.health+'% intact';
+  }
+  function tending(l){
+    return people().find(p=>p.task?.job==='relight'&&p.task.id===l.id);
+  }
+  function lampStatus(l){
+    if(l.lit)return 'Lit for '+Vale.burnDuration(w,l);
+    const p=tending(l);
+    if(p)return p.kind+(p.task.work?' is relighting it':' is on the way');
+    if(!Vale.lampTime(w))return 'Out · Waiting for dusk';
+    return Vale.dark(w)?'Out · Waiting for a passerby':'Out · Needs relighting';
+  }
+  function mineReport(){
+    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.load==='ore');
+    if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
+    return miner?miner.kind+' · '+miner.action:w.mine.delivered+' ore delivered · '+w.mine.used+' used for braces';
+  }
+  function graveDetail(g){
+    return 'Age '+g.age+' · Day '+Vale.day({tick:g.t})+(g.cause==='mine collapse'?' · Mine collapse':'');
+  }
+  function inspect(x,y) {
+    let best=null,dist=19;
+    for(const a of w.actors) {
+      if(a.hidden||a.inside)continue;
+      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?11:4;
+      const d=Math.hypot(sx(a.x)-x,sy(Paint.pose(a,t)-height)-y)*world.width/innerWidth;
+      if(d<dist&&d<(a.group==='monster'?16:height===11?13:9)){dist=d;best=a}
+    }
+    const wx=toWorld(x),wy=y/innerHeight*world.height-baseline,dy=Vale.ground(wx)-wy;
+    for(const l of Vale.lanterns(w)){
+      // A nearby animal's selection radius can overlap the glass.
+      if(Math.abs(wx-l.x)<=5&&Math.abs(wy-l.y)<=6&&Math.hypot(wx-l.x,wy-l.y)<dist)
+        return {title:l.name,text:lampStatus(l)};
+    }
+    if(best)return {title:identity(best),text:best.action,a:best};
+    if((Math.abs(wx-Vale.pitX)<11&&wy>=-22&&wy<=w.mine.depth+4)||
+       w.mine.drives.some(d=>d.dug&&Math.abs(wy-d.level+12)<16&&Math.abs(wx-Vale.pitX)<d.dug+14&&Math.sign(wx-Vale.pitX)===Math.sign(d.offset))){
+      return {title:'Iron mine',text:mineReport(),mine:true};
+    }
+    for(const h of w.houses){
+      if((!h.build&&h.burnedAt===undefined)||Math.abs(wx-h.x)>30||dy<0||dy>(h.build?62:25))continue;
+      const n=people().filter(p=>p.inside&&Math.abs(p.x-h.x)<6);
+      return {title:'Cottage '+(h.style+1),text:condition(h)+(n.length?' · '+n.map(p=>p.kind).join(', '):'')};
+    }
+    for(const g of w.family.graves)if(Math.abs(wx-g.x)<7&&dy>=0&&dy<15)
+      return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g)};
+    for(const c of w.crops)if(Math.abs(wx-c.x)<4&&dy>0&&dy<17)return {title:c.type,text:Math.round(c.growth*100)+'% grown · '+Math.round(c.water*100)+'% moisture'};
+    for(const b of w.trees)if(Math.abs(wx-b.x)<12&&dy>2&&dy<Math.max(8,b.size*75))return {title:b.type+' tree',text:b.fire?'On fire':b.burnedAt!==undefined?'Charred stump':b.size<1?Math.round(b.size*100)+'% grown':b.type==='Apple'?b.fruit+' apples':'Fully grown'};
+    if(Math.abs(wx-220)<21&&dy>0&&dy<78)return {title:'East windmill',text:w.grain?'Grinding grain':'Waiting for wheat'};
+    return null;
+  }
+  let hover=null;
+  function tooltip(){
+    const hint=$('#hint');
+    if(!hover||drag||$('#hud').hidden){hint.hidden=true;return}
+    const {x,y}=hover,item=inspect(x,y);
+    world.style.cursor=item?.a||item?.mine?'pointer':'';
+    if(!item){hint.hidden=true;return}
+    hint.innerHTML='<span>'+item.title+'</span><br>'+item.text;
+    hint.hidden=false;let d=hint.offsetWidth/2;
+    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
+  }
+  function updateNames(){
+    const layer=$('#names');
+    if(!$('#labels').checked||$('#hud').hidden){layer.replaceChildren();return}
+    const visible=people().filter(a=>!a.inside);
+    while(layer.children.length>visible.length)layer.lastChild.remove();
+    visible.forEach((a,i)=>{
+      const b=layer.children[i]||layer.appendChild(document.createElement('div'));
+      b.className='name';b.textContent=a.kind+' · '+a.action;b.style.left=sx(a.x)+'px';b.style.top=sy(Paint.pose(a,t)-(a.fear?45:28))+'px';
+    });
+  }
+  function clock(state){
+    const minutes=Math.floor(Vale.time(state)*60+.00001),h=Math.floor(minutes/60);
+    return (h%12||12)+':'+String(minutes%60).padStart(2,'0')+(h>=12?' PM':' AM');
+  }
+  function updateThreat(){
+    const b=$('#threat');
+    const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
+    const target=fire||w.actors.find(a=>a.raid&&!a.dead)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
+    b.hidden=!target||following!==null||!$('#diary').hidden;
+    if(b.hidden)return;
+    if(+b.dataset.target!==target.id){
+      Paint.portrait($('#raider'),fire?{group:'fire'}:target);
+      b.dataset.target=target.id;
+      b.title=fire?'Show the fire':'Follow the attacking monster';
+    }
+    const label=fire?
+      (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
+      (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+fire.health+'% intact'):
+      target.kind+' · '+target.action;
+    if($('#danger').textContent!==label)$('#danger').textContent=label;
+  }
+  $('#threat').onclick=()=>{
+    const id=+$('#threat').dataset.target;
+    const h=w.houses.find(h=>h.id===id)||w.trees.find(t=>t.id===id);
+    if(h){pointAt(h.x);return}
+    const a=w.actors.find(a=>a.id===id);
+    if(a)follow(a);
+  };
+  $('#fireworkView').onclick=()=>{
+    if(!w.festival)return;
+    closePanels();home();target=bounds(w.festival.x);
+  };
+  function update(){
+    mixAudio();updateThreat();
+    $('#fireworkView').hidden=!w.festival||!$('#diary').hidden||!$('#options').hidden;
+    if(w.festival){
+      const label='Day '+w.festival.number+' fireworks';
+      if($('#fireworkDay').textContent!==label)$('#fireworkDay').textContent=label;
+    }
+    const blockage=w.mine.blockage;
+    $('#mineView').classList.toggle('blocked',!!blockage);
+    if(blockage&&blockage.t!==lastCollapse){
+      lastCollapse=blockage.t;
+      note(blockage.name+' died in a mine collapse.',4500);
+    }
+    $('#mineView').classList.toggle('working',w.actors.some(a=>a.depth>0));
+    const stamp=clock(w)+' '+w.weather+w.speed+w.paused;
+    if(stamp!==displayStamp){
+      displayStamp=stamp;
+      $('#day').textContent='Day '+Vale.day(w);$('#time').textContent=clock(w);weatherIcon();
+      setButton($('#pause'),w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
+      $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));
+    }
+    if(following){
+      const a=observe();
+      if(!a){
+        const grave=w.family.graves.find(g=>g.id===following);
+        stopFollowing();
+        if(grave?.cause==='mine collapse')viewMine();
+        else if(grave){target=bounds(grave.x);note(grave.name+' died at age '+grave.age)}
+        else note('Out of sight');
+      }else{
+        if($('#who').textContent!==identity(a)){
+          $('#who').textContent=identity(a);Paint.portrait($('#face'),a);
+        }
+        $('#action').textContent=a.action;
+      }
+    }
+    if(!$('#diary').hidden&&!$('#list').matches(':focus-within')&&Math.abs(w.tick-lastJournal)>=10*w.speed)journal();
+    updateNames();
+  }
+
+  function journal(){
+    lastJournal=w.tick;const list=$('#list'),scroll=list.scrollTop;
+    list.replaceChildren();
+    const title=s=>{const g=document.createElement('div');g.className='group';g.textContent=s;list.append(g)};
+    const row=(name,detail,symbol,fn)=>{
+      const b=document.createElement(fn?'button':'div');b.className='row';
+      if(fn)b.onclick=()=>fn();
+      const art=document.createElement('div');art.className='symbol';
+      if(typeof symbol==='string')art.innerHTML=icon(symbol);
+      else {const c=document.createElement('canvas');c.width=c.height=32;Paint.portrait(c,symbol);art.append(c)}
+      b.append(art);
+      const body=document.createElement('div');body.textContent=name;
+      const small=document.createElement('div');small.className='small';small.textContent=detail;body.append(small);
+      b.append(body);
+      if(fn){const end=document.createElement('div');end.className='link';end.innerHTML=icon('arrow');b.append(end)}
+      list.append(b);
+    };
+    if(tab==='Events'){
+      title(Vale.season(w)+' · Day '+Vale.day(w)+' · '+w.weather);
+      for(const e of w.events)row(e.msg,'Day '+Vale.day({tick:e.t})+' · '+clock({tick:e.t}),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
+    }else if(tab==='Village'){
+      const homes=w.houses.filter(h=>h.build===10);
+      title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
+      row('Iron mine · '+w.mine.ore+' ore in stores',mineReport(),'mine',viewMine);
+      for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
+        const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;
+        row('Cottage '+(h.style+1),condition(h)+(h.build===10?' · '+n+' inside':'')+(h.armor?' · Reinforced':''),h.fire?'fire':'home',()=>pointAt(h.x));
+      }
+      for(const tree of w.trees.filter(t=>t.fire)){
+        row(tree.type+' tree','On fire','fire',()=>pointAt(tree.x));
+      }
+      const lamps=Vale.lanterns(w),out=lamps.filter(l=>!l.lit);
+      title('Lanterns · '+(lamps.length-out.length)+' of '+lamps.length+' lit');
+      for(const l of out){
+        const p=tending(l);
+        row(l.name,lampStatus(l),'lantern',()=>p?follow(p):pointAt(l.x));
+      }
+      title(people().length+' villagers');
+      for(const p of people())row(identity(p),p.action,p,()=>follow(p));
+    }else if(tab==='Families'){
+      const living=people().sort((a,b)=>a.generation-b.generation||b.age-a.age);
+      let generation=0;
+      for(const p of living){
+        if(p.generation!==generation){generation=p.generation;title('Generation '+generation)}
+        row(identity(p),familyDetail(p),p,()=>follow(p));
+      }
+      if(w.family.graves.length){
+        title('In memory');
+        for(const g of w.family.graves)
+          row(g.name+' · '+g.role,graveDetail(g),'memorial',()=>pointAt(g.x));
+      }
+      title('Family history');
+      if(!w.family.history.length)row('A new beginning','Courtships, weddings and births will appear here.','heart');
+      for(const e of w.family.history)row(e.msg,'Day '+Vale.day({tick:e.t})+' · '+clock({tick:e.t}),e.icon,e.x===null?null:()=>pointAt(e.x));
+    }else{
+      for(let group of ['monster','animal']){
+        const all=w.actors.filter(a=>a.group===group);
+        title(all.length+' '+group+(all.length===1?'':'s'));
+        if(!all.length)row('All quiet','More creatures may arrive after dark.','sky');
+        for(const kind of new Set(all.map(a=>a.kind))){
+          const set=all.filter(a=>a.kind===kind).sort((a,b)=>Math.abs(a.x-cam)-Math.abs(b.x-cam));
+          const a=set.find(p=>p.raid)||set.find(p=>!p.hidden)||set[0];
+          row(kind+'  × '+set.length,a.action,a,()=>follow(a));
+        }
+      }
+    }
+    list.scrollTop=scroll;
+  }
+  function closePanels(){
+    for(const [id,b]of [['diary','journal'],['options','settings']]){
+      $('#'+id).hidden=true;$('#'+b).setAttribute('aria-expanded','false');
+    }
+  }
+  function toggle(id,b){
+    const show=$('#'+id).hidden;closePanels();
+    if(show){$('#'+id).hidden=false;$('#'+b).setAttribute('aria-expanded','true');if(id==='diary')journal()}
+  }
+  function setUIHidden(hidden){
+    closePanels();
+    $('#hud').hidden=hidden;
+    $('#reveal').hidden=!hidden;
+    world.classList.toggle('clean',hidden);
+    world.style.cursor='';
+    hover=null;tooltip();
+    clearTimeout(noticeTimer);$('#notice').hidden=true;
+    updateNames();
+  }
+  async function screenMode(){
+    try{
+      if(document.fullscreenElement)await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    }catch{note('Full screen isn’t available in this browser.')}
+  }
+  document.onfullscreenchange=()=>setButton($('#full'),document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit full screen':'Full screen','F');
+  $('#mineView').onclick=()=>viewMine(true);
+  $('#journal').onclick=()=>toggle('diary','journal');
+  $('#settings').onclick=()=>toggle('options','settings');
+  $('#full').onclick=screenMode;$('#drop').onclick=()=>stopFollowing();
+  $('#hideView').onclick=$('#hideUI').onclick=()=>setUIHidden(true);
+  $('#reveal').onclick=()=>{setUIHidden(false);$('#hideView').focus()};
+  if(window.name==='MossvaleWatch')$('#pop').hidden=true;
+  $('#pop').onclick=()=>{
+    persist();
+    const child=window.open(location.href,'MossvaleWatch','popup,width=920,height=538,resizable=yes');
+    if(child){
+      child.focus();closePanels();
+      if(!connected&&child!==window){
+        popout=child;mixAudio();
+        document.body.inert=true;
+        note('Watching in the small window',86400000);
+      }
+    }
+    else note('Allow pop-ups to open a watch window.');
+  };
+  $('#pause').onclick=()=>change({paused:!w.paused});
+  $('#percent').onclick=home;$('#fit').onclick=fit;
+  $('#plus').onclick=()=>magnify(.25);$('#minus').onclick=()=>magnify(-.25);
+  $$('[data-close]').forEach(b=>b.onclick=closePanels);
+  $$('[data-rate]').forEach(b=>b.onclick=()=>change({speed:+b.dataset.rate,paused:false}));
+  $$('[data-tab]').forEach(b=>b.onclick=()=>{
+    tab=b.dataset.tab;$$('[data-tab]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
+    $('#list').scrollTop=0;journal();
+  });
+  world.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?.25:-.25,e.clientX)};
+  world.onpointerdown=e=>{
+    if(e.button!==0)return;
+    drag={start:e.clientX,y:e.clientY,cam,base:baseline,moved:false,open:!$('#diary').hidden||!$('#options').hidden};
+    world.setPointerCapture(e.pointerId);closePanels();hover=null;tooltip();
+  };
+  world.onpointermove=e=>{
+    if(!drag){
+      if(!$('#hud').hidden)hover={x:e.clientX,y:e.clientY};
+      return;
+    }
+    const dx=e.clientX-drag.start;
+    if(!drag.moved&&Math.hypot(dx,e.clientY-drag.y)>4){
+      drag.moved=true;
+      if(!fitted()){stopFollowing();mineMode(false);world.style.cursor='grabbing'}
+    }
+    if(fitted())return;
+    if(drag.moved){
+      target=cam=bounds(drag.cam-dx*world.width/innerWidth);
+      verticalPan=clamp(world.height*.741-drag.base+(drag.y-e.clientY)*world.height/innerHeight,0,world.height*.47+85);
+      baseline=desiredBaseline();dirty=true;
+    }
+  };
+  world.onpointerup=e=>{
+    if(drag&&!drag.moved&&!drag.open){
+      if($('#hud').hidden)setUIHidden(false);
+      else{
+        const item=inspect(e.clientX,e.clientY);
+        if(item?.a)follow(item.a);
+        else if(item?.mine)viewMine();
+        else if(item&&e.pointerType!=='mouse')note(item.title+' · '+item.text);
+        else if(following)stopFollowing();
+      }
+    }
+    drag=null;world.style.cursor='';
+  };
+  world.onpointerleave=()=>{hover=null;tooltip()};
+  world.onpointercancel=()=>{drag=null};
+  addEventListener('resize',resize);
+  addEventListener('keydown',e=>{
+    if(popout||e.altKey||e.ctrlKey||e.metaKey)return;
+    const k=e.key.toLowerCase();
+    if(k==='h'){
+      if(!e.repeat)setUIHidden(!$('#hud').hidden);
+      return;
+    }
+    if(e.target.tagName==='INPUT')return;
+    if(k===' '&&e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&!e.target.closest('#playback'))return;
+    if(k==='escape'){
+      if($('#hud').hidden)setUIHidden(false);
+      else if(!$('#diary').hidden||!$('#options').hidden)closePanels();
+      else stopFollowing();
+    }else if(k==='f')screenMode();
+    else if(k==='m')toggleSound();
+    else if(k==='0')home();
+    else if(k==='v')fit();
+    else if(k==='b')viewMine(true);
+    else if(k==='j'){if($('#hud').hidden)setUIHidden(false);toggle('diary','journal')}
+    else if(k===' '){e.preventDefault();if(!e.repeat)$('#pause').click()}
+    else if(k==='+'||k==='=')magnify(.25);
+    else if(k==='-')magnify(-.25);
+    else if(k==='arrowleft'||k==='arrowright'){
+      if(following)stopFollowing();manual();
+      target=bounds(target+(k==='arrowleft'?-1:1)*world.width*.14);dirty=true;
+    }
+  });
+  // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
+  let audio=null,muted=true;
+  const volumes=[viewSettings.volume??.54,viewSettings.effects??.62,viewSettings.waterfall??viewSettings.volume??.54,viewSettings.wildlife??viewSettings.volume??.54];
+  const buffered=$('#buffered');
+  buffered.checked=viewSettings.buffered??(/Firefox\//.test(navigator.userAgent)&&/Linux/.test(navigator.platform));
+  buffered.onchange=()=>{
+    viewSettings.buffered=buffered.checked;
+    store('settings',viewSettings);
+    if(audio){audio.setBuffered(buffered.checked);if(!muted)setSound(true)}
+  };
+  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
+  function mixAudio(){
+    audio?.setVolumes(...volumes);
+    audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready);
+  }
+  function setSound(on){
+    if(on){
+      try{
+        audio??=createValeAudio(()=>{
+          buffered.checked=viewSettings.buffered=false;
+          store('settings',viewSettings);
+          note('Buffered playback unavailable. Using standard sound.');
+        });
+        audio.setBuffered(buffered.checked);
+      }catch{note('Web Audio is unavailable in this browser');return}
+      if(!volumes.some(Boolean)){
+        volumes[0]=volumes[2]=volumes[3]=.54;volumes[1]=.62;initSliders();
+      }
+    }
+    muted=!on;viewSettings.sound=on;
+    store('settings',viewSettings);mixAudio();
+    if(on)audio.resume().catch(()=>{setSound(false);note('Click the speaker to enable sound')});
+    setButton($('#sound'),muted?'mute':'sound',muted?'Turn sound on':'Mute','M');
+    $('#sound').setAttribute('aria-pressed',String(on));
+  }
+  function toggleSound(){setSound(muted)}
+  function initSliders(){
+    sliders.forEach((s,i)=>s.value=volumes[i]*100);
+  }
+  initSliders();
+  $('#sound').onclick=toggleSound;
+  sliders.forEach((s,i)=>s.oninput=()=>{
+    volumes[i]=Number(s.value)/100;
+    [viewSettings.volume,viewSettings.effects,viewSettings.waterfall,viewSettings.wildlife]=volumes;
+    setSound(volumes.some(Boolean));
+  });
+  if(viewSettings.sound){
+    document.addEventListener('pointerdown',e=>{
+      if(muted&&viewSettings.sound&&!e.target.closest('#sound'))setSound(true);
+    },{once:true});
+  }
+  let last=performance.now(),nextFrame=last,frame=0,roamIndex=0;
+  function loop(now){
+    requestAnimationFrame(loop);
+    if(popout){
+      if(!popout.closed)return;
+      w=saved('world',null)||w;
+      popout=null;document.body.inert=false;
+      dirty=true;last=now;$('#notice').hidden=true;update();
+    }
+    // Pace drawing independently of the 10 Hz simulation. Allow for rounded rAF timestamps.
+    if(now<nextFrame-.8)return;
+    nextFrame=(now-nextFrame>17?now:nextFrame)+1000/60;
+    const dt=clamp((now-last)/1000,0,.3);last=now;
+    if(ready&&!w.paused){
+      fraction+=dt*w.speed;
+      while(fraction>=.1){
+        Vale.tick(w);fraction-=.1;
+        if(audio&&!muted)audio.step(w,cam,world.width,fraction/w.speed);
+      }
+      dirty=true;
+    }
+    t=w.tick*.1+fraction;
+    if(following&&observe())target=bounds(observe().x);
+    else if(atMine){
+      const miner=w.actors.find(a=>a.depth>0);
+      const reach=world.width*.38;
+      target=bounds(miner?clamp(Vale.pitX,miner.x-reach,miner.x+reach):Vale.pitX);
+    }
+    else if($('#roam').checked&&!w.paused){
+      roamClock-=dt;
+      const raid=w.actors.find(a=>a.raid),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
+      if(w.festival){
+        target=bounds(w.festival.x);roamClock=0;
+      }else if(fire){
+        target=bounds(fire.x);roamClock=0;
+      }else if(raid){
+        target=bounds(raid.x*.75);roamClock=0;
+      }else if(roamClock<=0){
+        const spots=[-210,-424,-100,110,396,225,0];
+        target=bounds(spots[roamIndex++%spots.length]);roamClock=18;
+      }
+    }
+    if(Math.abs(target-cam)>.035&&!drag){
+      const speed=$('#roam').checked?(w.festival?1.4:.45):5.3;
+      cam+=(target-cam)*(1-Math.exp(-dt*speed));dirty=true;
+    }
+    const delta=desiredBaseline()-baseline;
+    if(Math.abs(delta)>.02){
+      baseline+=delta*(1-Math.exp(-dt*7));dirty=true;
+    }
+    if(dirty){
+      const blend=w.paused?1:1-Math.exp(-dt*21);
+      if(pos.size>120)pos.clear();
+      for(const a of w.actors){
+        const p=pos.get(a.id)??{x:a.x,depth:a.depth||0};
+        p.x=Math.abs(p.x-a.x)>30?a.x:p.x+(a.x-p.x)*blend;
+        p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
+        pos.set(a.id,p);
+      }
+      Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline);
+      dirty=false;
+    }
+    if(frame++%5===0){update();tooltip()}
+    if(audio&&!muted&&ready&&!w.paused)audio.scene(w);
+  }
+  resize();update();
+  if(connected){sync();setInterval(()=>sync(),4000)}
+  else {setInterval(persist,5000);addEventListener('pagehide',persist)}
+  addEventListener('visibilitychange',()=>{
+    mixAudio();
+    if(document.hidden)persist();else if(connected)sync();
+    last=performance.now();dirty=true;
+  });
+  requestAnimationFrame(loop);
+})();

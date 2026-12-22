@@ -1,0 +1,180 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../src/world');
+
+function dusk(){
+  const w=v.create(18);
+  w.tick=953;w.forecast=3000;
+  w.actors=w.actors.filter(a=>a.group==='animal');
+  return w;
+}
+// Isolate animal routines from random raids and the ranger.
+function quiet(w,n){
+  for(let i=0;i<n;i++){
+    v.tick(w);
+    w.actors=w.actors.filter(a=>a.group==='animal');
+  }
+}
+const locations=w=>w.actors.map(a=>[a.id,a.x,a.alt,a.action]);
+
+test('all twelve resident species find a real resting spot and stay through a quiet night',()=>{
+  const w=dusk();
+  assert.ok(!v.dark(w));
+  const before=locations(w);
+  quiet(w,1);
+  assert.ok(v.dark(w));
+  for(const [i,p] of w.actors.entries()){
+    assert.ok(p.bed);
+    assert.ok(Math.abs(p.x-before[i][1])<=2);
+    assert.ok(Math.abs(p.alt-before[i][2])<=2);
+  }
+  quiet(w,134);
+  assert.equal(w.actors.length,20);
+  assert.equal(new Set(w.actors.map(a=>a.kind)).size,12);
+  assert.equal(new Set(w.actors.map(a=>a.x+','+a.alt)).size,20);
+  for(const a of w.actors){
+    assert.ok(a.resting&&!a.move&&!a.hidden,a.kind);
+    assert.equal(a.x,a.bed.x);
+    if(a.kind==='Bluebird'){
+      const tree=w.trees.find(t=>t.id===a.bed.tree);
+      assert.ok(v.soundTree(tree));
+      assert.equal(Math.abs(tree.x-a.x),12);
+      assert.equal(v.ground(a.x)-a.alt,v.ground(tree.x)-v.roostHeight(tree));
+    }else if(['Bee','Butterfly'].includes(a.kind)){
+      assert.ok(v.wildflowers.includes(a.x));
+      assert.equal(a.alt,10);
+    }else if(a.kind==='Trout'){
+      assert.ok(a.x>0&&a.x<40&&a.alt===-32);
+    }else{
+      assert.equal(a.alt,0);
+      if(a.kind==='Frog')assert.ok([-21,53].includes(a.x));
+    }
+  }
+  const beds=locations(w),copy=v.restore(JSON.parse(JSON.stringify(w)));
+  quiet(w,855);quiet(copy,855);
+  assert.ok(v.dark(w));
+  assert.deepEqual(locations(w),beds);
+  assert.deepEqual(locations(copy),beds);
+  quiet(w,1);
+  assert.ok(!v.dark(w));
+  assert.ok(w.actors.every(a=>!a.bed&&!a.resting&&!beds.some(b=>b[3]===a.action)));
+});
+
+test('a bird relocates after fire or logging, even when saved mid-flight',()=>{
+  for(const cause of ['fire','axe']){
+    const w=dusk();
+    quiet(w,120);
+    const bird=w.actors.find(a=>a.kind==='Bluebird'),tree=w.trees.find(t=>t.id===bird.bed.tree);
+    if(cause==='fire')tree.fire=1;
+    else tree.size=.2;
+    quiet(w,1);
+    assert.ok(!bird.resting&&bird.move);
+    assert.notEqual(bird.bed.tree,tree.id);
+    delete tree.fire;
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    quiet(w,150);quiet(copy,150);
+    assert.ok(bird.resting);
+    assert.deepEqual(locations(w),locations(copy));
+  }
+});
+
+test('nearby monsters wake a sleeper, which finds cover again after danger passes',()=>{
+  const w=dusk();
+  quiet(w,120);
+  const deer=w.actors.find(a=>a.kind==='Deer'),monster=v.create(13).actors.find(a=>a.raid);
+  assert.ok(deer.resting);
+  monster.x=deer.x+24;monster.id=w.next++;
+  w.actors.push(monster);
+  v.tick(w);
+  assert.ok(!deer.resting&&!deer.bed);
+  assert.match(deer.action,/Fleeing|Startled/);
+  quiet(w,200);
+  assert.ok(deer.resting);
+});
+
+test('migrants pause overnight, then resume their journey at dawn',()=>{
+  const w=dusk(),bird=w.actors.find(a=>a.kind==='Bluebird');
+  bird.x=-v.entry;bird.travel=bird.home;
+  quiet(w,150);
+  assert.ok(bird.resting&&bird.x<-500);
+  assert.equal(bird.travel,bird.home);
+  w.tick=1943;
+  quiet(w,1);
+  assert.ok(bird.move&&!bird.resting);
+  assert.equal(bird.action,'Flying into the valley');
+  quiet(w,200);
+  assert.equal(bird.travel,undefined);
+});
+
+function encounter(kind,animal,from=0,distance=30){
+  const w=v.create(18),monster=w.actors.find(a=>a.raid),prey=w.actors.find(a=>a.kind===animal);
+  w.tick=1050;w.nextAttack=w.forecast=3000;
+  Object.assign(monster,{kind,x:from-distance,alt:v.species[kind][2],cd:0});
+  prey.x=prey.home=prey.goal=from;
+  w.actors=[monster,prey];
+  return {w,monster,prey};
+}
+
+test('a fox keeps sprinting after the monster abandons its chase, even across a save',()=>{
+  const {w,monster,prey}=encounter('Stone brute','Fox');
+  v.tick(w);
+  assert.equal(monster.prey,prey.id);
+  assert.ok(prey.flight);
+  const destination=prey.flight.x;
+  assert.ok(destination>=200);
+  while(w.tick<monster.chase+1)v.tick(w);
+  assert.ok(!monster.prey);
+  assert.ok(prey.x-monster.x>54);
+  assert.ok(prey.x<destination);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const valley of [w,copy]){
+    const fox=valley.actors.find(a=>a.kind==='Fox');
+    let previous=fox.x;
+    for(let i=0;i<50&&fox.flight;i++){
+      v.tick(valley);
+      assert.ok(fox.x>=previous&&fox.x-previous<4);
+      previous=fox.x;
+    }
+    assert.equal(fox.x,destination);
+    assert.ok(!fox.flight);
+  }
+  assert.deepEqual(locations(w),locations(copy));
+});
+
+test('animals break away from the valley edge and flee even after the danger vanishes',()=>{
+  const {w,prey}=encounter('Stone brute','Rabbit',600);
+  v.tick(w);
+  assert.ok(prey.x<600);
+  quiet(w,70);
+  assert.ok(prey.x<480&&!prey.flight);
+});
+
+test('all eight monster species can kill wildlife and pause between hunts',()=>{
+  for(const kind of v.monsters){
+    const {w,monster,prey}=encounter(kind,'Sheep',0,6);
+    monster.alt=3;
+    v.tick(w);
+    assert.equal(w.stats.losses,1,kind);
+    assert.ok(!w.actors.includes(prey));
+    assert.ok(monster.sated>w.tick);
+    assert.ok(w.events[0].msg.includes('killed a sheep'));
+    const other=v.create(26).actors.find(a=>a.kind==='Fox');
+    other.x=0;
+    w.actors.push(other);
+    v.tick(w);
+    assert.ok(!monster.prey);
+  }
+});
+
+test('flying predators pursue birds while ground monsters cannot strike them in midair',()=>{
+  const {w,monster,prey}=encounter('Nightwing','Bluebird',0,5);
+  v.tick(w);
+  assert.equal(prey.dead,true);
+  const ground=encounter('Stone brute','Bluebird',0,5);
+  v.tick(ground.w);
+  assert.ok(!ground.monster.prey&&!ground.prey.dead);
+  const water=encounter('Nightwing','Trout',0,5);
+  v.tick(water.w);
+  assert.ok(!water.monster.prey&&!water.prey.dead);
+});

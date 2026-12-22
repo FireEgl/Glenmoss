@@ -1,0 +1,619 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../src/world');
+const bundle=require('../bundle');
+const run=(w,ticks)=>{for(let i=0;i<ticks;i++)v.tick(w)};
+
+test('a saved world resumes with the same events',()=>{
+  const w=v.create(9826);
+  run(w,550);
+  const copy=JSON.parse(JSON.stringify(w));
+  run(w,1000);run(copy,1000);
+  assert.equal(JSON.stringify(w),JSON.stringify(copy));
+});
+
+test('a builder uses existing wood and can finish the second cottage',()=>{
+  const w=v.create(5353);
+  const home=w.houses[1];
+  const b=w.actors.find(a=>a.role==='Carpenter');
+  const wood=w.wood;
+  w.actors=[b];b.x=home.x+9;home.build=9;
+  run(w,25);
+  assert.equal(home.build,10);
+  assert.equal(w.wood,wood-1);
+  assert.equal(w.stats.built,1);
+});
+
+test('sheltered villagers escape when a wall fails',()=>{
+  const w=v.create(423);
+  const p=w.actors.find(a=>a.role==='Farmer'),h=w.houses[0];
+  w.actors=[p];p.x=h.x;p.inside=true;
+  w.tick=1130;
+  run(w,2);
+  assert.ok(p.inside);
+  h.health=5;
+  run(w,1);
+  assert.equal(p.inside,false);
+});
+
+test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
+  const dry=v.create(123),rain=v.create(123);
+  for(const w of [dry,rain]){
+    w.actors=[];w.grain=1;w.crops[0].water=.1;w.crops[0].growth=.2;
+  }
+  rain.weather='Rain';
+  const stock=rain.food;
+  run(dry,60);run(rain,60);
+  assert.ok(rain.crops[0].growth>dry.crops[0].growth);
+  assert.equal(rain.milled,1);
+  assert.equal(rain.food,stock+2);
+  dry.weather='Snow';run(dry,100);
+  assert.ok(dry.snow>0);
+});
+
+test('ecosystem remains active through a full seasonal cycle',()=>{
+  // This valley sees injuries, successful raids and multiple cave-ins.
+  const w=v.create(5), seasons=new Set(), weather=new Set(), kinds=new Set();
+  let peakResidents=0,collapses=0;
+  for(let i=0;i<26500;i++){
+    v.tick(w);
+    if(w.mine.blockage?.t===w.tick)collapses++;
+    if(i%50!==0)continue;
+    seasons.add(v.season(w));weather.add(w.weather);
+    for(const a of w.actors){
+      assert.ok(Math.abs(a.x)<=610||(a.enteredAt!==undefined&&Math.abs(a.x)<=v.entry));
+      assert.ok(Number.isFinite(a.alt));
+      kinds.add(a.kind);
+    }
+    assert.ok(w.wood>=0&&w.food>=0&&w.grain>=0);
+    assert.ok(w.events.length<=90);
+    peakResidents=Math.max(peakResidents,w.actors.filter(a=>a.group==='person').length);
+    assert.ok(peakResidents<=6);
+    assert.ok(w.actors.filter(a=>a.group==='animal').length<=20);
+    assert.ok(w.crops.every(c=>c.growth>=0&&c.growth<=1&&c.water>=0&&c.water<=1));
+  }
+  assert.equal(seasons.size,4);
+  assert.equal(weather.size,6);
+  assert.ok([...v.animals,...v.monsters].every(k=>kinds.has(k)));
+  assert.ok(w.stats.built>=2&&w.stats.repairs>0&&w.stats.harvests>0);
+  assert.ok(w.stats.losses>0&&w.stats.injuries>0&&w.stats.breaches>0&&w.stats.hunts>5);
+  assert.ok(collapses>=2&&w.stats.deaths>=collapses);
+  assert.ok(peakResidents>3);
+  assert.ok(w.actors.some(p=>p.role&&p.age>=18));
+});
+
+test('only the last rebuilding strike opens a fourth home for a sixth resident',()=>{
+  const w=cottageWeather(42,'Clear');
+  w.actors=w.actors.filter(a=>a.role);
+  for(const h of w.houses.slice(0,3))h.build=10;
+  const h=w.houses[3];
+  Object.assign(h,{build:9,health:99,burnedAt:0,repairTicks:0});
+  w.tick=50;w.food=40;w.forecast=2000;
+  // Let the other homes fill before the carpenter reaches the last one.
+  const residents=()=>w.actors.filter(a=>a.group==='person').length;
+  for(let i=0;i<900&&residents()<6;i++){
+    if(h.build<10)assert.ok(residents()<6);
+    v.tick(w);
+  }
+  assert.equal(h.build,10);
+  assert.equal(residents(),6);
+});
+
+test('standalone bundle has no external assets or connection requirement',()=>{
+  const html=bundle();
+  assert.doesNotMatch(html,/<script src=|<link rel="stylesheet"|data-connected="yes"/);
+  assert.match(html,/data:font\/ttf;base64/);
+  assert.match(bundle(true),/data-connected="yes"/);
+});
+
+test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
+  const w=v.create(17);
+  assert.equal(w.actors.filter(a=>a.group==='person').length,3);
+  assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
+  assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
+  assert.ok(w.actors.some(a=>a.raid&&a.x===-v.entry&&a.dir===1));
+  run(w,14);
+  assert.equal(w.arrows.length,1);
+  assert.equal(w.actors.find(a=>a.role==='Farmer').task.job,'reap');
+  run(w,17);
+  assert.equal(w.stats.hunts,1);
+  assert.equal(w.stats.harvests,1);
+  assert.equal(w.crops[0].growth,0);
+  assert.equal(w.food,10,'food is still being carried');
+  run(w,169);
+  // The first brute travels across the orchard before Ash intercepts it.
+  assert.ok(w.houses[0].health===100);
+  assert.ok(w.houses[1].build>5);
+  assert.ok(w.actors.find(a=>a.role==='Farmer').inside);
+  assert.equal(w.actors.find(a=>a.role==='Ranger').action,'Defending the village');
+  run(w,70);
+  assert.ok(w.events.some(e=>e.msg.includes('defeated a stone brute')));
+  assert.ok(w.crops[0].growth>0,'field replanted after harvest');
+  run(w,330);
+  assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
+  assert.ok(w.mine.delivered>0);
+  // The longer reach can keep the first waves away from the cottage.
+  for(let i=0;i<1000&&w.houses[0].health===100;i++)v.tick(w);
+  assert.ok(w.houses[0].health<100);
+  // Include interruptions from later raids, weather and nights indoors.
+  for(let i=0;i<6*24*v.hour/v.step&&w.houses[0].health<100;i++)v.tick(w);
+  assert.ok(w.stats.repairs>0);
+  assert.equal(w.houses[0].health,100);
+  // Work on a second cottage may wait for the damaged roof to be fixed.
+  for(let i=0;i<4000&&w.houses[1].build<10;i++)v.tick(w);
+  assert.equal(w.houses[1].build,10);
+});
+
+test('a monster interrupts work, triggers flight and keeps a worker in shelter until the alarm passes',()=>{
+  const w=v.create(286);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  w.actors=[p,m];
+  run(w,8);
+  assert.equal(p.task.job,'reap');
+  m.x=p.x+76;
+  const x=p.x;
+  v.tick(w);
+  assert.equal(p.task,null);
+  assert.ok(p.fear&&p.x<x&&p.move);
+  assert.equal(p.alarm,w.tick);
+  run(w,12);
+  assert.ok(p.inside&&p.fear);
+  assert.equal(w.stats.harvests,0);
+  w.actors=[p];
+  run(w,20);
+  assert.ok(p.inside);
+  run(w,22);
+  assert.ok(!p.inside&&!p.fear&&p.task);
+});
+
+test('workers avoid blocked doors and escape again if their shelter is breached',()=>{
+  const w=v.create(42);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  w.actors=[p,m];p.x=-72;m.x=-105;
+  w.houses[1].build=10;
+  v.tick(w);
+  assert.equal(p.goal,w.houses[1].x,'the nearest door is behind the monster');
+  assert.ok(p.x>-72&&p.fear);
+  run(w,51);
+  assert.ok(p.inside);
+  w.houses[1].health=5;m.x=p.x-45;
+  const x=p.x;
+  v.tick(w);
+  assert.ok(p.move&&!p.inside&&p.x>x&&p.fear);
+});
+
+test('a villager holds still when the monster drifts and flees again when it closes in',()=>{
+  const w=v.create(31);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  // The brute blocks the only cottage. Hold its position during the initial sprint.
+  w.actors=[p,m];p.x=0;
+  for(let i=0;i<15;i++){m.x=-76;v.tick(w)}
+  assert.ok(p.x>0);
+  assert.equal(p.action,'Cowering');
+  const spot=p.x;
+  for(let i=0;i<60;i++){
+    m.x=-76+8*Math.sin(i/4);
+    v.tick(w);
+    assert.equal(p.action,'Cowering');
+    assert.equal(p.move,false);
+    assert.equal(p.x,spot);
+  }
+  m.x=spot-60;
+  v.tick(w);
+  assert.ok(p.move&&p.x>spot);
+  assert.match(p.action,/^Fleeing/);
+});
+
+test('a trapped villager stays put between moving threats until a route to shelter opens',()=>{
+  const w=v.create(75);
+  const p=w.actors.find(a=>a.role==='Farmer'),left=w.actors.find(a=>a.raid),right=w.actors.find(a=>a.kind==='Moss blob');
+  w.actors=[p,left,right];p.x=0;
+  for(let i=0;i<40;i++){
+    const drift=6*Math.sin(i/3);
+    left.x=-52+drift;right.x=52+drift;
+    v.tick(w);
+    assert.equal(p.action,'Cowering');
+    assert.equal(p.x,0);
+  }
+  w.actors=[p,right];
+  v.tick(w);
+  assert.equal(p.action,'Fleeing to cottage 1');
+  assert.ok(p.x<0);
+});
+
+test('a wounded ranger withdraws to safety and a miner waits under a guarded entrance',()=>{
+  const w=v.create(73);
+  const ranger=w.actors.find(a=>a.role==='Ranger'),miner=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  w.actors=[ranger,miner,m];
+  ranger.life=2;ranger.x=-95;m.x=v.pitX;miner.x=v.pitX;
+  w.mine.depth=42;miner.depth=24;miner.load='ore';miner.cargo={amount:2,grain:0};
+  miner.task={job:'mine',phase:'up',index:0};
+  run(w,5);
+  assert.ok(ranger.x< -95&&ranger.fear);
+  assert.equal(miner.depth,24);
+  assert.equal(miner.action,'Hiding below the entrance');
+  assert.equal(miner.life,10);
+  w.actors=[ranger,miner];run(w,20);
+  assert.equal(miner.depth,0);
+  assert.equal(miner.load,'ore');
+  assert.equal(w.mine.ore,0);
+  run(w,65);
+  assert.equal(w.mine.delivered,2);
+});
+
+test('all five tunnels are excavated and ore moves up the ladder before it reaches stores',()=>{
+  const w=v.create(12345),m=w.mine;
+  const phases=new Set();
+  let walkedHome=false,delivered=0,sawBraces=false;
+  for(let i=0;i<11000;i++){
+    const depth=m.depth,dug=m.drives.map(d=>d.dug);
+    v.tick(w);
+    const miners=w.actors.filter(a=>a.depth>0);
+    assert.ok(miners.length<=1);
+    assert.ok(m.depth>=depth&&m.depth-depth<=6);
+    m.drives.forEach((d,j)=>assert.ok(d.dug>=dug[j]&&d.dug-dug[j]<=7&&d.dug<=Math.abs(d.offset)));
+    for(const a of miners){
+      assert.equal(a.task.job,'mine');
+      phases.add(a.task.phase);
+      assert.ok(a.depth<=m.depth);
+      if(a.x!==v.pitX){
+        const d=m.drives[a.task.index];
+        assert.equal(a.depth,d.level);
+        assert.ok((a.x-v.pitX)*Math.sign(d.offset)>0);
+        assert.ok(Math.abs(a.x-v.pitX)<=d.dug+.001);
+      }
+      if(['up','return'].includes(a.task.phase))assert.equal(a.load,'ore');
+    }
+    if(w.actors.some(a=>!a.depth&&a.load==='ore'))walkedHome=true;
+    if(m.delivered>delivered){
+      assert.ok(walkedHome);
+      walkedHome=false;
+      delivered=m.delivered;
+    }
+    assert.equal(m.ore+m.used,m.delivered);
+    if(w.houses.some(h=>h.armor>0))sawBraces=true;
+  }
+  assert.deepEqual([...phases],['down','dig','extract','return','up']);
+  assert.ok(m.drives.every(d=>d.dug===Math.abs(d.offset)&&d.loads>0));
+  assert.ok(delivered>=12&&sawBraces&&m.used>0);
+});
+
+test('previous settlements acquire a mine and can resume in the middle of hauling',()=>{
+  const w=v.create(12345);
+  delete w.mine;
+  v.restore(w);
+  assert.equal(w.mine.drives.length,5);
+  for(let i=0;i<1200&&!w.actors.some(a=>a.depth&&a.load==='ore');i++)v.tick(w);
+  assert.ok(w.actors.some(a=>a.depth&&a.load==='ore'));
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  run(copy,800);run(w,800);
+  assert.ok(copy.mine.delivered>0);
+  assert.equal(JSON.stringify(copy),JSON.stringify(w));
+});
+
+test('an older save retains the settlement, shrinks both populations and gains an active threat',()=>{
+  const w=v.create(123);
+  w.version=1;w.tick=15021;w.houses[2].build=8;w.food=47;
+  const person=w.actors.find(a=>a.group==='person');
+  for(const style of [2,4,5,6,7,8,9,10,11])w.actors.push({...person,id:w.next++,style});
+  for(const a of w.actors.filter(a=>a.group==='animal'))w.actors.push({...a,id:w.next++});
+  delete w.arrows;
+  v.restore(w);
+  assert.equal(w.version,2);
+  assert.equal(w.tick,15021);
+  assert.equal(w.food,47);
+  assert.equal(w.houses[2].build,8);
+  assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
+  assert.equal(w.actors.filter(a=>a.group==='person').length,6);
+  assert.equal(w.actors.filter(a=>a.raid).length,1);
+  assert.equal(w.actors.find(a=>a.raid).x,-v.entry);
+  v.restore(w);
+  assert.equal(w.actors.filter(a=>a.raid).length,1);
+  run(w,1000);
+});
+
+test('keeping a full pantry does not stop work',()=>{
+  const w=v.create(21);w.food=88;
+  run(w,42);
+  assert.ok(w.stats.harvests>0);
+  assert.ok(w.stats.hunts>0);
+});
+
+test('every new arrival starts beyond the widest camera and moves continuously',()=>{
+  const w=v.create(12345),sides=new Set(),groups=new Set(),raiders=new Set();
+  assert.ok(v.entry>v.valleyWidth/2+32);
+  assert.ok(w.actors.filter(a=>a.group==='monster').every(a=>Math.abs(a.x)===v.entry));
+  let young=false,landed=false;
+  for(let i=0;i<13000;i++){
+    const before=new Map(w.actors.map(a=>[a.id,{x:a.x,travel:a.travel}]));
+    v.tick(w);
+    for(const a of w.actors){
+      const prev=before.get(a.id);
+      if(prev){
+        assert.ok(Math.abs(a.x-prev.x)<6,a.kind+' skipped part of the journey');
+        if(a.kind==='Trout'&&prev.travel!==undefined&&a.travel===undefined){
+          assert.ok(a.x>=-9&&a.x<=41&&a.alt<0);
+          assert.ok(w.ospreys.some(b=>b.id===a.id));
+          landed=true;
+        }
+        continue;
+      }
+      // A birth stays inside the nursery. All migrants come from beyond the camera.
+      if(a.group==='person'&&a.age===0){
+        assert.ok(a.inside&&a.parents.length===2);
+        assert.ok(w.houses.some(h=>h.id===a.nursery&&h.x===a.x&&h.build===10));
+        continue;
+      }
+      assert.equal(Math.abs(a.x),v.entry,a.kind);
+      assert.equal(Math.sign(a.x),-a.dir);
+      assert.equal(a.enteredAt,w.tick);
+      sides.add(Math.sign(a.x));groups.add(a.group);
+      if(a.raid)raiders.add(Math.sign(a.x));
+      if(a.born)young=true;
+    }
+  }
+  assert.equal(sides.size,2);
+  assert.equal(raiders.size,2);
+  assert.equal(groups.size,3);
+  assert.ok(young&&landed);
+});
+
+test('a saved approach continues from the same position without respawning',()=>{
+  const w=v.create(42),brute=w.actors.find(a=>a.raid);
+  run(w,24);
+  assert.ok(brute.x>-v.valleyWidth/2&&brute.x< -550);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  assert.equal(copy.actors.find(a=>a.raid).x,brute.x);
+  run(copy,85);run(w,85);
+  assert.equal(JSON.stringify(copy),JSON.stringify(w));
+});
+
+function cottageWeather(seed,weather){
+  const w=v.create(seed);
+  w.weather=weather;w.forecast=550;w.nextAttack=10000;
+  w.actors=w.actors.filter(a=>a.role);
+  w.actors.forEach((a,i)=>{a.x=-144+i;a.inside=true});
+  return w;
+}
+
+test('repairs restore one point per second of hammering, including the final strike',()=>{
+  const w=cottageWeather(42,'Clear'),h=w.houses[0];
+  const carpenter=w.actors.find(a=>a.role==='Carpenter');
+  w.actors=[carpenter];w.wood=1;carpenter.x=h.x+55;
+  h.health=60;h.tiles=true;h.scorch=true;
+  run(w,15);
+  assert.equal(h.health,60);
+  assert.equal(w.wood,1);
+  for(let i=0;i<30&&!carpenter.task?.work;i++)v.tick(w);
+  assert.equal(carpenter.task.job,'repair');
+  assert.equal(carpenter.task.work,1);
+  for(let tick=1;tick<=400;tick++){
+    if(tick>1)v.tick(w);
+    assert.equal(h.health,60+Math.floor(tick/10));
+    assert.equal(carpenter.swing===w.tick,tick%10===0);
+    assert.equal(w.wood,0);
+    assert.equal(w.stats.repairs,tick===400?1:0);
+    if(tick<400)assert.ok(h.tiles&&h.scorch);
+  }
+  assert.equal(carpenter.swingJob,'repair');
+  assert.ok(!h.tiles&&!h.scorch);
+  assert.equal(h.repairTicks,undefined);
+  assert.equal(w.events.filter(e=>e.msg.includes('restored the roof')).length,1);
+});
+
+test('a storm and reload preserve partial work above the normal repair threshold',()=>{
+  const w=cottageWeather(12,'Clear'),h=w.houses[0];
+  w.actors=w.actors.filter(a=>a.role==='Carpenter');
+  w.wood=1;h.health=85;
+  run(w,25);
+  assert.equal(h.health,87);
+  assert.equal(w.wood,0);
+  w.weather='Storm';
+  run(w,20);
+  assert.ok(w.actors[0].inside);
+  assert.equal(h.health,87);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    world.weather='Clear';
+    run(world,4);
+    assert.equal(world.houses[0].health,87);
+    run(world,1);
+    assert.equal(world.houses[0].health,88);
+    run(world,120);
+    assert.equal(world.houses[0].health,100);
+    assert.equal(world.stats.repairs,1);
+    assert.equal(world.wood,0);
+  }
+  assert.equal(JSON.stringify(w),JSON.stringify(copy));
+});
+
+test('lightning hits the roof, occupants evacuate, fetch water and repair the fire damage',()=>{
+  const w=cottageWeather(2,'Storm'),h=w.houses[0];
+  run(w,60);
+  assert.equal(w.lightning,w.tick);
+  assert.equal(w.strikeX,h.x-14);
+  assert.equal(w.strikeY,v.ground(h.x)-68);
+  assert.ok(h.fire>0&&h.scorch);
+  assert.equal(w.actors.filter(a=>a.task?.job==='douse').length,2);
+  const hit=h.health;
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  let filled=false,threw=false;
+  for(let i=0;i<101;i++){
+    if(h.fire)assert.ok(!w.actors.some(p=>p.inside));
+    v.tick(w);
+    if(w.actors.some(a=>a.task?.phase==='carry'&&a.x>=-18&&a.x<=50))filled=true;
+    if(w.fx.some(f=>f.type==='bucket'&&f.end===h.x-14))threw=true;
+  }
+  run(copy,101);
+  assert.equal(JSON.stringify(copy),JSON.stringify(w));
+  assert.ok(filled&&threw&&!h.fire&&h.health<hit);
+  assert.ok(w.events.some(e=>e.msg.includes('put out the fire')));
+  const damaged=h.health;
+  w.weather='Clear';w.forecast=1000;
+  run(w,65);
+  assert.ok(h.health>damaged&&h.health<=damaged+6&&h.scorch);
+  // Keep the carpenter at work through the last strike before the wedding.
+  w.family.nextCourt=1000;
+  run(w,(100-h.health)*10);
+  assert.equal(h.health,100);
+  assert.ok(!h.scorch&&w.stats.repairs>0);
+});
+
+test('gusts tear off shingles and use one brace to halve damage',()=>{
+  for(const armor of [0,3]){
+    // This valley gets a gust on the first weather update, before wildlife arrives.
+    const w=cottageWeather(9,'Wind'),h=w.houses[0];
+    h.armor=armor;
+    run(w,10);
+    assert.ok(h.tiles);
+    assert.equal(h.health,armor?92:84);
+    assert.equal(h.armor,armor?2:0);
+    assert.ok(w.fx.some(f=>f.type==='shingles'));
+    assert.ok(w.houses.slice(1).every(h=>h.health===100));
+  }
+});
+
+function unattended(weather){
+  const w=cottageWeather(1,weather);
+  w.actors=[];w.trees=[];w.forecast=1000;w.nextGust=500;w.food=0;
+  w.houses[0].fire=60;
+  return w;
+}
+
+test('rain buys time but unattended fires destroy even reinforced cottages',()=>{
+  for(const weather of ['Clear','Rain']){
+    const w=unattended(weather),h=w.houses[0];
+    h.scorch=true;h.armor=3;
+    run(w,200);
+    assert.equal(h.health,weather==='Rain'?40:20);
+    assert.ok(h.fire);
+    run(w,weather==='Rain'?140:50);
+    assert.equal(h.burnedAt,w.tick);
+    assert.equal(h.health,0);
+    assert.equal(h.build,0);
+    assert.ok(!h.fire&&!h.armor&&!h.scorch);
+    assert.ok(w.events.some(e=>e.msg.includes('burned to the ground')));
+  }
+});
+
+test('wind can carry embers directly between the central cottages',()=>{
+  for(const weather of ['Wind','Clear']){
+    const w=unattended(weather);
+    w.houses[1].build=10;
+    run(w,60);
+    assert.equal(!!w.houses[1].fire,weather==='Wind');
+  }
+});
+
+test('embers survive a save, spread via a tree, and leave a stump that regrows',()=>{
+  const w=cottageWeather(1,'Clear');
+  w.actors=[];w.forecast=1000;w.food=0;
+  w.trees=w.trees.filter(t=>t.x===-229);
+  const tree=w.trees[0],near=w.houses[2],far=w.houses[5];
+  // Outside direct roof-to-roof range, with an apple tree between them.
+  near.x=-335;near.build=10;far.build=10;
+  w.houses[0].fire=60;
+  run(w,55);
+  assert.ok(!tree.fire&&tree.fruit>0);
+  assert.ok(w.fx.some(f=>f.type==='ember'&&f.id===tree.id));
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  run(w,5);
+  assert.ok(tree.fire&&!near.fire);
+  assert.equal(tree.fruit,0);
+  run(w,60);run(copy,65);
+  assert.equal(JSON.stringify(copy),JSON.stringify(w));
+  assert.ok(near.fire&&!far.fire);
+  run(w,80);
+  assert.equal(tree.burnedAt,w.tick);
+  assert.equal(tree.size,0);
+  run(w,340);
+  assert.equal(tree.size,0);
+  run(w,30);
+  assert.ok(tree.size>0&&!tree.fire);
+  assert.equal(far.health,100);
+});
+
+test('a bucket saves a burning tree and leaves it soaked',()=>{
+  const w=cottageWeather(1,'Clear'),tree=w.trees.find(t=>t.x===-229);
+  w.actors=w.actors.slice(0,1);
+  w.actors[0].x=16;
+  tree.fire=30;tree.fruit=0;
+  run(w,130);
+  assert.ok(!tree.fire&&tree.size===1&&tree.soakedUntil>w.tick);
+  assert.ok(w.events.some(e=>e.msg.includes('put out the fire at the apple tree')));
+});
+
+test('a lone carpenter can rebuild the last home from zero food and timber',()=>{
+  const w=cottageWeather(432,'Clear'),h=w.houses[0];
+  w.actors=w.actors.filter(a=>a.role==='Carpenter');
+  w.food=0;w.wood=0;w.forecast=10000;
+  w.actors[0].x=h.x;
+  h.fire=60;h.health=2;
+  run(w,10);
+  assert.equal(h.build,0);
+  assert.equal(h.burnedAt,10);
+  assert.ok(!w.actors[0].inside);
+  let spent=0,hits=0;
+  for(let i=0;i<4000&&h.build<10;i++){
+    const {wood}=w,{build,health}=h;
+    v.tick(w);
+    if(w.wood<wood)spent+=wood-w.wood;
+    if(h.health!==health){
+      assert.equal(h.health,health+1);
+      assert.equal(w.actors[0].swing,w.tick);
+      hits++;
+    }
+    if(h.build===build)continue;
+    assert.equal(h.build,build+1);
+    assert.equal(spent,h.build);
+    assert.equal(h.health,h.build*10);
+    if(h.build<10)assert.equal(h.burnedAt,10);
+  }
+  assert.equal(h.build,10);
+  assert.equal(hits,100);
+  assert.equal(spent,10);
+  assert.equal(h.burnedAt,undefined);
+  assert.equal(w.stats.repairs,0);
+  assert.ok(w.events.some(e=>e.msg.includes('finished rebuilding cottage 1')));
+});
+
+test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
+  const w=cottageWeather(432,'Clear'),h=w.houses[0];
+  w.actors=w.actors.filter(a=>a.role==='Carpenter');
+  w.actors[0].x=h.x;
+  w.tick=50;w.forecast=2000;w.wood=10;w.food=0;
+  Object.assign(h,{burnedAt:0,health:0,build:0});
+  for(let tick=1;tick<=1000;tick++){
+    // Measure uninterrupted work. A passing monster can scare the builder away.
+    w.actors=w.actors.filter(a=>a.group!=='monster');
+    v.tick(w);
+    assert.equal(h.health,Math.floor(tick/10));
+    assert.equal(h.build,Math.floor(tick/100));
+    assert.equal(w.wood,10-Math.ceil(tick/100));
+    assert.equal(w.actors[0].swing===w.tick,tick%10===0);
+    assert.equal(h.burnedAt===undefined,tick===1000);
+  }
+  assert.equal(w.stats.built,1);
+  assert.equal(w.stats.repairs,0);
+});
+
+test('an interrupted rebuild retains a partly used timber and fractional strike after reload',()=>{
+  const w=cottageWeather(1,'Clear'),h=w.houses[0];
+  w.actors=w.actors.filter(a=>a.role==='Carpenter');
+  w.actors[0].x=h.x;
+  w.tick=50;w.wood=1;
+  Object.assign(h,{burnedAt:0,health:40,build:4});
+  run(w,36);
+  assert.equal(h.health,43);
+  assert.equal(w.wood,0);
+  w.actors[0].task=null;
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    run(world,3);assert.equal(world.houses[0].health,43);
+    run(world,1);assert.equal(world.houses[0].health,44);
+    run(world,60);assert.equal(world.houses[0].health,50);
+    run(world,15);assert.equal(world.houses[0].health,50);
+    assert.equal(world.wood,0);
+  }
+  assert.equal(JSON.stringify(copy),JSON.stringify(w));
+});

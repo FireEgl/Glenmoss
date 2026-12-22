@@ -1,0 +1,126 @@
+# Mossvale
+
+Mossvale is a pixel-art life simulator for Node.js and the browser. Villagers grow food, build cottages, raise families and defend the valley from monsters. Follow one inhabitant, explore the mine or leave the valley running in a small window.
+
+![Villagers setting off fireworks above Mossvale on Day 100](docs/mossvale.png)
+
+Open [Mossvale.html](Mossvale.html) locally to watch offline. Use the Node.js edition if you want time to keep passing while the browser is closed.
+
+## Start the Node.js edition
+
+1. Clone the repository or extract the ZIP. Open a terminal in the folder containing `server.js`.
+2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
+3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
+
+The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed and pause controls. Changes in one window may take up to four seconds to appear in the others.
+
+The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Time stands still when the server or computer is off. The server listens on the local computer by default.
+
+## Open the standalone edition
+
+Double-click **Mossvale.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops time.
+
+## Continue a previous valley
+
+Quit the old version first. To keep a Node.js world, copy its `valley.json` into the new folder before starting the server. To keep a browser world, open the updated file in the same browser at the same location. Existing worlds retain their terrain, day, stocks, journal and construction. Villagers from older saves start as adults in their existing trades. The mine appears beside the bridge on the first visit. Only saves from version 1.0 undergo the population reduction and get a backup in `valley.json.v1` or the browser storage key `mossvale.world.v1`.
+
+## Watch the valley
+
+| Control | What it does |
+| --- | --- |
+| Drag or left/right arrows | Pan toward the forests and outlying cottages. Drag upward to see below ground |
+| Wheel or − and + | Zoom out or in. The last step out fits the whole valley |
+| Fit or V | Switch between the whole valley and the village. Fit stays centered as the window changes size |
+| Mine or B | Watch the shaft and tunnels. A gold dot on the pickaxe means someone is underground. Press again to return |
+| Click the zoom percentage or press 0 | Return to the village |
+| Select a person or creature | Follow them and see their current activity |
+| Hover over a house, tree or crop | Inspect its condition |
+| Monster alert below the clock | Follow the attacker during a raid |
+| J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
+| Settings | Turn on the roaming camera, show names and activities, adjust the four volume levels, or disable lightning flashes |
+| Hide UI or H | Hide all controls, names, notices and the pointer. Press H or Escape, or click or tap anywhere to bring them back |
+| Space | Pause or resume |
+| 1×, 2×, 5×, 10× | Set the pace and resume |
+| Speaker or M | Turn sound on or off |
+| F | Toggle full screen |
+| Escape | Close a panel or stop following |
+
+The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
+
+At normal speed a day lasts 3 minutes and 36 seconds. Each season lasts three days. The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+
+At midnight starting Day 100, Day 200 and every hundredth day after that, villagers launch twelve fireworks. Adults set up the racks just before midnight. Timed fuses keep the show going if they have to take shelter. The last sparks fade after about 18 seconds at normal speed. Select the fireworks button below the clock to center the view. The roaming camera follows the celebration automatically.
+
+The fireworks leave a record in **Journal → Events**. Use **Action sounds** to adjust their volume. Turning off **Lightning and firework flashes** keeps the colored trails and removes the extra light from each burst.
+
+Sound starts muted. Choose the speaker or press M to listen. Settings has separate sliders for **Waterfall**, **Weather**, **Wildlife** and **Action sounds**. The waterfall plays continuously at the same level across the valley. Action sounds include tools, crossbow shots, alarms and monster attacks. All four channels go quiet when you pause or switch tabs.
+
+**Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting Action sounds to zero in buffered mode also suspends real-time Web Audio.
+
+The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
+
+At night, open **Journal → Wildlife** and select a species to follow an animal to its resting place. Bluebirds roost on low branches. Butterflies and bees fold their wings on wildflowers. Frogs settle among the reeds and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
+
+Monsters can startle sleepers. Animals find another spot if a tree burns or gets cut down. At dawn they resume their routines, though some stay sheltered in bad weather. Ospreys cross the valley during daylight.
+
+All eight kinds of monsters can chase and kill animals. Nightwings and marsh wisps also hunt birds and insects in the air. Trout stay safe underwater. Select the alert below the clock to follow an attack.
+
+A startled animal picks an escape route and keeps running even after a monster gives up. A fox can sprint 215 world pixels in open country. Animals near the valley edge may have to dash past the predator to escape. Watch for a small amber exclamation mark at the start of a sprint.
+
+Monsters also eat crops and attack the village. A stone brute approaches the first cottage at the start. Night and storms bring more frequent raids. An exclamation mark appears over a frightened villager. Workers sound an alarm, abandon their tasks and run for a cottage they can reach safely. If monsters block the path, villagers flee into the open. The ranger fires a crossbow from up to 120 world pixels away and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
+
+Crossbow bolts follow a fixed path once fired. The first exposed creature in the way takes the hit, even during a hunt. A villager can be wounded, an animal can be killed and another monster can shield the target. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
+
+Strong winds can rip off shingles. Lightning can scorch a cottage or set its roof on fire. Watch for glowing embers that can ignite nearby trees and other cottages. Wind carries them farther. Rain, storms and snow slow the damage, but villagers still need to put the fire out.
+
+Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
+
+For a surviving cottage, the first worker uses one timber to start repairs. Each hammer strike restores 1% of the cottage’s health and takes one second of work at normal speed. If the worker flees or heads indoors, another villager can resume the job without spending more timber. Follow the worker or open **Journal → Village** to watch the percentage change.
+
+Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
+
+At zero health a cottage collapses, loses its iron braces and leaves a ruin. Villagers rebuild on the same site at 1% per second of hammering. Each 10% section costs one timber. A full rebuild takes 100 seconds of work and ten timber. Travel, gathering wood and interruptions add time. New cottages still use the original construction speed. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
+
+Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
+
+Each path and porch lantern burns for a random 8–10 in-world hours each time it is lit. The timer runs through sunrise and midnight and resumes when you load your save. Hover over a lit lantern to see how long it has been burning. A puff of smoke marks the moment it goes out, and **Journal → Events** records the burn time.
+
+When you open an older save, Mossvale uses the most recent lighting or cottage completion recorded in the journal. If neither is available for an existing lantern, it counts from the start of the world. Lanterns past their lifetime go dark on load.
+
+Lanterns that are out at dawn stay dark through the day. Rounds start at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Nobody leaves shelter to light a lantern. Storms, fires and monsters can interrupt the rounds. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
+
+At dusk, windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The lighting fades at dawn. Thin morning mist keeps the villagers visible as the sun rises. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
+
+Villagers survive combat injuries. Badly wounded villagers drop their loads and need time to recover. Animals killed by hunters or predators are replaced by migrants, including juveniles.
+
+The founding villagers and local wildlife are already in the valley when you first open it. All monsters, new settlers and incoming wildlife enter from beyond the west or east edge, even in the whole-valley view. Watch for ospreys carrying trout over the stream. A fish that slips free can join the local population.
+
+## Follow a family
+
+Open **Journal → Families** and select a villager to follow them. The journal groups residents by generation, shows ages and relationships, and keeps the latest 48 family events. Select a memorial to visit one of the three most recent graves west of the village.
+
+Adults can court and marry at a cottage. If danger interrupts the wedding, the couple can try again later. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the six-person limit. A full village needs a vacancy before a baby can arrive.
+
+Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
+
+Each year of life takes 24 seconds at normal speed. At **10×**, a newborn grows up in about 43 seconds and lives for roughly three minutes.
+
+## Follow a mining shift
+
+Select the pickaxe or the timber frame just west of the bridge. Villagers take turns extending a ladder shaft and cutting five branching tunnels across three levels. A miner walks to the exposed rock, breaks out iron ore and brings it up the ladder. If a monster is close to the entrance, the miner waits below ground until it moves away.
+
+Each trip up the ladder with ore has a 5% chance of a cave-in. Falling rock kills the miner and buries the load. Stored ore is safe. The family records the loss in **Journal → Families**, and a surviving spouse mourns.
+
+A red sign at the entrance and a red dot on the mine button mark a blocked shaft. The next miner clears the rubble in ten pickaxe strikes before resuming work. Check **Journal → Village** for progress. The mine keeps its tunnels and any clearing work through a save and reload.
+
+The village gains the ore once the miner reaches a cottage. Builders spend it on iron braces that halve damage from the next three monster blows or damaging gusts. The seams keep yielding ore after the tunnels reach their full length. Open **Journal → Village** to check ore in storage and see who is working. Select the miner’s name to follow them.
+
+## Source
+
+- `src/world.js` contains the shared simulation and its seeded random generator.
+- `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
+- `src/sound.js` synthesizes local stereo sound with Web Audio.
+- `src/view.js`, `index.html` and `src/style.css` implement the viewer.
+- `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `MOSSVALE_SAVE` to supply a different save path.
+- Run `npm test` to check the simulation and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
+- Jersey 10 and DM Sans are bundled under their SIL Open Font Licenses in `assets/`.

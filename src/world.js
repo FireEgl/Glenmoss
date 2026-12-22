@@ -1,0 +1,1752 @@
+/* Mossvale — fixed-step ecosystem. All randomness affecting the world is stored in the save. */
+const Vale = (() => {
+  const step = .1, hour = 9, edge = 610;
+  // The camera never sees past these banks, even in whole-valley mode.
+  // Leave space beyond them for the widest monster sprite and its glow.
+  const valleyWidth=1284,entry=valleyWidth/2+38;
+  const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
+  const time = w => (8 + w.tick * step / hour) % 24;
+  const day = w => 1 + Math.floor((8 + w.tick * step / hour)/24);
+  const dawn=5.6, nightfall=18.6;
+  const dark = w => time(w) >= nightfall || time(w) < dawn;
+  const wet = w => ['Rain','Storm','Snow'].includes(w.weather);
+  const season = w => ['Spring','Summer','Autumn','Winter'][Math.floor((day(w)-1)/3)%4];
+  const pick = (w,a) => a[Math.floor(rand(w)*a.length)];
+  function rand(w) {
+    w.seed = (Math.imul(w.seed,1664525) + 1013904223) >>> 0;
+    return w.seed/4294967296;
+  }
+  function nearest(list,x,fn = ()=>true,limit=Infinity) {
+    let n=null;
+    for (const a of list) {
+      const d=Math.abs(a.x-x);
+      if(d<limit && fn(a)){n=a;limit=d}
+    }
+    return n;
+  }
+  const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];
+  function ground(x){
+    if(x>=-18 && x<=50) return -Math.round(Math.sin(Math.PI*(x+18)/68)*5);
+    for(let i=1;i<hills.length;i++){
+      const [r,b]=hills[i];
+      if(x<=r){const [l,a]=hills[i-1];return Math.round(a+(b-a)*clamp((x-l)/(r-l),0,1))}
+    }
+    return -21;
+  }
+  function log(w,msg,icon='leaf',at=null){
+    w.events.unshift({msg,icon,t:w.tick,x:at?.x??null,id:at?.id??null});
+    w.events.length=Math.min(w.events.length,90);
+  }
+  function effect(w,obj,type,h=14) {
+    w.fx.push({x:obj.x,y:ground(obj.x)-(obj.alt||0)-h,type,t:w.tick});
+  }
+  const roles=['Carpenter','Farmer','Forester','Ranger','Gardener','Builder'];
+  const names=['Rowan','Pip','Fern','Ash','Mira','Bryn'];
+  const arrivals=[0,1,3,2,4,5];
+  // Evacuate failing walls, but keep them exposed until they actually fall.
+  const standing=h=>h.build===10&&h.health>0&&!h.fire;
+  const safeHome=h=>standing(h)&&h.health>5;
+  const maxResidents=w=>Math.min(arrivals.length,2+w.houses.filter(safeHome).length);
+  // A life year is 24 seconds of simulation time. Keep the clock in ticks so
+  // offline and connected worlds agree, even when interrupted by a save.
+  const yearTicks=240;
+  const given=['Willow','Sage','Ivy','Kit','Hazel','Jory','Tansy','Lark','Reed','Iris','Finch','Elm',
+    'Wren','Orla','Thyme','Robin','Alder','June','Sorrel','Birch','Dove','Jasper','Rose','Cedar','May','Flint'];
+  function nextName(w){
+    const index=w.family.names++;
+    return given[index%given.length]+(index<given.length?'':' '+(1+Math.floor(index/given.length)));
+  }
+  function remember(w,msg,at,icon='heart'){
+    log(w,msg,icon,at);
+    w.family.history.unshift(w.events[0]);
+    w.family.history.length=Math.min(48,w.family.history.length);
+  }
+  function initLife(w,a,age){
+    a.age=age;a.birthday=w.tick-age*yearTicks;
+    a.lifespan=72+((Math.imul(a.id,13)+w.seed%17)%17);
+    a.joined=w.tick;a.generation=1;
+    a.parents=[];a.kin=[];a.children=[];
+  }
+  function initFamilies(w){
+    w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300};
+    for(const key of ['marriages','births','deaths'])w.stats[key]??=0;
+    for(const p of w.actors)if(p.group==='person'&&p.birthday===undefined)
+      initLife(w,p,[29,26,22,41,30,24][p.style]??28);
+    return w;
+  }
+  function vacantTrade(people){
+    return arrivals.find(i=>!people.some(p=>p.style===i));
+  }
+  function related(a,b){
+    // Compare identities, never names or trades. Preserve four generations of
+    // ancestry including deceased relatives without retaining whole actors.
+    const ids=new Set([a.id,...a.kin.flat()]);
+    return ids.has(b.id)||b.kin.some(level=>level.some(id=>ids.has(id)));
+  }
+  function memorial(w,p,people,cause='old age'){
+    const mate=people.find(q=>q.id===p.spouse);
+    if(mate){
+      delete mate.spouse;delete mate.married;
+      mate.widowed=p.kind;mate.mourning=w.tick+2*yearTicks;
+    }
+    if(w.court?.pair.includes(p.id))delete w.court;
+    if(w.family.match?.pair.includes(p.id))delete w.family.match;
+    p.dead=true;w.stats.deaths++;
+    const graves=w.family.graves;
+    const x=[-448,-433,-418][(w.stats.deaths-1)%3];
+    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,x,t:w.tick,cause});
+    graves.length=Math.min(3,graves.length);
+    const death=cause==='mine collapse'?' died in a mine collapse at age ':' died of old age at ';
+    remember(w,p.kind+death+p.age+'.',graves[0],'memorial');
+    if(!p.inside&&!p.depth)effect(w,p,'farewell',18);
+  }
+  function newBaby(w,a,b,h){
+    const child=settler(w,h.x,6+w.stats.births%2);
+    initLife(w,child,0);
+    child.kind=nextName(w);child.role='Baby';child.look=a.look??a.style;
+    child.generation=1+Math.max(a.generation,b.generation);
+    child.parents=[a,b].map(p=>({id:p.id,name:p.kind}));
+    child.kin=[[a.id,b.id]];
+    for(let i=0;i<3;i++){
+      const level=[...new Set([...(a.kin[i]||[]),...(b.kin[i]||[])])];
+      if(!level.length)break;
+      child.kin.push(level);
+    }
+    child.inside=true;child.nursery=h.id;child.action='Sleeping in cottage '+(h.style+1);
+    for(const p of [a,b]){
+      p.children.push({id:child.id,name:child.kind});
+      p.nextBaby=w.tick+9*yearTicks;
+      p.home=h.id;
+    }
+    w.food-=3;w.stats.births++;
+    remember(w,a.kind+' and '+b.kind+' welcomed '+child.kind+' in cottage '+(h.style+1)+'.',h);
+    effect(w,h,'heart',56);
+  }
+  function courtship(w,people,homes){
+    const available=p=>!p.down&&!p.fear&&!p.depth&&!p.cargo&&p.travel===undefined&&
+      !['mine','douse','collect'].includes(p.task?.job);
+    const f=w.family;
+    if(!w.court&&w.tick<f.nextCourt)return;
+    const safe=!dark(w)&&w.weather!=='Storm'&&homes.length&&!w.houses.some(h=>h.fire);
+    if(w.court){
+      const c=w.court,[a,b]=c.pair.map(id=>people.find(p=>p.id===id));
+      if(!safe||!a||!b||!available(a)||!available(b)||w.tick>=c.until||!homes.some(h=>h.id===c.home)){
+        delete w.court;f.nextCourt=w.tick+90;return;
+      }
+      if(c.wed){
+        if(w.tick>=c.wed+55)delete w.court;
+      }else if(Math.abs(a.x-c.x+8)<=2&&Math.abs(b.x-c.x-8)<=2){
+        c.wed=w.tick;
+        for(const [p,q] of [[a,b],[b,a]]){
+          p.spouse=q.id;p.married=w.tick;p.home=c.home;p.nextBaby=w.tick+300;
+          delete p.widowed;delete p.mourning;
+          effect(w,p,'heart',29);
+        }
+        delete f.match;w.stats.marriages++;f.nextCourt=w.tick+700;
+        remember(w,a.kind+' and '+b.kind+' married at cottage '+(homes.find(h=>h.id===c.home).style+1)+'.',c);
+      }
+      return;
+    }
+    if(!f.match){
+      const singles=people.filter(p=>p.age>=18&&!p.spouse&&!(p.mourning>w.tick)&&
+        p.travel===undefined&&w.tick-p.joined>=300);
+      let score=Infinity;
+      for(const a of singles)for(const b of singles){
+        const gap=Math.abs(a.age-b.age);
+        if(b.id<=a.id||gap>16||related(a,b))continue;
+        const cost=gap+Math.abs(a.x-b.x)/80;
+        if(cost<score){
+          f.match={pair:[a.id,b.id],since:w.tick};score=cost;
+        }
+      }
+      if(f.match){
+        const [a,b]=f.match.pair.map(id=>people.find(p=>p.id===id));
+        remember(w,a.kind+' and '+b.kind+' began courting.',a);
+      }
+      return;
+    }
+    const [a,b]=f.match.pair.map(id=>people.find(p=>p.id===id));
+    if(!a||!b){delete f.match;return}
+    if(w.wood&&w.houses.some(h=>h.build===9&&h.burnedAt===undefined))return;
+    if(!safe||time(w)>17.5||w.tick-f.match.since<270||!available(a)||!available(b))return;
+    const h=nearest(homes,(a.x+b.x)/2);
+    if(w.actors.some(m=>m.group==='monster'&&Math.abs(m.x-h.x)<112))return;
+    w.court={pair:[a.id,b.id],home:h.id,x:h.x+5,until:w.tick+420};
+  }
+  function attendWedding(w,a){
+    const c=w.court,i=c?.pair.indexOf(a.id)??-1;
+    if(i<0||a.cargo||a.depth||a.task?.job==='douse')return false;
+    const mate=w.actors.find(p=>p.id===c.pair[1-i]);
+    if(!mate)return false;
+    a.task=null;a.wait=0;
+    const side=i===0?1:-1;
+    if(walk(a,c.x-side*8,23,2)){
+      a.dir=side;
+      a.action=(c.wed?'Celebrating with ':'Waiting for ')+mate.kind;
+      if(c.wed&&(w.tick-c.wed)%20===12)effect(w,a,'heart',27);
+    }else a.action='Going to marry '+mate.kind;
+    return true;
+  }
+  function generations(w){
+    const people=w.actors.filter(a=>a.group==='person');
+    for(const p of people){
+      // Once the shaft gives way, let the impact resolve the death.
+      if(p.task?.phase==='collapse')continue;
+      const age=Math.floor((w.tick-p.birthday)/yearTicks);
+      if(age===p.age)continue;
+      const was=p.age;p.age=age;
+      if(age>=p.lifespan){memorial(w,p,people);continue}
+      if(was<18&&age>=18){
+        p.style=vacantTrade(people.filter(q=>!q.dead));p.role=roles[p.style];
+        p.joined=w.tick;delete p.nursery;
+        remember(w,p.kind+' turned 18 and became a '+p.role.toLowerCase()+'.',p,'leaf');
+        effect(w,p,'heart',25);
+      }else if(age===2)p.role='Child';
+      else if(age===13)p.role='Teen';
+      else if(age===60)remember(w,p.kind+' celebrated a 60th birthday.',p,'leaf');
+    }
+    const living=people.filter(p=>!p.dead),homes=w.houses.filter(safeHome);
+    if(w.stats.deaths){
+      // An experienced villager takes up an essential trade if it falls vacant.
+      const trade=vacantTrade(living);
+      if([0,1,3].includes(trade)){
+        const helper=living.find(p=>p.age>=18&&[2,4,5].includes(p.style)&&!p.depth&&!p.cargo&&
+          !p.down&&!p.fear&&p.travel===undefined&&!['mine','douse','collect'].includes(p.task?.job));
+        if(helper){
+          helper.look??=helper.style;helper.style=trade;helper.role=roles[trade];helper.task=null;
+          remember(w,helper.kind+' took over as the village '+helper.role.toLowerCase()+'.',helper,'home');
+        }
+      }
+    }
+    courtship(w,living,homes);
+    // A nursery can share its parents' cottage, but a sixth villager needs
+    // four sound homes. Newborns first appear indoors, never in open fields.
+    const room=homes.length>=4?6:Math.min(5,3+homes.length);
+    if(!homes.length||living.length>=room||w.food<6||w.weather==='Storm')return;
+    for(const a of living){
+      if(!a.spouse||a.spouse<a.id||w.tick<a.nextBaby||a.children.length>=2||a.down)continue;
+      const b=living.find(p=>p.id===a.spouse);
+      if(!b||b.down||b.children.length>=2||w.tick<b.nextBaby||Math.max(a.age,b.age)>54)continue;
+      const h=homes.find(h=>h.id===a.home)||nearest(homes,a.x);
+      newBaby(w,a,b,h);break;
+    }
+  }
+  function childhood(w,a,home){
+    const house=w.houses.find(h=>h.id===a.nursery&&safeHome(h))||home;
+    if(house)a.nursery=house.id;
+    if(house&&(a.age<2||dark(w)||wet(w))){
+      a.action='Going home';
+      if(walk(a,house.x,19,3)){
+        hideIn(w,a);
+        if(a.age<2)a.action='Sleeping in cottage '+(house.style+1);
+      }
+      return;
+    }
+    const parent=nearest(w.actors,a.x,p=>a.parents.some(q=>p.id===q.id)&&!p.dead&&!p.depth&&!p.down&&!p.inside,145);
+    const center=house?.x??parent?.x??0;
+    const visit=parent&&Math.abs(parent.x-center)<125&&(a.age>=13||Math.floor(w.tick/130+a.id)%2);
+    const goal=visit?parent.x-parent.dir*13:center+Math.sin(Math.floor(w.tick/72)+a.id)*42;
+    const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,5);
+    a.action=visit?(arrived?(a.age>=13?'Learning from ':'Playing with '):'Following ')+parent.kind:
+      arrived?'Picking wildflowers':'Exploring near home';
+    if(arrived&&!visit&&w.tick%100===0)effect(w,a,'pollen',10);
+  }
+  const game=['Rabbit','Deer','Boar'];
+  // Species speed, preferred range, flight height and natural population
+  const species={
+    Rabbit:[12,64,0,3], Deer:[10,96,0,2], Hen:[7,40,0,2], Sheep:[7,65,0,1],
+    Fox:[14,125,0,1], Squirrel:[13,70,0,1], Boar:[9,100,0,1], Frog:[8,30,0,1],
+    Bluebird:[19,126,46,2], Butterfly:[8,55,15,2], Bee:[12,90,18,2], Trout:[9,26,0,2],
+    'Moss blob':[10,70,0,1], 'Sporeling':[10,105,0,1], 'Stone brute':[8,150,0,1],
+    'Nightwing':[21,260,45,3], 'Marsh wisp':[11,150,21,2], 'Thorn imp':[12,165,0,2],
+    'Dire wolf':[18,230,0,2], 'Hollow shade':[10,240,9,2]
+  };
+  const animals=Object.keys(species).slice(0,12), monsters=Object.keys(species).slice(12);
+  const sites=[-143,125,-322,344,-485,534];
+  const fruitTrees=[-229,-56,175,-398,451];
+  function creature(w,kind,x) {
+    const spec=species[kind], bad=monsters.includes(kind);
+    const a={kind,x,home:x,dir:rand(w)<.5?1:-1,alt:spec[2],goal:x,id:w.next++,
+      group:bad?'monster':'animal',action:bad?'Lurking':'Wandering',cd:2+rand(w)*10,wait:rand(w)*1.7,life:kind==='Stone brute'?6:3,move:false};
+    w.actors.push(a);
+    return a;
+  }
+  function settler(w,x,i) {
+    const a={id:w.next++,group:'person',kind:names[i],role:roles[i],style:i,x,alt:0,dir:i%2?-1:1,goal:x,move:false,action:'Looking around',cd:0,wait:0,life:10,hunger:15+rand(w)*40,task:null,load:''};
+    w.actors.push(a);
+    return a;
+  }
+  // Keep habitat and entry separate. The same arrival is visible to every
+  // observer regardless of camera position, zoom or connection type.
+  function enter(w,a,side,destination){
+    a.x=side*entry;a.dir=-side;a.goal=destination;a.move=true;a.wait=0;
+    a.enteredAt=w.tick;
+    a.action=side<0?'Arriving from the west':'Arriving from the east';
+    return a;
+  }
+  function immigrant(w,kind,home){
+    const side=kind==='Trout'?pick(w,[-1,1]):Math.sign(home)||1;
+    const a=enter(w,creature(w,kind,home),side,home);
+    if(a.group==='animal')a.travel=home;
+    if(kind==='Trout'){a.alt=97;a.action='Carried by an osprey'}
+    return a;
+  }
+  const pitX=-42,collapseChance=.05,collapseTicks=7;
+  // One stepped shaft serves five drives. The upper drive stays west of the stream.
+  function newMine(tick){
+    const routes=[[42,-56],[80,81],[80,-125],[118,155],[118,-175]];
+    return {depth:12,ore:0,delivered:0,used:0,next:tick+86,
+      drives:routes.map(([level,offset])=>({level,offset,dug:0,loads:0}))};
+  }
+  function startShift(w,a){
+    const mine=w.mine;
+    if(a.style===3||w.tick<mine.next||w.actors.some(b=>b.task?.job==='mine'))return false;
+    if(a.style===1&&w.tick<mine.next+110)return false;
+    if(mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
+    const index=mine.blockage?.index??mine.drives.reduce((best,d,i)=>d.loads<mine.drives[best].loads?i:best,0);
+    const label=mine.blockage?'Going to clear the shaft':'Heading to the mine';
+    a.task={job:'mine',phase:'approach',index,label,x:pitX};
+    return true;
+  }
+  function mineWork(w,a){
+    const m=w.mine,t=a.task,d=m.drives[t.index],side=Math.sign(d.offset);
+    // The worker must reach the exposed rock before advancing the excavation.
+    function strike(x,y){
+      a.move=false;t.work=(t.work||0)+1;
+      if(t.work%6!==4)return false;
+      a.swing=w.tick;a.swingJob='mine';
+      w.fx.push({x,y,t:w.tick,type:'chips'});
+      return true;
+    }
+    function climb(limit,dir){
+      const step=Math.min(Math.abs(limit-a.depth),1.65);
+      a.depth+=dir*step;
+      a.move=step>0;
+      if(Math.abs(a.depth-limit)<.01)a.depth=limit;
+    }
+    switch(t.phase){
+      case 'approach':
+        a.action=t.label;
+        if(walk(a,pitX,20,0)){
+          a.depth=0;t.phase='down';
+          log(w,a.kind+(m.blockage?' went down to clear the shaft.':' started a mining shift.'),'mine',a);
+        }
+        break;
+      case 'down':
+        if(m.blockage){
+          const b=m.blockage,top=b.y-22+b.cleared*.2;
+          a.action=b.cleared||a.depth>=top?'Clearing the cave-in':'Descending to the rubble';
+          if(a.depth<top){
+            climb(top,1);
+            return;
+          }
+          if(strike(pitX+a.dir*4,top+3)){
+            b.cleared+=10;
+            if(b.cleared>=100){
+              delete m.blockage;t.work=0;
+              log(w,a.kind+' cleared the rubble and reopened the mine.','mine',a);
+            }
+          }
+          return;
+        }
+        a.action='Climbing down the ladder';
+        if(a.depth<Math.min(m.depth,d.level)){
+          climb(Math.min(m.depth,d.level),1);
+        }else if(m.depth<d.level){
+          a.action='Sinking the shaft';
+          if(strike(pitX+4,a.depth))m.depth=Math.min(m.depth+6,d.level);
+        }else{
+          t.phase='dig';t.work=0;
+        }
+        break;
+      case 'dig':
+        a.dir=side;a.action='Walking to the ore face';
+        if(!walk(a,pitX+d.dug*side,18,0))return;
+        if(d.dug<Math.abs(d.offset)){
+          a.action='Cutting a tunnel';
+          if(strike(a.x+side*10,d.level-11))d.dug=Math.min(Math.abs(d.offset),d.dug+7);
+        }else{
+          t.phase='extract';t.work=0;
+        }
+        break;
+      case 'extract':
+        a.action='Mining iron ore';
+        if(strike(a.x+side*11,d.level-11)&&t.work>=21){
+          d.loads++;t.phase='return';t.work=0;
+          a.load='ore';a.cargo={amount:d.level===118?3:2,grain:0};
+          log(w,a.kind+' extracted iron on level '+(1+[42,80,118].indexOf(d.level))+'.','mine',a);
+        }
+        break;
+      case 'return':
+        a.action='Hauling ore to the ladder';
+        if(walk(a,pitX,16,0)){
+          t.phase='up';
+          // One draw per loaded ascent, separate from weather and wildlife.
+          // Save the depth so a reload or a wait under the entrance cannot reroll it.
+          m.seed??=(w.seed^0x9e3779b9)>>>0;
+          if(rand(m)<collapseChance)t.caveDepth=32+Math.floor(rand(m)*(d.level-31));
+        }
+        break;
+      case 'up':{
+        if(t.caveDepth!==undefined&&a.depth<=t.caveDepth){
+          t.phase='collapse';t.fallTick=w.tick;
+          a.action='Caught in a cave-in';a.move=false;
+          break;
+        }
+        const danger=a.depth<=25&&nearest(w.actors,pitX,b=>!b.dead&&b.group==='monster',51);
+        if(danger){
+          a.action='Hiding below the entrance';
+          danger.warned=w.tick+80;
+          a.move=false;
+          return;
+        }
+        a.action='Climbing with iron ore';
+        climb(0,-1);
+        if(a.depth===0){
+          m.next=w.tick+265;
+          carry(w,a,'ore',a.cargo.amount);
+        }
+        break;
+      }
+      case 'collapse':
+        if(w.tick-t.fallTick>=collapseTicks){
+          m.blockage={index:t.index,y:Math.round(a.depth),t:w.tick,cleared:0,name:a.kind};
+          m.next=w.tick+115;
+          log(w,'The mineshaft collapsed. Rock and broken timbers block the ladder.','mine',a);
+          memorial(w,a,w.actors,'mine collapse');
+        }
+        break;
+    }
+  }
+  function reinforce(w,h){
+    if(w.mine.ore<1||h.armor)return;
+    w.mine.ore--;w.mine.used++;
+    h.armor=3;
+    log(w,'The builders fitted iron braces to cottage '+(h.style+1)+'.','mine',h);
+  }
+
+
+  // Street posts are permanent. A porch lantern belongs to its cottage and
+  // goes away with it. Use the actual wick positions for lighting and work.
+  const minBurn=Math.round(8*hour/step),maxBurn=Math.round(10*hour/step);
+  function lightWick(w,l,litAt=w.tick){
+    // One independent draw per ignition. Use simulation ticks so even a
+    // late-night relight has its full lifetime across dawn and save/reload.
+    l.lit=true;
+    l.litAt=litAt;
+    l.burnAt=litAt+minBurn+Math.floor(rand(w.lighting)*(maxBurn-minBurn+1));
+  }
+  function addPorch(w,h){
+    h.lantern={id:'porch'+h.id,x:h.x+20,y:ground(h.x)-20,house:h.id,
+      name:'Cottage '+(h.style+1)+' porch lantern'};
+    lightWick(w,h.lantern);
+  }
+  function lanterns(w,includeUnsafe=false){
+    const porches=w.houses.filter(h=>h.lantern&&(includeUnsafe||safeHome(h)));
+    return w.lighting.posts.concat(porches.map(h=>h.lantern));
+  }
+  function initLanterns(w){
+    if(!w.lighting){
+      const posts=[-451,-304,-106,-29,58,163,285,466];
+      w.lighting={seed:w.seed,posts:posts.map((x,i)=>({
+        id:'post'+i,name:'Path lantern '+(i+1),x:x+6,y:ground(x)-20
+      }))};
+      for(const l of w.lighting.posts)lightWick(w,l);
+    }
+    for(const h of w.houses)if(h.build===10&&!h.lantern)addPorch(w,h);
+    // Old saves picked a few lamps each night. Recover each existing flame's
+    // latest recorded relight or construction, falling back to world start.
+    delete w.lighting.day;delete w.lighting.dawnTick;delete w.lighting.burns;
+    for(const l of lanterns(w,true)){
+      delete l.outAt;delete l.outDay;
+      if(!l.lit||l.burnAt!==undefined)continue;
+      const last=w.events.find(e=>
+        (e.id===l.id&&e.icon==='lantern'&&e.msg.includes(' relit '))||
+        (l.house&&e.id===l.house&&e.icon==='home'&&e.msg.includes(' finished ')));
+      lightWick(w,l,last?.t??0);
+      if(w.tick>=l.burnAt)l.lit=false;
+    }
+    return w;
+  }
+  function burnDuration(w,l){
+    const minutes=Math.floor((w.tick-l.litAt)*60*step/hour);
+    return Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
+  }
+  function burnWicks(w){
+    // Count every tick, even during the day or while a porch is unsafe.
+    for(const h of w.houses)if(h.build===10&&!h.lantern)addPorch(w,h);
+    for(const l of lanterns(w,true)){
+      if(!l.lit||w.tick<l.burnAt)continue;
+      l.lit=false;
+      w.fx.push({x:l.x,y:l.y,t:w.tick,type:'smoke'});
+      log(w,l.name+' went out after '+burnDuration(w,l)+'.','lantern',l);
+    }
+  }
+  const lampTime=w=>time(w)>=nightfall-1||time(w)<dawn;
+  const reachableLamp=(w,l)=>!l.lit&&!scorched(w,l.x);
+  function lampRound(w,a,wasInside,home){
+    let t=a.task?.job==='relight'?a.task:null;
+    if(wasInside||!lampTime(w)||w.weather==='Storm'||a.life<3){
+      if(t)a.task=null;
+      return false;
+    }
+    const lamps=lanterns(w);
+    if(!t){
+      if(a.wait>0||a.cargo||a.travel!==undefined||a.depth||a.task?.job==='collect'||
+         w.court?.pair.includes(a.id))return false;
+      // A builder working on the village's only shelter stays on the job.
+      if(!home&&a.task?.job==='build')return false;
+      const night=dark(w);
+      // Finish a meal and jobs already in progress. At night the usual
+      // return home takes over from daytime work.
+      if(!night&&a.task?.work&&a.task.job!=='watch'&&!a.task.rebuilding&&a.task.job!=='repair')return false;
+      const end=night&&home&&a.style!==3?home.x:a.x;
+      const clear=l=>a.style===3||!w.actors.some(m=>m.group==='monster'&&!m.dead&&
+        m.x>Math.min(a.x,l.x)-96&&m.x<Math.max(a.x,l.x)+96);
+      // After dark, only pick up lamps nearby or on the walk back to shelter.
+      // A round already underway can still finish beyond that stretch.
+      const onRoute=l=>!night||Math.abs(l.x-a.x)<=64||
+        (l.x-a.x)*(l.x-end)<=0;
+      const l=nearest(lamps,a.x,l=>reachableLamp(w,l)&&onRoute(l)&&clear(l)&&
+        !w.actors.some(p=>p.task?.id===l.id));
+      if(!l)return false;
+      const dir=Math.sign(l.x-a.x)||1,x=l.x-dir*10;
+      if(time(w)<dawn&&Math.abs(x-a.x)/25+1.8>(dawn-time(w))*hour)return false;
+      t=a.task={job:'relight',id:l.id,label:'Heading to '+l.name.toLowerCase(),x,dir,work:0};
+    }
+    const l=lamps.find(l=>l.id===t.id);
+    if(!l||!reachableLamp(w,l)){a.task=null;return false}
+    a.action=t.label;
+    if(!walk(a,t.x,25,0))return true;
+    a.dir=t.dir;t.work++;
+    a.action='Relighting '+l.name.toLowerCase();
+    t.lift=ground(a.x)-l.y;
+    if(t.work<18)return true;
+    lightWick(w,l);
+    w.fx.push({x:l.x,y:l.y,t:w.tick,type:'spark'});
+    log(w,a.kind+' relit '+l.name.toLowerCase()+'.','lantern',l);
+    a.task=null;a.action='Checking the flame';a.wait=.5;
+    return true;
+  }
+
+  function create(seed=Date.now()>>>0){
+    const w={version:2,mine:newMine(0),seed,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
+      actors:[],houses:[],trees:[],crops:[],food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
+      stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
+    sites.forEach((x,i)=>w.houses.push({id:w.next++,x,build:i===0?10:i===1?5:0,health:100,style:i}));
+    [-601,-581,-554,-435,-416,-398,-377,-274,-249,-229,-202,-56,175,269,292,389,415,451,478,496,580,604].forEach((x,i)=>{
+      w.trees.push({id:w.next++,x,size:1,fruit:fruitTrees.includes(x)?4:0,
+        type:fruitTrees.includes(x)?'Apple':i%4===0?'Birch':(x<-360||x>310)?'Pine':'Oak',age:0,
+        protected:[-274,-249,-229,-56,175,269,451,-398,-601,604].includes(x)});
+    });
+    for(const [x,type,count] of [[-98,'Wheat',5],[68,'Carrot',3],[90,'Pumpkin',2],[-366,'Tomato',2],[303,'Wheat',2],[242,'Tomato',2]]){
+      for(let j=0;j<count;j++)w.crops.push({x:x+j*7,id:w.next++,type,growth:.4+.59*rand(w),water:.42+rand(w)*.5});
+    }
+    [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
+    w.crops[0].growth=1;
+    const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
+      Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
+      Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32],'Moss blob':[-459],Sporeling:[447]};
+    for(const [kind,xs] of Object.entries(starts))for(const x of xs){
+      if(monsters.includes(kind))immigrant(w,kind,x);
+      else creature(w,kind,x);
+    }
+    log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
+    log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
+    raid(w,'Stone brute',-1);
+    return initLanterns(initFamilies(w));
+  }
+  function restore(w){
+    if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    w.mine??=newMine(w.tick);
+    // Older saves can contain a daytime lamp round, even while paused.
+    for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
+      a.task=null;a.move=false;a.action=a.inside?'Sheltering':'Ending lantern rounds';
+    }
+    if(w.version===2)return initLanterns(initFamilies(w));
+    // Keep the original landscape, residents' identities, inventories, clock and journal.
+    const people=w.actors.filter(a=>a.group==='person');
+    const keep=arrivals.slice(0,Math.min(6,Math.ceil(people.length/2)));
+    const counts={};
+    w.actors=w.actors.filter(a=>{
+      if(a.group==='person'){
+        a.task=null;a.load='';a.wait=0;
+        return keep.includes(a.style);
+      }
+      if(a.group==='monster')return monsters.indexOf(a.kind)<2&&Math.abs(a.x)>290;
+      counts[a.kind]=(counts[a.kind]||0)+1;
+      return counts[a.kind]<=species[a.kind][3];
+    });
+    w.version=2;w.arrows=[];w.nextHunt=w.tick;
+    Object.assign(w.stats,{hunts:0,losses:0,breaches:0,injuries:0});
+    raid(w,dark(w)?'Dire wolf':'Stone brute',-1);
+    return initLanterns(initFamilies(w));
+  }
+  function walk(a,x,v,stop=1) {
+    a.goal=clamp(x,-edge,edge);
+    const d=a.goal-a.x;
+    a.move=Math.abs(d)>stop;
+    if (a.move) {a.dir=Math.sign(d);a.x+=a.dir*Math.min(Math.abs(d),v*step)}
+    return !a.move;
+  }
+  function raid(w,kind,side){
+    const a=enter(w,creature(w,kind,side*440),side,0);
+    a.raid=true;
+    a.life=kind==='Stone brute'?9:kind==='Dire wolf'?7:5;
+    a.cd=.8;
+    w.stats.visitors++;
+    log(w,'A '+kind.toLowerCase()+' is approaching from the '+(side<0?'west.':'east.'),'shield',a);
+    w.nextAttack=w.tick+(dark(w)||w.weather==='Storm'?125:300)+Math.floor(rand(w)*65);
+    return a;
+  }
+  function damage(w,a,hit,attacker,shot){
+    const stray=shot&&shot.id!==a.id;
+    if(stray){
+      const bolt=attacker.kind+'’s bolt';
+      if(a.group==='monster')log(w,'A '+a.kind.toLowerCase()+' intercepted '+bolt+'.','shield',a);
+      else{
+        const victim=a.group==='person'?a.kind:'a '+a.kind.toLowerCase();
+        const verb=a.group==='animal'&&hit>=a.life?' killed ':' hit ';
+        log(w,'Friendly fire · '+bolt+verb+victim+'.',a.group==='animal'?'paw':'shield',a);
+      }
+    }
+    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
+    if(a.life>0)return;
+    if(a.group==='person'){
+      a.life=0;a.down=125;a.task=null;a.move=false;a.load='';a.cargo=null;
+      a.fear=null;
+      a.action='Wounded';w.stats.injuries++;
+      if(!stray)log(w,attacker.kind+' struck down '+a.kind+'.','shield',a);
+      return;
+    }
+    a.dead=true;
+    if(a.group==='monster'){
+      log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
+      effect(w,a,'poof',9);
+    }else if(stray||(shot&&(attacker.down||attacker.dead))){
+      // An accidental kill must not turn into a hunt or interrupt the defense.
+      w.stats.losses++;
+      effect(w,a,'poof',5);
+    }else if(attacker.group==='person'){
+      const amount=a.kind==='Rabbit'?2:4;
+      w.stats.hunts++;
+      w.nextHunt=w.tick+400+Math.floor(rand(w)*170);
+      attacker.task={job:'collect',x:a.x,amount,label:'Gathering meat'};
+      attacker.wait=0;
+      log(w,attacker.kind+' hunted a '+a.kind.toLowerCase()+' for meat.','paw',a);
+    }else{
+      w.stats.losses++;
+      log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+'.','paw',a);
+      effect(w,a,'poof',7);
+    }
+  }
+  // One world pixel is one sprite pixel. The rail sits at shoulder height.
+  const crossbowRange=120;
+  const monsterHeights={'Stone brute':29,'Moss blob':21,Sporeling:24,Nightwing:19,
+    'Marsh wisp':21,'Thorn imp':26,'Dire wolf':19,'Hollow shade':26};
+  const aimHeight=a=>ground(a.x)-a.alt-(monsterHeights[a.kind]||10)/2;
+  function aimCrossbow(w,a,target,pace,ready){
+    const dx=target.x-a.x,dy=aimHeight(target)-(ground(a.x)-11);
+    a.dir=Math.sign(dx)||a.dir;
+    const distance=Math.hypot(dx,dy);
+    const rise=.9*Math.min(1,(distance/crossbowRange)**2);
+    a.pitch=Math.atan2(dy-4*rise,Math.max(6,Math.abs(dx)));
+    // Measure range before walk() clamps its destination at the valley edge.
+    if(Math.abs(dx)>crossbowRange){
+      walk(a,target.x,pace,0);
+      return false;
+    }
+    a.move=false;a.goal=target.x;
+    if(ready&&a.cd<=0){
+      // Start at the tip of the loaded bolt, even when facing left or uphill.
+      const offset=Math.min(19,distance*.6);
+      const ticks=Math.max(2,Math.ceil((distance-offset)/22));
+      const x=a.x+a.dir*offset*Math.cos(a.pitch),y=ground(a.x)-11+offset*Math.sin(a.pitch);
+      // Freeze the aim on release. A moving target can dodge a real bolt.
+      const shot={owner:a.id,shooter:a.kind,id:target.id,x,y,born:w.tick,hit:w.tick+ticks,rise,
+        endX:target.x,endY:aimHeight(target)};
+      // Check the rail too, so someone standing right in front of the ranger
+      // cannot be skipped just because the sprite is nineteen pixels long.
+      const near=firstContact(w,shot,{x:a.x,y:ground(a.x)-11},shot,w.tick,a.dir);
+      if(near)strikeBolt(w,shot,near,a);
+      else w.arrows.push(shot);
+      a.shot=a.swing=w.tick;
+      a.cd=target.group==='monster'?1.35:1.65;
+    }
+    return true;
+  }
+  function boltPose(shot,target,tick){
+    const f=clamp((tick-shot.born)/(shot.hit-shot.born),0,1);
+    // Older saves reference a target without a recorded aim point.
+    const dx=(shot.endX??target.x)-shot.x,dy=(shot.endY??aimHeight(target))-shot.y;
+    const bend=4*(shot.rise??.9);
+    return {x:shot.x+dx*f,y:shot.y+dy*f-bend*f*(1-f),angle:Math.atan2(dy+bend*(2*f-1),dx)};
+  }
+  // Use the same altitude, hops and roosting pose for collision and drawing.
+  function actorY(a,t){
+    if(a.depth>0)return Math.round(a.depth);
+    const k=a.kind,y=(k==='Trout'?0:ground(a.x))-a.alt;
+    if(a.resting)return Math.round(y);
+    const hop=a.move?Math.abs(Math.sin(t*6+a.id))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
+    return Math.round(y-hop-(a.alt?Math.sin(t*2+a.id)*2:0));
+  }
+  // Body width and height in world pixels, excluding wings, antlers and tails.
+  const bodies={
+    Rabbit:[9,7],Deer:[12,11],Hen:[9,8],Sheep:[12,9],Fox:[11,7],Squirrel:[7,7],
+    Boar:[12,7],Frog:[6,5],Bluebird:[8,5],Butterfly:[6,4],Bee:[5,4],Trout:[10,5]
+  };
+  const monsterWidths={'Stone brute':22,'Moss blob':23,Sporeling:16,Nightwing:12,
+    'Marsh wisp':12,'Thorn imp':15,'Dire wolf':23,'Hollow shade':15};
+  function firstContact(w,shot,from,to,tick,launchDir=0){
+    const dx=to.x-from.x,dy=to.y-from.y;
+    let first=null;
+    for(const a of w.actors){
+      if(a.id===shot.owner||a.dead||a.inside||a.hidden||a.depth>0||a.down)continue;
+      if(launchDir&&(a.x-from.x)*launchDir<=0&&a.id!==shot.id)continue;
+      if(a.kind==='Trout'&&a.alt<0)continue;
+      if(a.x<Math.min(from.x,to.x)-12||a.x>Math.max(from.x,to.x)+12)continue;
+      let width,height;
+      if(a.group==='person'){
+        width=a.age<18?9:10;
+        height=a.age<2?11:a.age<13?16:a.age<18?19:21;
+        if(a.fear&&!a.move)height-=3;
+      }else if(a.group==='monster'){
+        width=monsterWidths[a.kind];height=monsterHeights[a.kind];
+      }else{
+        [width,height]=bodies[a.kind];
+        if(a.resting)height=Math.min(height,a.kind==='Deer'?9:6);
+        if(a.born){width*=.72;height*=.72}
+      }
+      const bottom=actorY(a,tick*step);
+      // Clip the entire tip movement against each body, including vertical
+      // shots. The smallest entry fraction wins regardless of actor order.
+      const x=a.x-from.x,y=bottom-from.y,r=width/2;
+      if((!dx&&Math.abs(x)>r)||(!dy&&(y<0||y>height)))continue;
+      const left=dx?(x-r)/dx:0,right=dx?(x+r)/dx:1;
+      const top=dy?(y-height)/dy:0,base=dy?y/dy:1;
+      const enter=Math.max(0,Math.min(left,right),Math.min(top,base));
+      const exit=Math.min(1,Math.max(left,right),Math.max(top,base));
+      if(enter<=exit&&(!first||enter<first.f||enter===first.f&&a.id<first.actor.id)){
+        first={actor:a,f:enter,x:from.x+enter*dx,y:from.y+enter*dy};
+      }
+    }
+    return first;
+  }
+  function boltStep(w,shot,tick){
+    const target=shot.endX===undefined?w.actors.find(a=>a.id===shot.id):null;
+    if(!target&&shot.endX===undefined)return null;
+    const from=boltPose(shot,target,tick),to=boltPose(shot,target,tick+1);
+    return {from,to,contact:firstContact(w,shot,from,to,tick)};
+  }
+  // Animate only as far as the first impact, even between simulation ticks.
+  function boltFrame(w,shot,tick){
+    const path=boltStep(w,shot,w.tick);
+    if(!path)return null;
+    const {from,to,contact}=path;
+    const f=clamp(tick-w.tick,0,contact?.f??1);
+    return {x:from.x+(to.x-from.x)*f,y:from.y+(to.y-from.y)*f,
+      angle:Math.atan2(to.y-from.y,to.x-from.x)};
+  }
+  function strikeBolt(w,shot,contact,archer){
+    const a=contact.actor;
+    damage(w,a,a.group==='animal'?3:2,archer,shot);
+    if(shot.id!==a.id)w.fx.push({type:'impact',t:w.tick,x:contact.x,y:contact.y});
+  }
+  function arrows(w){
+    w.arrows=w.arrows.filter(shot=>{
+      if(shot.endX===undefined){
+        const target=w.actors.find(a=>a.id===shot.id);
+        if(!target)return false;
+        shot.endX=target.x;shot.endY=aimHeight(target);
+      }
+      const {contact}=boltStep(w,shot,w.tick-1);
+      if(!contact)return w.tick<shot.hit;
+      const archer=w.actors.find(a=>a.id===shot.owner);
+      strikeBolt(w,shot,contact,archer||{kind:shot.shooter||'The ranger',group:'person',dead:true});
+      return false;
+    });
+  }
+  function nearestHome(w,x){
+    return nearest(w.houses,x,safeHome);
+  }
+  function huntAnimal(w,a){
+    if(w.tick<a.sated||Math.abs(a.x)>edge)return null;
+    // Stay with a fleeing target beyond the initial detection radius. A miss
+    // costs time so the same predator cannot restart an endless chase.
+    if(a.prey){
+      const prey=w.actors.find(b=>b.id===a.prey&&!b.dead&&b.group==='animal');
+      if(prey&&w.tick<a.chase&&Math.abs(a.x-prey.x)<100)return prey;
+      a.prey=null;a.sated=w.tick+48;
+      return null;
+    }
+    const winged=a.kind==='Nightwing'||a.kind==='Marsh wisp';
+    const reach=a.kind==='Dire wolf'?78:winged?66:54;
+    const prey=nearest(w.actors,a.x,b=>b.group==='animal'&&!b.dead&&!b.hidden&&
+      Math.abs(b.x)<=edge&&b.kind!=='Trout'&&(winged||!species[b.kind][2]),reach);
+    if(prey){
+      a.prey=prey.id;a.chase=w.tick+34;
+    }
+    return prey;
+  }
+  function attackWall(w,a,h,side){
+    // Count contact time on the cottage, once per simulation tick across all
+    // attackers. A partial second survives interruptions and save/reload.
+    if(h.attackedAt===w.tick)return;
+    h.attackedAt=w.tick;
+    h.attackTicks=(h.attackTicks||0)+1;
+    if(h.attackTicks*step<1)return;
+    h.attackTicks=0;
+    a.swing=w.tick;
+    const before=h.health;
+    h.health=Math.max(0,before-(h.armor ? .5 : 1));
+    if(h.armor)h.armor--;
+    const wall={x:h.x+side*25};
+    effect(w,wall,'chips',16);effect(w,wall,'hit',10);
+    if(before>5&&h.health<=5){
+      w.stats.breaches++;
+      const loss=Math.min(3,w.food);w.food-=loss;
+      log(w,'A '+a.kind.toLowerCase()+' broke into cottage '+(h.style+1)+' and destroyed '+loss+' food.','shield',h);
+    }else if(!h.health){
+      collapse(w,h,'A '+a.kind.toLowerCase(),'shield');
+    }else if(a.lastHouse!==h.id){
+      log(w,'A '+a.kind.toLowerCase()+' struck the walls of cottage '+(h.style+1)+'.','shield',h);
+    }
+    a.lastHouse=h.id;
+  }
+  function menace(w,a){
+    const nocturnal=monsters.indexOf(a.kind)>2;
+    const [v,range,fly]=species[a.kind];
+    const previousAlt=a.alt;
+    a.alt=previousAlt+clamp(fly-previousAlt,-5,5);
+    if(nocturnal&&!dark(w)&&w.weather!=='Storm'){
+      a.dead=true;effect(w,a,'poof',8);return;
+    }
+    const h=nearest(w.houses,a.x,standing);
+    const person=nearest(w.actors,a.x,b=>b.group==='person'&&!b.dead&&!b.depth&&!b.inside&&!b.down&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
+    if(person)a.prey=null;
+    const prey=person||huntAnimal(w,a);
+    if(prey){
+      a.action=person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
+      const pace=person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
+      const close=walk(a,prey.x,pace,12);
+      a.dir=Math.sign(prey.x-a.x)||a.dir;
+      if(fly){
+        const goal=prey.alt+Math.min(fly,4+Math.abs(prey.x-a.x)*.44);
+        a.alt=previousAlt+clamp(goal-previousAlt,-5,5);
+      }
+      if(close&&Math.abs(a.alt-prey.alt)<=12&&a.cd<=0){
+        a.swing=w.tick;a.cd=1.8;
+        damage(w,prey,a.kind==='Stone brute'||a.kind==='Dire wolf'?4:3,a);
+        if(prey.dead){a.prey=null;a.cd=2.6;a.sated=w.tick+170}
+      }
+      return;
+    }
+    const grazer=['Moss blob','Sporeling'].includes(a.kind);
+    if(grazer){
+      const c=nearest(w.crops,a.x,c=>c.growth>.48,64);
+      if(c){
+        a.action='Eating '+c.type.toLowerCase();
+        if(walk(a,c.x,v,4)&&a.cd<=0){
+          c.growth=.07;effect(w,a,'leaf');a.cd=3.8;a.swing=w.tick;
+          log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
+        }
+        return;
+      }
+    }
+    if(a.raid&&h){
+      const side=Math.sign(a.x-h.x)||1;
+      a.action='Closing in on cottage '+(h.style+1);
+      // Raiders cover open country briskly, slowing near their target.
+      const pace=Math.abs(a.x-h.x)>48?Math.max(v,25):v;
+      if(walk(a,h.x+side*31,pace,1)){
+        a.action='Attacking cottage '+(h.style+1);a.dir=-side;
+        if(fly)a.alt=Math.min(10,fly);
+        if(a.cd<=0)attackWall(w,a,h,side);
+      }
+    }else wander(w,a,v,range,'Roaming');
+  }
+
+  function wander(w,a,v,range,label){
+    if(a.wait>0){a.move=false;return}
+    a.action=label;
+    if(walk(a,a.goal,v)){
+      a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
+      a.wait=rand(w)*2;
+      if(a.kind==='Frog')a.goal=a.home<12?clamp(a.goal,-44,-16):clamp(a.goal,50,72);
+      if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
+    }
+  }
+  // A trout reaches the enclosed stream in an osprey's talons. The same
+  // fish remains visible throughout the flight, fall and splash.
+  function flyIn(w,a){
+    const landing=16-12*a.dir;
+    if(!a.fall){
+      a.action='Carried by an osprey';
+      a.alt=72+Math.min(25,Math.abs(a.x-landing)*.14);
+      if(!walk(a,landing,36,0))return;
+      (w.ospreys??=[]).push({x:a.x,dir:a.dir,t:w.tick,id:a.id});
+      a.fall=0;
+    }
+    a.action='Escaping an osprey';
+    a.fall++;
+    a.x+=a.dir*1.2;
+    a.alt=72-92*(a.fall/10)**2;
+    if(a.fall<10)return;
+    delete a.fall;delete a.travel;
+    a.home=a.goal=a.x;a.cd=10;a.action='Swimming';
+    effect(w,{x:a.x,alt:-11},'drop',1);
+  }
+  // These stems and low boughs have matching coordinates in the artwork.
+  const wildflowers=[-568,-512,-386,-312,-256,-190,-100,-71,-27,65,102,156,196,257,313,378,426,475,560];
+  const hedges=[-578,-525,-449,-362,-254,-195,-107,-52,-39,61,149,191,262,314,387,469,504,576];
+  const roostHeight=tree=>Math.round(30*tree.size);
+  const soundTree=t=>!t.fire&&t.burnedAt===undefined&&t.size>=.65;
+  const scorched=(w,x)=>w.trees.some(t=>t.fire&&Math.abs(t.x-x)<25)||
+    w.houses.some(h=>h.fire&&Math.abs(h.x-x)<39);
+  function chooseBed(w,a){
+    const k=a.kind;
+    let best=null,cost=Infinity;
+    function offer(x,alt,label,extra=0,tree){
+      if(!alt&&Math.abs(x-pitX)<13)return;
+      if(Math.abs(x)>edge||k!=='Trout'&&scorched(w,x))return;
+      let score=Math.abs(x-a.x)+extra;
+      for(const b of w.actors){
+        if(a===b||b.dead)continue;
+        if(b.bed&&Math.abs(b.bed.alt-alt)<8&&Math.abs(b.bed.x-x)<13)score+=160;
+        if(k!=='Trout'&&b.group==='monster'&&Math.abs(b.x-x)<52)score+=200;
+      }
+      if(score<cost){
+        best={x,alt,label};
+        if(tree)best.tree=tree.id;
+        cost=score;
+      }
+    }
+    if(k==='Trout'){
+      offer(5,-32,'Resting by the streambed');offer(28,-32,'Resting by the streambed');
+      return best;
+    }
+    if(k==='Frog'){
+      offer(-21,0,'Sleeping in the reeds');offer(53,0,'Sleeping in the reeds');
+    }else if(k==='Butterfly'||k==='Bee'){
+      for(const x of wildflowers)offer(x,10,'Resting on a wildflower');
+    }else{
+      const bird=k==='Bluebird';
+      if(k==='Hen'||k==='Sheep'){
+        for(const h of w.houses)if(safeHome(h))for(const side of [-1,1])
+          offer(h.x+side*29,0,'Sleeping beside a cottage',-30);
+      }
+      for(const t of w.trees)if(soundTree(t))for(const side of [-1,1]){
+        const x=t.x+side*12;
+        if(bird)offer(x,roostHeight(t)+ground(x)-ground(t.x),'Roosting on a branch',0,t);
+        else offer(x,0,'Sleeping under a tree',0,t);
+      }
+    }
+    // A nearby hedge provides cover even when the forest has burned.
+    for(const x of hedges)offer(x,0,'Sleeping in the grass',k==='Bluebird'?240:95);
+    return best;
+  }
+  function leaveBed(a){
+    delete a.bed;delete a.resting;
+    a.goal=a.home;a.wait=0;
+  }
+  function settle(w,a,v,fly){
+    let bed=a.bed;
+    if(bed&&bed.tree){
+      const tree=w.trees.find(t=>t.id===bed.tree);
+      if(!tree||!soundTree(tree))bed=null;
+      else if(bed.alt)bed.alt=roostHeight(tree)+ground(bed.x)-ground(tree.x);
+    }
+    if(!bed||a.kind!=='Trout'&&scorched(w,bed.x)){
+      leaveBed(a);
+      bed=chooseBed(w,a);
+      if(!bed)return false;
+      a.bed=bed;
+    }
+    const fish=a.kind==='Trout';
+    if(!a.resting){
+      const arrived=walk(a,bed.x,Math.max(v,11),0);
+      // Fold wings only once both feet are on the perch.
+      const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
+      a.alt+=clamp(alt-a.alt,-1.6,1.6);
+      if(!arrived||a.alt!==bed.alt){
+        a.action=fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
+        return true;
+      }
+      a.resting=true;
+      if(fish){delete a.leap;a.cd=9}
+    }
+    a.alt=bed.alt;a.move=false;a.action=bed.label;
+    return true;
+  }
+  // Commit to an escape route, rather than turning back at the edge of sight.
+  const sprint={Fox:215,Deer:175,Rabbit:138,Squirrel:132,Boar:126,Sheep:108,Hen:98,
+    Frog:58,Bluebird:165,Butterfly:86,Bee:100};
+  function flee(w,a,foe,v,fly){
+    if(a.bed)leaveBed(a);
+    if(!a.flight){
+      const distance=sprint[a.kind];
+      let dir=Math.sign(a.x-foe.x)||foe.dir||1;
+      // If boxed in at the boundary, make one break toward open country.
+      if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
+      a.flight={x:clamp(a.x+dir*distance,-edge,edge),kind:foe.kind};
+      a.startled=w.tick;a.wait=0;
+    }
+    const threat=a.flight.kind;
+    a.action='Fleeing a '+threat.toLowerCase();
+    a.alt=fly?fly+12:0;
+    if(walk(a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
+      delete a.flight;
+      a.goal=a.x;
+      // Catch breath before foraging. At night seek cover immediately.
+      if(!dark(w)&&a.travel===undefined){a.action='Catching breath';a.wait=2.5}
+    }
+  }
+  function wildlife(w,a) {
+    const [v,range,fly]=species[a.kind], k=a.kind;
+    const night=dark(w);
+    const shelter=night||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+      ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
+    if(a.bed&&(!shelter||!night&&a.travel!==undefined))leaveBed(a);
+    if(k==='Trout'){
+      if(a.travel!==undefined){flyIn(w,a);return}
+      const leaping=w.tick-a.leap<8;
+      if(night&&!leaping&&settle(w,a,v,fly))return;
+      wander(w,a,v,range,'Swimming');
+      const depth=-18-(a.id%3)*4;
+      a.alt=a.alt<depth?Math.min(depth,a.alt+1):depth;
+      if(!night&&a.cd<=0){a.cd=19+rand(w)*27;a.leap=w.tick}
+      if(w.tick-a.leap<8){
+        a.action='Jumping for insects';
+        a.alt+=Math.sin((w.tick-a.leap)*Math.PI/8)*(-a.alt-4);
+        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1);
+      }
+      return;
+    }
+    const hunter=k==='Fox';
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&(b.group==='monster'||
+      (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
+    if(a.flight||foe)return flee(w,a,foe,v,fly);
+    // Migrants reach the visible valley, then bed down before finishing
+    // their journey in the morning. Never interrupt an osprey's flight.
+    if(shelter&&(a.travel===undefined||night&&Math.abs(a.x)<=edge)&&settle(w,a,v,fly))return;
+    if(a.travel!==undefined){
+      a.alt=fly;
+      a.action=fly?'Flying into the valley':'Entering the valley';
+      if(!walk(a,a.travel,Math.max(16,v*1.6),3))return;
+      delete a.travel;
+    }
+    if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
+    if(k==='Frog'&&a.cd<=0){
+      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&!b.dead&&b.alt<=16,8);
+      if(insect){
+        insect.dead=true;effect(w,insect,'pollen',2);a.action='Catching insects';a.cd=50;a.wait=2;return;
+      }
+    }
+    if(hunter){
+      const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
+      if(prey){
+        a.action='Chasing a '+prey.kind.toLowerCase();
+        if(walk(a,prey.x,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
+        return;
+      }
+    }
+    a.alt=fly;
+    if(k==='Bee'||k==='Butterfly'||k==='Bluebird'){
+      if(a.cd<=0){
+        const c=nearest(w.crops,a.x,c=>c.growth>.01&&c.growth<.95,135);
+        if(c){
+          a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
+          a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
+          if(walk(a,c.x,v,2)) { a.goal=a.home; c.growth=Math.min(1,c.growth+.09);effect(w,c,'pollen');a.cd=8+rand(w)*14 }
+          return;
+        }
+        a.cd=3;
+      }
+    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
+      const tree=nearest(w.trees,a.x,t=>!t.fire&&t.fruit>0,45);
+      const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);
+      const food=tree||crop;
+      if(food){
+        a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
+        if(walk(a,food.x+(a.id%5-2)*2,v,4)){
+          if(tree)tree.fruit--;else crop.growth-=.28; a.goal=a.home;
+          effect(w,a,'leaf',6); a.cd=22+rand(w)*24;a.wait=1.8;
+          if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
+        }
+        return;
+      }
+    }
+    wander(w,a,v,range,fly?'Fluttering':hunter?'Prowling':k==='Frog'?'Hopping':'Foraging');
+  }
+
+  // A plant, tree or construction site belongs to one worker at a time.
+  function choose(w,a){
+    const open=b=>!w.actors.some(p=>p.task?.id===b.id);
+    const assign=(job,b,label)=>a.task={job,x:b.x,id:b.id,label};
+    const home=nearestHome(w,a.x);
+    if(a.hunger>72&&w.food)return assign('eat',home||{x:220},'Eating supper');
+    if(a.style===3){
+      const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,380);
+      if(prey&&w.tick>=w.nextHunt&&!dark(w))return assign('hunt',prey,'Tracking a '+prey.kind.toLowerCase());
+      if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
+        a.task={job:'fish',x:4,label:'Fishing for trout'};return;
+      }
+      a.task={job:'watch',x:20,label:'Keeping watch'};return;
+    }
+    const ruin=w.houses.find(h=>h.burnedAt!==undefined&&open(h));
+    const site=ruin||w.houses.find(h=>h.build<10);
+    const ready=site&&site.burnedAt===undefined&&(site.build>0||w.food>=7);
+    const damaged=h=>h.build===10&&!h.fire&&open(h)&&
+      (h.repairTicks!==undefined||(w.wood&&(h.health<86||h.scorch||h.tiles)));
+    const breach=nearest(w.houses,a.x,h=>h.health<=5&&damaged(h));
+    const repair=breach||nearest(w.houses,a.x,damaged);
+    const tree=nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.size>=1&&!t.protected);
+    const ripe=nearest(w.crops,a.x,c=>open(c)&&c.growth>=.94);
+    const dry=nearest(w.crops,a.x,c=>open(c)&&c.water<.43&&c.growth>0);
+    const empty=nearest(w.crops,a.x,c=>open(c)&&c.growth===0);
+    const orchard=nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
+    const builder=[0,5,2].includes(a.style);
+    // Rebuild a lost home before expanding. Neither a full pantry nor a
+    // surviving house is required. The mill accepts deliveries after a fire.
+    if(builder&&ruin){
+      if((w.wood||ruin.repairTicks!==undefined)&&w.tick>=ruin.burnedAt+45)return assign('build',ruin,'Rebuilding cottage '+(ruin.style+1));
+      if(!w.wood&&tree)return assign('fell',tree,'Cutting timber to rebuild');
+    }
+    // Patch breaches first. Keep other builders available for construction,
+    // and let the carpenter finish a nearly complete home before minor repairs.
+    if(builder&&repair){
+      const finishFirst=site?.build===9&&repair.health>40;
+      if(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst))
+        return assign('repair',repair,'Repairing a cottage');
+    }
+    if(a.role==='Farmer'&&empty&&Math.abs(a.x-empty.x)<50)return assign('sow',empty,'Planting '+empty.type.toLowerCase());
+    // Keep a worker bringing in food while other villagers fix storm damage.
+    if(w.food<=10&&ripe&&(a.role==='Farmer'||a.role==='Gardener'||(builder&&w.actors.some(p=>p.task?.job==='repair'))))
+      return assign('reap',ripe,'Harvesting '+ripe.type.toLowerCase());
+    if(startShift(w,a))return;
+    if(builder){
+      if(tree&&(!w.wood||(a.style===2&&w.wood<6)))return assign('fell',tree,'Chopping timber');
+      if(ready&&w.wood&&open(site))return assign('build',site,'Building a cottage');
+      if(tree&&w.wood<5)return assign('fell',tree,'Chopping timber');
+    }
+    // Seed a nearby empty plot before walking to a distant harvest.
+    if(empty&&(!ripe||Math.abs(a.x-empty.x)<Math.abs(a.x-ripe.x)+12))return assign('sow',empty,'Planting '+empty.type.toLowerCase());
+    if(ripe)return assign('reap',ripe,'Harvesting '+ripe.type.toLowerCase());
+    if(dry)return assign('water',dry,'Watering '+dry.type.toLowerCase());
+    if(orchard)return assign('pick',orchard,'Picking apples');
+    const bed=nearest(w.crops,a.x,c=>open(c)&&c.growth>0);
+    if(bed)return assign('tend',bed,'Weeding '+bed.type.toLowerCase());
+    a.task={job:'watch',x:a.x,label:'Keeping watch'};
+  }
+  function carry(w,a,load,amount,grain=0){
+    a.load=load;a.cargo={amount,grain};
+    const home=nearestHome(w,a.x)||{x:220};
+    a.task={job:'deliver',x:home.x,label:({ore:'Taking iron to the village',meat:'Bringing meat home',food:'Carrying produce',wood:'Carrying timber',fish:'Bringing trout home'})[load]};
+    a.action=a.task.label;
+  }
+  function unload(w,a){
+    if(!a.cargo)return;
+    const {amount,grain}=a.cargo;
+    if(a.load==='ore'){
+      w.mine.ore+=amount;w.mine.delivered+=amount;
+      log(w,a.kind+' brought home '+amount+' iron ore.','mine',a);
+    }else if(a.load==='wood')w.wood+=amount;
+    else {w.food+=amount;w.grain+=grain}
+    if(a.load==='meat')log(w,a.kind+' delivered '+amount+' portions of meat.','paw',a);
+    a.cargo=null;a.load='';
+  }
+  function hideIn(w,a){
+    unload(w,a);
+    a.inside=true;a.move=false;
+    a.action=a.fear?'Hiding from the '+a.fear.kind.toLowerCase():dark(w)?'Sleeping':'Sheltering';
+    a.life=Math.min(10,a.life+.085);
+    if(a.hunger>55&&w.food){w.food--;a.hunger=0}
+  }
+  function escapeDanger(w,a,threat,wasInside){
+    // Remember the last sighting so reaching the edge of sight doesn't reverse a sprint.
+    if(threat){
+      if(!a.fear){
+        a.fear={since:w.tick};
+        if(!wasInside&&w.tick>=(w.lastAlarm||0)){
+          w.lastAlarm=w.tick+65;
+          log(w,a.kind+' sounded the alarm about a '+threat.kind.toLowerCase()+'.','shield',a);
+          a.alarm=w.tick;
+        }
+      }
+      Object.assign(a.fear,{kind:threat.kind,x:threat.x,until:w.tick+36});
+      threat.warned=w.tick+80;
+    }else if(!a.fear||w.tick>=a.fear.until){
+      a.fear=null;
+      return false;
+    }
+    if(a.task?.job!=='collect')a.task=null;
+    a.wait=0;
+    // In a side view every monster between a villager and a door blocks that route.
+    // Already inside a sound cottage, stay put even if a monster reaches the door.
+    let left=-edge,right=edge;
+    for(const b of w.actors){
+      if(b.group!=='monster'||b.dead)continue;
+      if(b.x<a.x)left=Math.max(left,b.x+13);
+      else right=Math.min(right,b.x-13);
+    }
+    // Wait for a clear opening before leaving cover for a previously blocked door.
+    const margin=a.fear.mode==='cower'?12:0;
+    const refuge=nearest(w.houses,a.x,h=>safeHome(h)&&
+      (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
+    if(refuge){
+      a.fear.mode='shelter';
+      if(walk(a,refuge.x,40,3))hideIn(w,a);
+      else a.action='Fleeing to cottage '+(refuge.style+1);
+    }else if(a.style===3){
+      // If trapped, the ranger can still cover the evacuation with the crossbow.
+      a.fear=null;return false;
+    }else{
+      const dir=a.x>a.fear.x?1:-1;
+      // With no clear path, get out of reach or shelter between two threats.
+      const safe=left>-edge&&right<edge&&right-left<222?(left+right)/2:clamp(a.fear.x+dir*124,left,right);
+      // Never follow a retreating monster. Once at cover, wait until another
+      // sprint would gain real distance, even as the monster moves each tick.
+      const room=(safe-a.x)*dir,running=a.fear.mode==='run';
+      if(left>right||room<=(running?2:24)||(!running&&!threat)){
+        if(a.fear.mode!=='cower')a.dir=-dir;
+        a.fear.mode='cower';
+        a.move=false;a.goal=a.x;
+        a.action='Cowering';
+      }else{
+        a.fear.mode='run';
+        walk(a,safe,40,2);
+        a.action='Fleeing the '+a.fear.kind.toLowerCase();
+      }
+    }
+    return true;
+  }
+  const isTree=b=>b.size!==undefined;
+  const fireName=b=>isTree(b)?'the '+b.type.toLowerCase()+' tree':'cottage '+(b.style+1);
+  function firePoint(b){
+    const tree=isTree(b);
+    return {x:b.x+(tree?0:b.style%2?7:-14),y:ground(b.x)-(tree?Math.round(b.size*54):62)};
+  }
+  function flammable(w,b){
+    return !b.fire&&!(b.soakedUntil>w.tick)&&(isTree(b)?b.size>=.55:b.build===10);
+  }
+  function ignite(w,b){
+    b.fire=isTree(b)?30:60;b.fireAge=0;
+    if(isTree(b))b.fruit=0;
+    else b.scorch=true;
+    // Cancel work on this object before anyone can fell or repair it.
+    for(const p of w.actors){
+      if(p.task?.id===b.id&&['fell','pick','repair'].includes(p.task.job))p.task=null;
+    }
+  }
+  function putOut(w,b,who){
+    delete b.fire;delete b.fireAge;delete b.spread;
+    b.soakedUntil=w.tick+380;
+    log(w,who+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
+  }
+  function collapse(w,h,cause,icon='sky'){
+    // burnedAt is the existing save field for a ruin awaiting reconstruction.
+    h.burnedAt=w.tick;h.build=0;h.health=0;delete h.lantern;
+    for(const key of ['armor','tiles','scorch','hit','fire','fireAge','spread','soakedUntil',
+      'repairTicks','attackTicks','attackedAt'])delete h[key];
+    if(cause){
+      h.collapsed=true;
+      log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
+    }else log(w,'Cottage '+(h.style+1)+' burned to the ground.','fire',h);
+  }
+  function burnDown(w,b){
+    if(!isTree(b))return collapse(w,b);
+    delete b.fire;delete b.fireAge;delete b.spread;
+    b.burnedAt=w.tick;b.size=0;b.age=0;b.fruit=0;
+    log(w,'Fire left a charred stump where '+fireName(b)+' stood.','fire',b);
+  }
+  function scatterEmbers(w,source){
+    const windy=w.weather==='Wind'||w.weather==='Storm';
+    const chance=w.weather==='Wind'?.85:w.weather==='Storm'?.56:wet(w)?.22:.65;
+    if(isTree(source)&&source.spread)return;
+    if(rand(w)>chance*(isTree(source)?.72:source.spread?.35:1))return;
+    // Roofs shed embers high enough to reach the next cottage. Prefer
+    // closer targets and the direction of the wind shown in the rain.
+    let target,weight=0;
+    for(const b of [...w.houses,...w.trees]){
+      if(!flammable(w,b))continue;
+      const distance=Math.abs(b.x-source.x);
+      const reach=isTree(b)?(windy?150:110):isTree(source)?(windy?190:110):(windy?270:185);
+      if(distance>reach||w.fx.some(f=>f.type==='ember'&&f.id===b.id))continue;
+      const score=(windy&&b.x<source.x?1.6:1)*(isTree(b)?1:2)/(45+distance);
+      weight+=score;
+      if(rand(w)*weight<score)target=b;
+    }
+    if(!target)return;
+    source.spread=true;
+    const dest=firePoint(target);
+    w.fx.push({...firePoint(source),end:dest.x,top:dest.y,id:target.id,t:w.tick,type:'ember'});
+  }
+  function burn(w){
+    // Land embers a second after launch. Snapshot the fires before adding
+    // new ones so a chain cannot cross the valley in a single tick.
+    const fuel=[...w.houses,...w.trees];
+    const burning=fuel.filter(b=>b.fire);
+    for(const f of w.fx){
+      if(f.type!=='ember'||w.tick-f.t!==10)continue;
+      const b=fuel.find(b=>b.id===f.id);
+      if(!b||!flammable(w,b))continue;
+      ignite(w,b);
+      log(w,'Flying embers ignited '+fireName(b)+'.','fire',b);
+    }
+    for(const b of burning){
+      b.fireAge=(b.fireAge||0)+1;
+      if(isTree(b)){
+        if(b.fireAge>=(wet(w)?19:14)){burnDown(w,b);continue}
+      }else{
+        const damage=wet(w)?3:w.weather==='Wind'?5:4;
+        b.health=Math.max(0,b.health-(b.fire<=30?Math.ceil(damage/2):damage));
+        if(!b.health){burnDown(w,b);continue}
+      }
+      if(b.fireAge%7===5&&(isTree(b)||b.fire>30))scatterEmbers(w,b);
+    }
+  }
+  // Responders carry water from the bridge. A threat can interrupt the run,
+  // and the ranger stays on guard if there is a monster to fight.
+  function fightFire(w,a){
+    let task=a.task?.job==='douse'?a.task:null;
+    const needsWater=b=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
+    let h=task&&(w.houses.find(b=>b.id===task.id&&b.fire)||w.trees.find(b=>b.id===task.id&&b.fire));
+    if(h&&isTree(h)&&!task.work&&w.houses.some(needsWater))h=null;
+    if(!h){
+      if(task)a.task=null;
+      if(a.cargo||a.travel!==undefined||a.life<3||a.task?.job==='collect')return false;
+      h=nearest(w.houses,a.x,needsWater)||nearest(w.trees,a.x,needsWater);
+      if(!h)return false;
+      const full=task?.phase==='carry'&&task.work<4;
+      task=a.task={job:'douse',id:h.id,x:16+(a.style%3-1)*9,phase:full?'carry':'fill',work:0};
+      a.wait=0;
+    }
+    if(task.phase==='fill'){
+      a.action='Running to the stream';
+      if(!walk(a,task.x,37,2))return true;
+      a.action='Filling a bucket';
+      if(++task.work===9){
+        task.phase='carry';task.work=0;
+        effect(w,{x:a.x,alt:-10},'drop',0);
+      }
+    }else{
+      task.x=h.x-Math.sign(h.x)*(isTree(h)?25:35+a.style%2*6);
+      a.action='Carrying water to '+fireName(h);
+      if(!walk(a,task.x,34,2))return true;
+      a.action='Dousing the flames';a.dir=Math.sign(h.x-a.x);
+      if(++task.work===4){
+        const end=firePoint(h);
+        w.fx.push({type:'bucket',x:a.x+a.dir*9,y:ground(a.x)-14,end:end.x,top:end.y,t:w.tick});
+      }
+      if(task.work===11){
+        h.fire-=30;
+        w.fx.push({...firePoint(h),type:'drop',t:w.tick});
+        if(h.fire<=0)putOut(w,h,a.kind);
+        a.task=null;
+      }
+    }
+    return true;
+  }
+  function finishCottage(w,a,h){
+    const rebuilt=h.burnedAt!==undefined;
+    delete h.burnedAt;delete h.collapsed;
+    addPorch(w,h);
+    w.stats.built++;reinforce(w,h);effect(w,h,'heart',63);
+    log(w,a.kind+(rebuilt?' finished rebuilding cottage '+(h.style+1)+'.':' finished a cottage for the village.'),'home',h);
+  }
+  function restoreCottage(w,a,t,h){
+    const rebuilding=h.burnedAt!==undefined;
+    if(h.fire||(rebuilding?t.job!=='build':h.build!==10)){a.task=null;return}
+    // A repair costs one timber. A rebuild costs one per ten points.
+    // Save the paid section and partial swing on the site across interruptions.
+    if(h.repairTicks===undefined){
+      if(!w.wood){a.task=null;return}
+      w.wood--;
+      h.repairTicks=0;
+      if(rebuilding&&!h.health)log(w,a.kind+' began rebuilding cottage '+(h.style+1)+'.','home',h);
+    }
+    t.rebuilding=rebuilding;
+    t.work=++h.repairTicks;
+    if(t.work*step>=1){
+      h.repairTicks=0;
+      h.health=Math.min(100,h.health+1);
+      a.swing=w.tick;a.swingJob=t.job;
+      effect(w,{x:a.x+a.dir*9},'chips',rebuilding?17:7);
+      if(rebuilding&&h.health%10===0){
+        h.build=h.health/10;
+        delete h.repairTicks;
+        if(!w.wood)a.task=null;
+      }
+    }
+    a.action=(rebuilding?'Rebuilding':'Repairing')+' cottage '+(h.style+1)+' · '+h.health+'%';
+    if(h.health<100)return;
+    if(rebuilding)finishCottage(w,a,h);
+    else{
+      const roof=h.tiles||h.scorch;
+      delete h.repairTicks;delete h.tiles;delete h.scorch;
+      delete h.attackedAt;delete h.attackTicks;
+      w.stats.repairs++;reinforce(w,h);
+      log(w,a.kind+(roof?' restored the roof of cottage '+(h.style+1)+'.':' mended a cottage wall.'),'home',h);
+    }
+    a.task=null;a.wait=.32;
+  }
+  // Midnight starts the numbered day. At 10 ticks per second, begin setting
+  // up four seconds early. Keep the entire firing sequence in the save.
+  const dayTicks=Math.round(24*hour/step),startOffset=Math.round(8*hour/step);
+  function planFireworks(w,t){
+    const number=day({tick:t}),sites=[];
+    const adults=w.actors.filter(a=>a.group==='person'&&a.age>=18&&!a.dead&&!a.down&&
+      !a.depth&&!a.fear&&!a.cargo&&a.travel===undefined&&a.life>=3&&
+      !['mine','douse','collect','relight'].includes(a.task?.job));
+    // Set racks on open ground on opposite sides of the cottages.
+    for(const a of adults){
+      const h=nearest(w.houses,a.x,h=>h.build>0,48),base=h?h.x:Math.round(a.x);
+      const inward=base>0?-1:1;
+      for(const dir of [inward,-inward]){
+        const x=base+dir*(h?44:16);
+        if(Math.abs(x)>edge||sites.some(s=>Math.abs(s.x-x)<34)||scorched(w,x))continue;
+        sites.push({x,dir,id:a.id});
+        break;
+      }
+      if(sites.length===3)break;
+    }
+    // A timed rack still fires if the villagers have to shelter during a raid.
+    if(!sites.length)sites.push({x:(w.houses.find(safeHome)||w.houses[0]).x+44,dir:1});
+    sites.sort((a,b)=>a.x-b.x);
+    const x=Math.round((sites[0].x+sites[sites.length-1].x)/2);
+    const shots=[],rng={seed:(w.seed^Math.imul(number,0x9e3779b9))>>>0};
+    // Alternate sides, then finish with a fan of three nearly simultaneous bursts.
+    const score=[[0,0],[17,-1],[26,1],[46,0],[62,-1],[66,1],[85,0],
+                 [103,1],[109,-1],[129,-1],[132,1],[135,0]];
+    for(const [i,[delay,side]] of score.entries()){
+      const site=sites[Math.round((side+1)*(sites.length-1)/2)];
+      const launch=t+delay,burst=launch+(side?12:15);
+      const cx=clamp(x+side*94+Math.round(rand(rng)*26-13),site.x-126,site.x+126);
+      shots.push({launch,burst,x:site.x,cx,cy:-(side?113:138)-Math.floor(rand(rng)*14),
+        color:(i+number/100-1)%6,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
+    }
+    return {t,number,sites,shots,x,end:shots.at(-1).burst+29};
+  }
+  function fireworks(w){
+    // Integer boundaries also cover old saves opened during the setup window.
+    const clock=w.tick+startOffset,midnight=Math.ceil(clock/dayTicks)*dayTicks;
+    if(!w.festival&&midnight-clock<=40&&(1+midnight/dayTicks)%100===0)
+      w.festival=planFireworks(w,midnight-startOffset);
+    const show=w.festival;
+    if(!show)return;
+    if(w.tick===show.t)log(w,'Midnight fireworks lit up the valley for Day '+show.number+'.','fireworks',show);
+    if(w.tick>=show.end)delete w.festival;
+  }
+  function celebrate(w,a){
+    const show=w.festival,site=show.sites.find(s=>s.id===a.id);
+    if(!site||a.life<3||a.cargo||a.task?.job==='douse'||a.task?.job==='relight')return false;
+    if(a.task?.job!=='fireworks'){
+      if(w.tick>=show.t)return false;
+      a.task={job:'fireworks',x:site.x-11*site.dir};
+      a.wait=0;
+    }
+    if(!walk(a,a.task.x,22,0)){
+      a.action='Setting up fireworks';
+      return true;
+    }
+    a.dir=site.dir;
+    const next=show.shots.find(s=>s.x===site.x&&s.launch>=w.tick-1);
+    a.task.igniteAt=next?.launch;
+    a.action=next&&next.launch-w.tick<7?'Lighting the fireworks':
+      w.tick<show.t?'Ready for midnight':'Watching the fireworks';
+    return true;
+  }
+  function worker(w,a){
+    const home=nearestHome(w,a.x),guard=a.style===3;
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,22,0);return}
+    const wasInside=a.inside;
+    a.inside=false;
+    if(!w.festival&&a.task?.job==='fireworks')a.task=null;
+    if(a.down){
+      a.down--;a.move=false;
+      if(!a.down){
+        a.life=4;a.hunger=88;
+        if(w.food>=2){w.food-=2;a.life=8;a.hunger=30}
+        log(w,a.kind+' recovered from the attack.','shield',a);
+      }
+      return;
+    }
+    const shelter=dark(w)||w.weather==='Storm';
+    if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
+    a.hunger=Math.min(100,a.hunger+.143);
+    // Once below the entrance, finish the trip and take the ladder back to the surface.
+    if(a.task?.job==='mine'&&a.task.phase!=='approach'){mineWork(w,a);return}
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&b.group==='monster'&&(
+      !guard||Math.abs(b.x-a.x)<(b.raid?crossbowRange+70:143)||b.warned>w.tick||(b.raid&&(b.lastHouse||Math.abs(b.x)<166))),guard?Infinity:a.fear?134:96);
+    const retreat=!guard||a.life<3||(a.fear&&a.life<6);
+    if(retreat){
+      if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
+    }else a.fear=null;
+    if(a.age<18)return childhood(w,a,home);
+    if(a.task&&['repair','deliver','eat'].includes(a.task.job)&&w.houses.some(h=>h.x===a.task.x&&(h.fire||h.build!==10)))a.task=null;
+    // Only villagers who were outside this tick can tend a lamp before bed.
+    if(!(guard&&foe)){
+      if(fightFire(w,a))return;
+      if(w.festival&&celebrate(w,a))return;
+      if(lampRound(w,a,wasInside,home))return;
+    }
+    if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
+      a.action='Heading indoors';
+      if(a.task?.job!=='collect')a.task=null;
+      a.wait=0;
+      if(walk(a,home.x,22,3))hideIn(w,a);
+      return;
+    }
+    if(guard&&foe){
+      if(!['deliver','collect'].includes(a.task?.job))a.task=null;
+      a.wait=0;a.action='Defending the village';
+      aimCrossbow(w,a,foe,26,true);
+      return;
+    }
+    if(a.travel!==undefined){
+      a.action='Walking to the village';
+      if(!walk(a,a.travel,22,3))return;
+      delete a.travel;
+      log(w,a.kind+' moved in to work as a '+a.role.toLowerCase()+'.','home',a);
+    }
+    if(w.court&&attendWedding(w,a))return;
+    if(a.wait>0){a.move=false;return}
+    if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
+    if(!a.task)choose(w,a);
+    const t=a.task;
+    a.action=t.label;
+    if(t.job==='mine'){mineWork(w,a);return}
+    if(t.job==='hunt'){
+      const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
+      if(!prey||Math.abs(prey.x)>336){a.task=null;return}
+      if(aimCrossbow(w,a,prey,23,t.work>=13)){
+        a.action='Aiming at a '+prey.kind.toLowerCase();
+        t.work=(t.work||0)+1;
+      }
+      return;
+    }
+    const reach=({build:11,repair:17,fell:9,reap:7,sow:7,tend:7,water:7})[t.job]||3;
+    if(!walk(a,t.x,(guard?21:19)*(a.hunger>=99?.81:1),reach)){
+      if(['sow','reap','tend','water'].includes(t.job))a.action='Heading to the fields';
+      if(t.job==='fell')a.action='Looking for timber';
+      if(t.job==='repair'||t.job==='build')a.action='Heading to the worksite';
+      return;
+    }
+    a.dir=Math.sign(t.x-a.x)||a.dir;
+    if(t.job==='repair'||t.job==='build'){
+      const h=w.houses.find(h=>h.id===t.id);
+      if(!h){a.task=null;return}
+      if(t.job==='repair'||h.burnedAt!==undefined)return restoreCottage(w,a,t,h);
+    }
+    t.work=(t.work||0)+1;
+    if(t.job==='watch'){
+      if(t.work%20===0)a.dir*=-1;
+      if(t.work>=45)a.task=null;
+      return;
+    }
+    if(t.job==='collect'){
+      if(t.work>=13)carry(w,a,'meat',t.amount);
+      return;
+    }
+    if(t.job==='deliver'){
+      if(t.work>=7){unload(w,a);a.task=null}
+      return;
+    }
+    if(t.job==='fish'){
+      a.dir=1;
+      if(t.work<52)return;
+      const fish=nearest(w.actors,15,b=>b.kind==='Trout'&&b.travel===undefined&&!b.dead,36);
+      w.nextFish=w.tick+620;
+      a.task=null;
+      if(fish){
+        fish.dead=true;carry(w,a,'fish',2);
+        effect(w,{x:fish.x,alt:-10},'drop',1);
+        log(w,a.kind+' caught a trout for supper.','paw',a);
+      }
+      return;
+    }
+    const b=[...w.houses,...w.trees,...w.crops].find(b=>b.id===t.id);
+    if(t.work%9===4){
+      // The final swing may change the task to hauling before audio runs.
+      a.swing=w.tick;a.swingJob=t.job;
+      const hit=t.job==='build'?{x:a.x+a.dir*9}:b||a;
+      effect(w,hit,['build','fell'].includes(t.job)?'chips':t.job==='water'?'drop':'leaf',t.job==='build'?17:7);
+    }
+    if(t.work<({build:25,fell:40,eat:14,reap:28,water:24,tend:32,pick:26}[t.job]||19))return;
+    a.task=null;
+    switch(t.job){
+      case 'eat':if(w.food){w.food--;a.hunger=0;effect(w,a,'heart',23)}break;
+      case 'build':
+        if(!w.wood)break;
+        if(!b.build)log(w,a.kind+' laid the foundations of a new cottage.','home',b);
+        b.build++;w.wood--;
+        if(b.build===10)finishCottage(w,a,b);
+        break;
+      case 'fell':
+        b.size=0;b.age=0;carry(w,a,'wood',5);
+        log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
+        effect(w,b,'leaf',32);break;
+      case 'reap':
+        if(b.growth<.55)break;
+        w.stats.harvests++;b.growth=0;
+        carry(w,a,'food',b.type==='Wheat'?1:2,b.type==='Wheat'?1:0);
+        log(w,a.kind+' gathered a basket of '+b.type.toLowerCase()+'.','leaf',b);break;
+      case 'pick':if(b.fruit)carry(w,a,'food',b.fruit);b.fruit=0;break;
+      case 'sow':b.growth=.09;b.water=.78;break;
+      case 'water':b.water=1;break;
+      case 'tend':b.growth=Math.min(1,b.growth+.14);break;
+    }
+    a.wait=.32;
+  }
+
+  function weatherDamage(w){
+    const storm=w.weather==='Storm';
+    if(storm&&rand(w)<.055){
+      w.lightning=w.tick;
+      const roofs=w.houses.filter(standing);
+      const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
+      if(h){
+        w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
+        h.scorch=true;h.health=Math.max(0,h.health-9);
+        if(!h.health)collapse(w,h,'Lightning');
+        else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<.68){
+          ignite(w,h);w.nextFire=w.tick+600;
+          log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
+        }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
+      }else{
+        w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
+        w.strikeY=ground(w.strikeX)-36;
+      }
+    }
+    if((storm||w.weather==='Wind')&&w.tick>=(w.nextGust||0)&&rand(w)<(storm?.04:.018)){
+      const roofs=w.houses.filter(standing);
+      if(roofs.length){
+        const h=pick(w,roofs),force=storm?24:16;
+        h.health=Math.max(0,h.health-(h.armor?force/2:force));
+        if(h.armor)h.armor--;
+        h.tiles=true;w.nextGust=w.tick+140;
+        w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2});
+        if(!h.health)collapse(w,h,'Strong winds');
+        else log(w,'A gust tore shingles off cottage '+(h.style+1)+'.','sky',h);
+      }
+    }
+    burn(w);
+  }
+
+  function nature(w){
+    const seasonNow=season(w),winter=seasonNow==='Winter';
+    if(w.tick>=w.forecast) {
+      let next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
+      w.weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
+      if(winter&&['Rain','Storm'].includes(w.weather))w.weather='Snow';
+      w.changed=w.tick;w.forecast=w.tick+Math.floor(180+rand(w)*370);
+      log(w,{Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.'}[w.weather],'sky');
+    }
+    weatherDamage(w);
+    if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
+      w.grain--;w.milled++;w.food+=2;
+      effect(w,{x:220},'pollen',21);
+      if(w.milled%8===1)log(w,'The mill turned wheat into flour for the village.','leaf',{x:220});
+    }
+    for(const c of w.crops){
+      c.water=clamp(c.water+(wet(w)?.055:dark(w)?-.002:-.011),0,1);
+      if(c.growth)c.growth=Math.min(1,c.growth+(dark(w)?.001:.008)*(.25+c.water)*(winter?.24:seasonNow==='Summer'?1.3:1));
+    }
+    for(const t of w.trees){
+      if(t.fire)continue;
+      if(t.burnedAt!==undefined){
+        if(w.tick-t.burnedAt<350)continue;
+        delete t.burnedAt;
+      }
+      t.age++;
+      if(t.size<1)t.size=Math.min(1,t.size+(wet(w)?.006:.003));
+      if(t.type==='Apple'&&t.size>=.8&&!winter&&t.age%(seasonNow==='Autumn'?12:26)===0)t.fruit=Math.min(6,t.fruit+1);
+    }
+    generations(w);
+    if(w.tick%100===0){
+      const people=w.actors.filter(a=>a.group==='person'&&!a.dead);
+      const homes=w.houses.filter(safeHome);
+      const adults=people.filter(p=>p.age>=18);
+      const rescue=w.stats.deaths&&adults.length<3&&people.length<6;
+      // Keep room for the next generation. If the village loses its workforce,
+      // pioneers can bring relief even when there are no safe cottages left.
+      const room=people.length<maxResidents(w)&&(people.length<4||w.tick<900||
+        !people.some(p=>p.spouse&&p.children.length<2&&p.age<=54));
+      if((rescue&&w.tick>=(w.family.nextAid||0))||
+         (room&&homes.length&&w.food>12&&!dark(w)&&rand(w)<.42)){
+        const x=homes.length?pick(w,homes).x:w.houses[0].x,style=vacantTrade(people);
+        const p=enter(w,settler(w,x,style),Math.sign(x),x);
+        initLife(w,p,20+((w.seed>>>8)%14));
+        if(w.stats.deaths||people.some(q=>q.kind===p.kind))p.kind=nextName(w);
+        p.travel=x;
+        if(rescue){w.family.nextAid=w.tick+360;w.food+=3}
+        else w.food-=4;
+      }
+      for(const k of [...animals,...monsters.slice(0,2)]){
+        // Leave daylight for the osprey to cross both banks.
+        if(k==='Trout'&&(dark(w)||time(w)>14.1))continue;
+        const count=w.actors.filter(a=>a.kind===k).length;
+        if(count<species[k][3]&&rand(w)<(game.includes(k)?.38:.25)){
+          const parent=w.actors.find(b=>b.kind===k);
+          let x=pick(w,[-1,1])*(monsters.includes(k)?380+rand(w)*150:197+rand(w)*340);
+          if(k==='Deer'||k==='Boar')x=pick(w,[-1,1])*(172+rand(w)*124);
+          if(k==='Trout')x=16;
+          else if(k==='Frog')x=pick(w,[-19,53]);
+          else if(k==='Hen'||k==='Sheep')x=pick(w,[-189,-110,147,235]);
+          else if(k==='Rabbit'||k==='Squirrel')x=pick(w,[-230,-174,58,241,318,-372]);
+          else if(k==='Bee'||k==='Butterfly')x=pick(w,w.crops).x;
+          const young=parent&&['Rabbit','Deer','Hen','Sheep','Fox','Boar'].includes(k)&&!winter;
+          const a=immigrant(w,k,young?parent.home:x);
+          if(young)a.born=w.tick;
+        }
+      }
+    }
+    const danger=dark(w)||w.weather==='Storm';
+    if(w.tick>=w.nextAttack&&w.actors.filter(a=>a.raid&&!a.dead).length<(danger?2:1)){
+      const kind=pick(w,danger?monsters.slice(3):monsters.slice(0,3));
+      const side=pick(w,[-1,1]);
+      raid(w,kind,side);
+    }
+    // Unpreserved food spoils in a full pantry.
+    if(w.food>38&&w.tick%30===0)w.food--;
+  }
+  function tick(w) {
+    const night=dark(w),before=season(w);w.tick++;
+    if(before!==season(w)){
+      log(w,season(w)+' came to the valley.','tree');
+      if(season(w)==='Winter'){
+        w.weather='Snow';w.forecast=w.tick+420;w.changed=w.tick;
+      }else if(w.weather==='Snow')w.forecast=w.tick;
+    }
+    w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
+    w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
+    burnWicks(w);
+    if(night&&!dark(w))log(w,'Dawn broke over Mossvale.','sky');
+    if(!night&&dark(w)){
+      const out=lanterns(w).filter(l=>!l.lit).length;
+      log(w,out?'Night fell with '+out+(out===1?' lantern out.':' lanterns out.'):'The lamps are lit. Night has fallen.','sky');
+    }
+    if(!night&&dark(w))w.nextAttack=w.tick;
+    if(w.tick%10===0)nature(w);
+    fireworks(w);
+    arrows(w);
+    if(w.ospreys)w.ospreys=w.ospreys.filter(b=>Math.abs(b.x+b.dir*(w.tick-b.t)*3.6)<entry);
+    for(const a of w.actors){
+      if(a.dead||a.enteredAt===w.tick)continue;
+      if(a.born&&w.tick-a.born>760)delete a.born;
+      a.wait-=step;a.cd-=step;a.hidden=false;
+      if(a.group==='person')worker(w,a);
+      else if(a.group==='monster')menace(w,a);
+      else {
+        const altitude=a.alt;
+        wildlife(w,a);
+        // Lift off smoothly at dawn or when startled. Landing is handled by settle().
+        if(!a.bed&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
+      }
+    }
+    w.actors=w.actors.filter(a=>!a.dead);
+    w.fx=w.fx.filter(f=>w.tick-f.t<19);
+  }
+  return {create,restore,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+})();
+if(typeof module!=='undefined') module.exports=Vale;

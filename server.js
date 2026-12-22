@@ -1,0 +1,66 @@
+// The server owns the simulation clock and the disk save. Clients animate between snapshots.
+const http=require('node:http');
+const fs=require('node:fs');
+const path=require('node:path');
+const {performance}=require('node:perf_hooks');
+const Vale=require('./src/world');
+const bundle=require('./bundle');
+const port=Number(process.env.PORT||3000);
+const host=process.env.HOST||'127.0.0.1';
+const standalone=process.argv.includes('--standalone');
+const page=bundle(!standalone);
+const save=path.resolve(process.env.MOSSVALE_SAVE||path.join(__dirname,'valley.json'));
+let w, timer, last, fraction=0;
+function persist(){
+  if(!w)return;
+  try{
+    fs.writeFileSync(save+'.new',JSON.stringify(w));
+    fs.renameSync(save+'.new',save);
+  } catch(err){console.error('Unable to save',err.message)}
+}
+function advance(){
+  const now=performance.now();
+  if(!w.paused) fraction+=Math.min(3000,now-last)*w.speed;
+  last=now;
+  while(fraction>=100){Vale.tick(w);fraction-=100}
+}
+function startWorld(){
+  if(w)return;
+  if(fs.existsSync(save)){
+    const saved=JSON.parse(fs.readFileSync(save,'utf8'));
+    if(saved.version===1&&!fs.existsSync(save+'.v1'))fs.copyFileSync(save,save+'.v1');
+    w=Vale.restore(saved);
+  }else w=Vale.create();
+  last=performance.now();
+  timer=setInterval(advance,50);
+  setInterval(persist,10000).unref();
+  persist();
+}
+const server=http.createServer((req,res)=>{
+  const send=(code,type,data)=>{
+    res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    res.end(data);
+  };
+  let url;
+  try{url=new URL(req.url,'http://localhost')}catch{return send(400,'text/plain','Bad request')}
+  if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))return send(200,'text/html',page);
+  if(req.method==='GET'&&url.pathname==='/favicon.ico')return send(204,'image/png','');
+  if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
+    if(req.method==='POST'&&(req.headers['x-mossvale']!=='watch'||req.headers['sec-fetch-site']==='cross-site'))return send(403,'text/plain','Forbidden');
+    try{
+      startWorld();advance();
+      if(req.method==='POST'){
+        const rate=Number(url.searchParams.get('speed'));
+        if([1,2,5,10].includes(rate))w.speed=rate;
+        if(url.searchParams.has('paused'))w.paused=url.searchParams.get('paused')==='true';
+        persist();
+      }
+      return send(200,'application/json',JSON.stringify(w));
+    }catch(err){console.error(err.message);return send(500,'text/plain','Could not load the world. Check the server terminal.')}
+  }
+  send(404,'text/plain','Not found');
+});
+server.listen(port,host,()=>console.log('Mossvale is ready at http://'+host+':'+port));
+for (const signal of ['SIGINT','SIGTERM']){
+  process.on(signal,()=>{clearInterval(timer);persist();server.close();process.exit(0)});
+}

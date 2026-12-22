@@ -1,0 +1,113 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../src/world');
+const people=w=>w.actors.filter(a=>a.group==='person');
+function advance(w,n){for(let i=0;i<n;i++)v.tick(w)}
+
+test('a family grows through three generations, inherits trades and leaves memorials',()=>{
+  // This valley sees a grandchild inherit their parent’s trade.
+  const w=v.create(2),stages=new Set();
+  let first;
+  const grandchildren=[];
+  for(let t=0;t<23300;t+=10){
+    advance(w,10);
+    if(first?.dead&&first.age*240+first.birthday===w.tick){
+      assert.equal(w.family.graves[0].id,first.id);
+    }
+    const living=people(w),adults=living.filter(a=>a.age>=18);
+    assert.ok(living.length<=6);
+    assert.equal(new Set(adults.map(p=>p.role)).size,adults.length);
+    for(const p of living){
+      if(p.spouse){
+        const mate=living.find(a=>a.id===p.spouse);
+        assert.equal(mate.spouse,p.id);
+        assert.ok(p.age>=18&&mate.age>=18);
+        const kin=new Set([p.id,...p.kin.flat()]);
+        assert.ok([mate.id,...mate.kin.flat()].every(id=>!kin.has(id)));
+      }
+      if(p.birthday===w.tick){
+        const h=w.houses.find(h=>h.id===p.nursery);
+        assert.ok(p.inside&&h&&!h.fire&&h.build===10);
+        assert.equal(p.x,h.x);
+        assert.equal(p.parents.length,2);
+        for(const parent of p.parents){
+          assert.ok(adults.find(q=>q.id===parent.id).children.some(k=>k.id===p.id));
+        }
+        if(!first)first=p;
+        if(p.parents.some(q=>q.id===first.id))grandchildren.push(p);
+      }
+      if(p===first)stages.add(p.age>=60?'Elder':p.age>=18?'Adult':p.role);
+    }
+  }
+  assert.deepEqual([...stages],['Baby','Child','Teen','Adult','Elder']);
+  assert.ok(grandchildren.length>0);
+  for(const child of grandchildren)assert.equal(child.generation,3);
+  assert.ok(['Carpenter','Farmer','Ranger'].includes(first.role));
+  assert.ok(grandchildren.some(child=>child.role===first.role));
+  assert.ok(!people(w).includes(first));
+  assert.ok(w.family.graves.some(g=>g.id===first.id&&g.age===first.age));
+  assert.equal(first.age,first.lifespan);
+  assert.equal(w.family.graves.length,3);
+  assert.ok(w.stats.marriages>=2&&w.stats.births>=2&&w.stats.deaths>=3);
+});
+
+test('a saved newborn and their family age identically after reloading',()=>{
+  const w=v.create(12345);
+  while(!w.stats.births&&w.tick<6000)v.tick(w);
+  advance(w,30);
+  assert.ok(people(w).some(p=>p.role==='Baby'));
+  const restored=v.restore(JSON.parse(JSON.stringify(w)));
+  advance(w,4500);advance(restored,4500);
+  assert.ok(JSON.stringify(w)===JSON.stringify(restored));
+});
+
+test('loading an older world assigns ages only once and preserves the residents',()=>{
+  const w=v.create(12);
+  w.tick=50000;
+  const ids=people(w).map(p=>p.id);
+  delete w.family;
+  for(const k of ['births','deaths','marriages'])delete w.stats[k];
+  for(const p of people(w))for(const k of ['age','birthday','lifespan','joined','generation','kin','parents','children'])delete p[k];
+  const restored=v.restore(w);
+  advance(restored,240);
+  const ages=people(restored).map(p=>p.age);
+  assert.deepEqual(ages,[30,27,42]);
+  assert.deepEqual(people(v.restore(restored)).map(p=>p.age),ages);
+  assert.deepEqual(people(restored).map(p=>p.id),ids);
+  assert.equal(restored.stats.deaths,0);
+});
+
+test('courtship excludes children, close relatives and large age gaps',()=>{
+  for(const cause of ['child','cousins','parent','age gap','eligible']){
+    const w=v.create(12345);
+    w.actors=people(w).slice(0,2);
+    const [a,b]=w.actors;
+    w.tick=299;w.food=0;w.nextAttack=1e6;
+    if(cause==='child')a.birthday=300-17*240;
+    if(cause==='cousins'){a.kin=[[890],[900]];b.kin=[[891],[900]]}
+    if(cause==='parent')b.kin=[[a.id]];
+    if(cause==='age gap')a.birthday=300-49*240;
+    v.tick(w);
+    assert.equal(!!w.family.match,cause==='eligible',cause);
+  }
+});
+
+test('bereavement ends a marriage and settlers can rescue an empty village',()=>{
+  const w=v.create(12345);
+  w.actors=people(w).slice(0,2);w.tick=9;w.food=0;w.wood=0;
+  for(const h of w.houses)h.build=0;
+  const [a,b]=w.actors;
+  a.spouse=b.id;b.spouse=a.id;
+  a.birthday=10-a.lifespan*240;b.birthday=20-b.lifespan*240;
+  v.tick(w);
+  assert.equal(b.spouse,undefined);
+  assert.equal(b.widowed,a.kind);
+  assert.ok(b.mourning>w.tick);
+  advance(w,10);
+  assert.equal(people(w).length,0);
+  advance(w,80);
+  assert.equal(w.stats.deaths,2);
+  assert.equal(people(w).length,1);
+  assert.equal(Math.abs(people(w)[0].x),v.entry);
+});

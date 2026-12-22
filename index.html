@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#23324b">
+<title>Mossvale · Living World</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="world" aria-label="Mossvale, a living pixel landscape. Drag to pan, scroll to zoom, or select a villager to follow."></canvas>
+<div id="hud">
+  <div id="names" aria-hidden="true"></div>
+  <header class="bar surface">
+    <canvas class="pixel" id="logo" width="24" height="24" aria-hidden="true"></canvas>
+    <h1>Mossvale</h1>
+    <i></i>
+    <span id="day">Day 1</span>
+    <div id="weather" title="Clear"><canvas width="20" height="20" class="pixel" id="skyIcon"></canvas></div>
+    <time id="time">8:00 AM</time>
+  </header>
+  <button class="surface" id="threat" hidden title="Follow the attacking monster">
+    <canvas id="raider" class="pixel" width="32" height="32"></canvas><span id="danger"></span><span data-icon="arrow"></span>
+  </button>
+  <button class="surface" id="fireworkView" hidden title="Watch the midnight fireworks" data-icon="fireworks">
+    <span id="fireworkDay"></span><span data-icon="arrow"></span>
+  </button>
+  <div class="tools">
+    <button class="tile surface" id="hideView" title="Hide UI (H) · Click anywhere to restore" aria-label="Hide UI" aria-keyshortcuts="H" data-icon="eyeOff"><span>Hide UI</span></button>
+    <button class="tile surface" id="sound" title="Turn sound on (M)" aria-label="Turn sound on" data-icon="mute"></button>
+    <button class="tile surface" id="settings" title="Settings" aria-label="Settings" aria-expanded="false" data-icon="settings"></button>
+    <button class="tile surface" id="full" title="Full screen (F)" aria-label="Full screen" data-icon="full"></button>
+  </div>
+  <button id="journal" class="bar surface" title="World journal (J)" aria-expanded="false"><canvas class="pixel" id="book" width="20" height="20"></canvas><span>Journal</span></button>
+  <button id="mineView" class="bar surface" title="View mine (B)" aria-label="View mine" aria-pressed="false"><canvas id="pick" class="pixel" width="20" height="20" aria-hidden="true"></canvas><span>Mine</span></button>
+  <div class="bar surface" id="playback" role="group" aria-label="Time controls">
+    <button id="pause" title="Pause (Space)" aria-label="Pause" data-icon="pause"></button><i></i>
+    <button data-rate="1" aria-pressed="true">1×</button><button data-rate="2">2×</button><button data-rate="5">5×</button><button data-rate="10">10×</button>
+  </div>
+  <div class="bar surface" id="zoom">
+    <button title="Zoom out (−)" aria-label="Zoom out" id="minus" data-icon="minus"></button>
+    <button title="Return to village (0)" aria-label="Return to village and reset zoom" id="percent">100%</button>
+    <button title="Zoom in (+)" aria-label="Zoom in" id="plus" data-icon="plus"></button>
+    <i></i><button title="Fit the entire valley (V)" id="fit" aria-pressed="false">Fit</button>
+  </div>
+  <section class="panel surface" id="options" hidden>
+    <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
+    <label>Waterfall <input id="waterfall" type="range" aria-label="Waterfall" min="0" max="100" value="54"></label>
+    <label>Weather <input id="volume" type="range" aria-label="Weather" min="0" max="100" value="54"></label>
+    <label>Wildlife <input id="wildlife" type="range" aria-label="Wildlife" min="0" max="100" value="54"></label>
+    <label>Action sounds <input id="effects" type="range" aria-label="Action sounds" min="0" max="100" value="62"></label>
+    <label>Buffered ambience<input type="checkbox" id="buffered"></label>
+    <label>Roaming camera<input type="checkbox" id="roam"></label>
+    <label>Names and activities<input type="checkbox" id="labels"></label>
+    <label>Lightning and firework flashes<input type="checkbox" id="flash" checked></label>
+    <div class="rule"></div>
+    <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
+    <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
+    <button class="option" id="pop" data-icon="pop">Open in a small window</button>
+  </section>
+  <section class="panel surface" id="diary" hidden>
+    <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
+    <div class="tabs" role="group" aria-label="Journal sections">
+      <button data-tab="Events" aria-pressed="true">Events</button>
+      <button data-tab="Village">Village</button>
+      <button data-tab="Families">Families</button>
+      <button data-tab="Wildlife">Wildlife</button>
+    </div>
+    <div id="list"></div>
+  </section>
+  <div id="focus" class="surface" hidden>
+    <canvas id="face" width="32" height="32" class="pixel"></canvas>
+    <div><div id="who"></div><div id="action"></div></div>
+    <button id="drop" data-icon="close" title="Stop following (Esc)" aria-label="Stop following"></button>
+  </div>
+  <div id="hint" hidden></div>
+  <div id="notice" role="status" hidden></div>
+</div>
+<button class="surface" id="reveal" data-icon="eye" hidden aria-label="Show UI" aria-keyshortcuts="H Escape">Show UI</button>
+<script src="src/world.js"></script>
+<script src="src/monsters.js"></script>
+<script src="src/paint.js"></script>
+<script src="src/sound.js"></script>
+<script src="src/view.js"></script>
+</body>
+</html>

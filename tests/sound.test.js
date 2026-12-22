@@ -1,0 +1,272 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const Vale=require('../src/world');
+const sound=fs.readFileSync(require.resolve('../src/sound'),'utf8');
+
+// Capture Web Audio scheduling requests without requiring an output device.
+function recorder(overrides={}){
+  const times=[],sources=[],curves=[];
+  const param=()=>({
+    targets:[],setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){},
+    setTargetAtTime(value){this.targets.push(value)},
+    setValueCurveAtTime(data,at,len){curves.push({data,at,len})}
+  });
+  const node=()=>({
+    connect(dest){this.output=dest;return dest},disconnect(){this.output=null},start(at){times.push(at);this.started=true},stop(){this.stopped=true},
+    gain:param(),frequency:param(),playbackRate:param(),pan:{},Q:{}
+  });
+  const ctx={
+    currentTime:0,baseLatency:.023,state:'running',sampleRate:100,
+    createBuffer(channels,size,rate){
+      const data=Array.from({length:channels},()=>new Float32Array(size));
+      return {numberOfChannels:channels,sampleRate:rate,duration:size/rate,getChannelData:i=>data[i]};
+    },
+    createGain:node,createOscillator:node,createStereoPanner:node,
+    createBufferSource(){const source=node();sources.push(source);return source},
+    createBiquadFilter:node,
+    createDynamicsCompressor:()=>({...node(),threshold:{},knee:{},ratio:{},attack:{},release:{}})
+  };
+  const audio=vm.runInNewContext(sound+'\ncreateValeAudio()',{
+    Vale,AudioContext:function(){return ctx},...overrides
+  });
+  audio.setVolumes(.54,.62,.54);
+  audio.active(true);
+  times.length=0;
+  return {ctx,audio,times,sources,curves};
+}
+
+test('ambient layers stay running independently across changes of weather and camera',()=>{
+  const {ctx,audio,sources}=recorder();
+  assert.equal(sources.length,4);
+  assert.equal(new Set(sources.map(s=>s.buffer)).size,4);
+  assert.equal(new Set(sources.map(s=>s.loopEnd)).size,4);
+  for(const s of sources.filter(s=>s.buffer.numberOfChannels===1)){
+    assert.ok(s.loop&&s.loopEnd>10&&s.loopEnd<s.buffer.duration);
+    const data=s.buffer.getChannelData(0);
+    assert.equal(data[0],data[Math.round(s.loopEnd*ctx.sampleRate)]);
+    assert.ok(data.every(Number.isFinite));
+  }
+  for(const weather of ['Rain','Wind','Storm','Clear','Snow']){
+    ctx.currentTime+=7;
+    audio.scene({weather,tick:1200},Math.sin(ctx.currentTime)*350,548);
+  }
+  assert.equal(sources.length,4);
+  assert.ok(sources.every(s=>s.started&&!s.stopped));
+});
+
+test('the waterfall plays steady stereo through weather, camera movement and loud effects',()=>{
+  const {ctx,audio,sources}=recorder();
+  const flow=sources.find(s=>s.buffer.numberOfChannels===2);
+  assert.ok(flow.loop&&flow.started);
+  const gain=flow.output.gain;
+  audio.setVolumes(.54,.62,.55);
+  for(let tick=1;tick<50;tick++){
+    ctx.currentTime=tick;
+    const w={weather:tick%2?'Storm':'Clear',tick,speed:1,lightning:tick,actors:[],fx:[]};
+    audio.scene(w,tick%2?-500:500,300);
+    audio.step(w,0,548);
+  }
+  assert.ok(!flow.stopped);
+  assert.deepEqual(gain.targets,[.54,.55]);
+  audio.setVolumes(.54,.62,0);
+  assert.deepEqual(gain.targets,[.54,.55,0]);
+  assert.notDeepEqual(flow.buffer.getChannelData(0),flow.buffer.getChannelData(1));
+});
+
+test('wildlife calls fade smoothly from and to silence',()=>{
+  for(const tick of [1,1200]){
+    const {audio,curves}=recorder();
+    audio.scene({weather:'Clear',tick},15,548);
+    assert.ok(curves.length>=1);
+    for(const {data,at,len} of curves){
+      assert.ok(at>0&&len>=.2);
+      assert.equal(data[0],0);
+      assert.equal(data.at(-1),0);
+      assert.ok(data.slice(1,-1).every(v=>v>0&&Number.isFinite(v)));
+    }
+  }
+});
+
+test('all four ore strikes are evenly spaced at each speed despite uneven frame times',()=>{
+  for(const speed of [1,2,5,10]){
+    const {ctx,audio,times}=recorder();
+    const w=Vale.create(12345);
+    // Arrival travel times affect when the first miner reaches the ore.
+    while(w.tick<2000&&!w.actors.some(a=>a.task?.phase==='extract'))Vale.tick(w);
+    w.actors=w.actors.filter(a=>a.task?.job==='mine');
+    w.speed=speed;
+    for(let i=0;i<22;i++){
+      ctx.currentTime=i*Vale.step/speed+(i%3)*.007;
+      Vale.tick(w);audio.step(w,-98,548);
+    }
+    const strikes=[...new Set(times)];
+    assert.equal(strikes.length,4);
+    for(let i=1;i<strikes.length;i++){
+      assert.ok(Math.abs(strikes[i]-strikes[i-1]-.6/speed)<.001);
+    }
+  }
+});
+
+test('two villagers can swing the same tool together, and replaying a tick stays silent',()=>{
+  const {audio,times}=recorder();
+  const worker=x=>({group:'person',x,swing:11,task:{job:'build'}});
+  const w={speed:1,tick:11,actors:[worker(-50),worker(50)],fx:[]};
+  audio.step(w,0,548);
+  assert.equal(times.length,8); // Two hammer blows, four layers apiece.
+  audio.step(w,0,548);
+  assert.equal(times.length,8);
+  audio.active(false);
+  w.tick++;w.actors[0].swing=w.tick;
+  audio.step(w,0,548);
+  assert.equal(times.length,8);
+});
+
+test('the last axe blow still sounds when the worker starts hauling wood on that tick',()=>{
+  const {audio,times}=recorder();
+  const w=Vale.create(123),p=w.actors.find(a=>a.role==='Carpenter');
+  const tree=w.trees.find(b=>!b.protected);
+  w.actors=[p];p.x=tree.x;
+  p.task={job:'fell',id:tree.id,x:tree.x,work:39};
+  Vale.tick(w);
+  assert.equal(p.load,'wood');
+  audio.step(w,p.x,548);
+  assert.ok(times.length>0);
+});
+
+test('muting weather stops all three noise sources and reuses their samples on return',()=>{
+  const {audio,sources}=recorder();
+  const [water,...weather]=sources;
+  audio.setVolumes(0,0,.54);
+  assert.ok(weather.every(s=>s.stopped));
+  assert.ok(!water.stopped);
+  audio.setVolumes(.54,.62,.54);
+  assert.equal(sources.length,7);
+  weather.forEach((s,i)=>assert.equal(s.buffer,sources[4+i].buffer));
+});
+
+test('buffered playback preserves the waterfall sample rate, length and stereo order',async()=>{
+  const encode=vm.runInNewContext(sound+'\nstereoWav',{Blob});
+  const channels=[[.5,-.5,0],[-.25,.25,0]];
+  const blob=encode({sampleRate:48000,getChannelData:i=>channels[i]});
+  const wav=Buffer.from(await blob.arrayBuffer());
+  assert.equal(wav.toString('ascii',0,4),'RIFF');
+  assert.equal(wav.toString('ascii',8,16),'WAVEfmt ');
+  assert.equal(wav.readUInt16LE(22),2);
+  assert.equal(wav.readUInt32LE(24),48000);
+  assert.equal(wav.readUInt32LE(40),12);
+  assert.equal(wav.length,56);
+  for(let i=0;i<3;i++)for(let ch=0;ch<2;ch++){
+    assert.equal(wav.readInt16LE(44+i*4+ch*2),Math.round(channels[ch][i]*32767));
+  }
+});
+
+test('the wildlife and weather sliders mute independently',()=>{
+  const {audio,ctx,sources,curves,times}=recorder();
+  audio.setVolumes(0,0,0,.4);
+  audio.scene({tick:1,weather:'Clear'});
+  assert.ok(curves.length>0);
+  assert.ok(sources.slice(1).every(s=>s.stopped));
+  const before=curves.length;
+  ctx.currentTime=12;
+  audio.setVolumes(.6,0,0,0);
+  audio.scene({tick:1200,weather:'Wind'});
+  assert.equal(curves.length,before);
+  assert.ok(sources.slice(-3).every(s=>s.started&&!s.stopped));
+  times.length=0;
+  audio.step({tick:1201,lightning:1201,actors:[],fx:[],speed:1},0,548);
+  assert.equal(times.length,3);
+});
+
+test('steady weather never schedules repeating gain changes',()=>{
+  const {audio,ctx,sources}=recorder();
+  const targets=sources.slice(1).map(s=>s.output.output.gain.targets);
+  for(let i=0;i<120;i++){
+    ctx.currentTime+=.2;
+    audio.scene({weather:'Rain',tick:i});
+  }
+  assert.deepEqual(targets,[[.125],[.131],[.022]]);
+  ctx.currentTime+=1;
+  audio.scene({weather:'Storm',tick:121});
+  assert.deepEqual(targets,[[.125,.32],[.131,.205],[.022]]);
+});
+
+test('mono weather loops are encoded in both stereo channels without a silent tail',async()=>{
+  const encode=vm.runInNewContext(sound+'\nstereoWav',{Blob});
+  const values=Float32Array.of(.1,-.5,.15,.62);
+  const blob=encode({sampleRate:44100,numberOfChannels:1,getChannelData(ch){
+    assert.equal(ch,0);return values;
+  }});
+  const wav=Buffer.from(await blob.arrayBuffer());
+  assert.equal(wav.readUInt32LE(24),44100);
+  assert.equal(wav.length,44+values.length*4);
+  for(let i=0;i<values.length;i++){
+    const v=Math.round(values[i]*32767);
+    assert.equal(wav.readInt16LE(44+i*4),v);
+    assert.equal(wav.readInt16LE(46+i*4),v);
+  }
+});
+
+test('buffered weather works while Web Audio sleeps and releases every player on switch',async()=>{
+  const tracks=[],urls=new Set();
+  class Audio{
+    constructor(){this.paused=true;tracks.push(this)}
+    async play(){this.paused=false}
+    pause(){this.paused=true}
+    removeAttribute(){}
+    load(){}
+  }
+  class OfflineAudioContext{
+    constructor(channels,size,rate){
+      this.buffer=ctx.createBuffer(channels,size,rate);
+      this.destination={context:this};
+      this.createBufferSource=ctx.createBufferSource;
+      this.createBiquadFilter=ctx.createBiquadFilter;
+    }
+    async startRendering(){return this.buffer}
+  }
+  let clock=0;
+  const {ctx,audio}=recorder({
+    Blob,Audio,OfflineAudioContext,document:{hidden:false},
+    performance:{now:()=>clock},clearInterval(){},
+    setInterval(fn){clock+=2000;fn()},
+    URL:{createObjectURL(blob){urls.add(blob);return blob},revokeObjectURL(blob){urls.delete(blob)}}
+  });
+  ctx.suspend=()=>{ctx.state='suspended'};
+  audio.setBuffered(true);
+  audio.setVolumes(.55,0,0,0);
+  await audio.resume();
+  assert.equal(ctx.state,'suspended');
+  audio.scene({weather:'Rain',tick:30});
+  await new Promise(resolve=>setImmediate(resolve));
+  const playing=()=>tracks.filter(t=>!t.paused);
+  assert.equal(playing().length,3);
+  audio.scene({weather:'Clear',tick:50});
+  assert.equal(playing().length,2);
+  audio.active(false);
+  assert.equal(playing().length,0);
+  audio.active(true);
+  assert.equal(playing().length,2);
+  assert.equal(tracks.length,4);
+  audio.setBuffered(false);
+  assert.equal(playing().length,0);
+  assert.equal(urls.size,0);
+});
+
+test('a firework launches and bursts once on the action channel',()=>{
+  const w={tick:20,speed:1,actors:[],fx:[],festival:{shots:[{launch:20,burst:35,x:10,cx:26}]}};
+  const {audio,times}=recorder();
+  audio.step(w,0,548);
+  const launch=times.length;
+  assert.ok(launch>0);
+  audio.step(w,0,548);
+  w.tick=32;audio.step(w,0,548);
+  assert.equal(times.length,launch);
+  w.tick=35;audio.step(w,0,548);
+  assert.ok(times.length>launch);
+  const muted=recorder();
+  muted.audio.setVolumes(.54,0,.54);
+  for(const tick of [20,35])muted.audio.step({...w,tick},0,548);
+  assert.equal(muted.times.length,0);
+});

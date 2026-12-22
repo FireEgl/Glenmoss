@@ -1,0 +1,11 @@
+# Local world, atomic writes and migration backups
+/valley.json
+/valley.json.*
+
+# Local configuration and development files
+.env
+.env.*
+node_modules/
+coverage/
+*.log
+.DS_Store

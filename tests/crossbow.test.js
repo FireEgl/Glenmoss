@@ -1,0 +1,201 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../src/world');
+function scene(kind,x){
+  const w=v.create(42);
+  const guard=w.actors.find(a=>a.role==='Ranger');
+  const target=w.actors.find(a=>a.kind===kind);
+  w.actors=[guard,target];
+  guard.x=0;
+  target.x=target.home=target.goal=x;
+  target.wait=20;
+  return {w,guard,target};
+}
+
+test('the ranger fires in either direction at 120 pixels and reloads between shots',()=>{
+  for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',120*side);
+    v.tick(w);
+    const [shot]=w.arrows;
+    assert.equal(shot.id,target.id);
+    assert.equal(guard.dir,side);
+    assert.equal(guard.x,0);
+    assert.equal(guard.shot,w.tick);
+    assert.ok(shot.x*side>17);
+    assert.equal(shot.hit-shot.born,5);
+    const life=target.life;
+    // A charging brute can meet the tip a tick before the original aim point.
+    while(w.tick<shot.hit-2)v.tick(w);
+    assert.equal(target.life,life);
+    while(w.tick<shot.hit)v.tick(w);
+    assert.equal(target.life,life-2);
+    while(w.tick<shot.born+13)v.tick(w);
+    assert.equal(w.arrows.length,0);
+    v.tick(w);
+    assert.equal(w.arrows[0].born,shot.born+14);
+  }
+});
+
+test('the ranger closes the distance before firing, including near the valley edge',()=>{
+  for(const x of [0,500]){
+    const {w,guard}=scene('Stone brute',x+125);
+    guard.x=x;
+    v.tick(w);
+    assert.equal(w.arrows.length,0);
+    assert.ok(guard.move);
+    for(let i=0;i<4;i++)v.tick(w);
+    assert.equal(w.arrows.length,1);
+  }
+});
+
+test('hunting uses the same extended range and preserves a bolt in flight through reload',()=>{
+  const {w,guard,target}=scene('Deer',120);
+  for(let i=0;i<14;i++)v.tick(w);
+  assert.equal(guard.x,0);
+  assert.equal(w.arrows[0].id,target.id);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(let i=0;i<6;i++){v.tick(w);v.tick(copy)}
+  assert.equal(w.stats.hunts,1);
+  assert.equal(guard.task.job,'collect');
+  assert.deepEqual(copy,w);
+});
+
+test('bolts travel within one pixel of a direct shot, including uphill and at flying targets',()=>{
+  for(const height of [0,45]){
+    const {w,guard,target}=scene('Stone brute',-120);
+    if(height){target.kind='Nightwing';target.alt=height;w.tick=1111}
+    v.tick(w);
+    const shot=w.arrows[0];
+    assert.ok(guard.pitch<0);
+    const end=v.boltPose(shot,target,shot.hit);
+    assert.equal(end.x,-120);
+    assert.equal(end.y,v.ground(-120)-height-v.monsterHeights[target.kind]/2);
+    for(let i=0;i<=20;i++){
+      const f=i/20;
+      const p=v.boltPose(shot,target,shot.born+f*(shot.hit-shot.born));
+      const direct=shot.y+(end.y-shot.y)*f;
+      assert.ok(Math.abs(p.y-direct)<1);
+      assert.ok(Math.cos(p.angle)<0);
+    }
+    // Previous versions stored no curvature in the shot.
+    delete shot.rise;
+    assert.ok(Number.isFinite(v.boltPose(shot,target,shot.born+1).y));
+  }
+});
+
+function bystander(w,kind,x){
+  const a=v.create(42).actors.find(p=>p.kind===kind);
+  Object.assign(a,{x,home:x,goal:x,wait:30,id:w.next++});
+  w.actors.push(a);
+  return a;
+}
+
+test('a bolt stops at the first villager in either direction, regardless of list order',()=>{
+  for(const side of [-1,1]){
+    const {w,target,guard}=scene('Stone brute',side*120);
+    v.tick(w);
+    // Both villagers step into the next 20-pixel segment after release.
+    const far=bystander(w,'Rowan',side*37),near=bystander(w,'Pip',side*27);
+    const tip=v.boltFrame(w,w.arrows[0],w.tick+.99);
+    assert.equal(Math.round(side*tip.x),22);
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    v.tick(w);v.tick(copy);
+    assert.deepEqual(copy,w);
+    assert.equal(w.arrows.length,0);
+    assert.equal(near.hurt,w.tick);
+    assert.ok(near.life>=8&&near.life<8.01);
+    assert.equal(far.life,10);
+    assert.equal(guard.life,10);
+    assert.equal(target.life,9);
+    assert.ok(w.events.some(e=>e.msg.includes('Friendly fire')&&e.id===near.id));
+    assert.ok(w.fx.some(f=>f.type==='impact'&&Math.round(f.x*side)===22));
+  }
+});
+
+test('the rail can hit a nearby villager but spares people behind the shooter',()=>{
+  const {w,guard,target}=scene('Stone brute',120);
+  const behind=bystander(w,'Pip',-2),near=bystander(w,'Rowan',11);
+  near.life=2;
+  v.tick(w);
+  assert.ok(near.down);
+  assert.equal(w.stats.injuries,1);
+  assert.equal(behind.life,10);
+  assert.equal(guard.life,10);
+  assert.equal(target.life,9);
+  assert.equal(w.arrows.length,0);
+});
+
+test('a low flying bird can intercept a bolt without becoming a hunt',()=>{
+  const {w,guard,target}=scene('Stone brute',120);
+  v.tick(w);
+  const bird=bystander(w,'Bluebird',29);
+  // Center its five-pixel body on the flight path, accounting for wing bob.
+  bird.alt=9;
+  v.tick(w);
+  assert.ok(bird.dead);
+  assert.equal(w.stats.losses,1);
+  assert.equal(w.stats.hunts,0);
+  assert.notEqual(guard.task?.job,'collect');
+  assert.equal(target.life,9);
+  assert.equal(w.arrows.length,0);
+});
+
+test('a high bird, low rabbit and sheltered, underground or downed villagers are clear',()=>{
+  const {w,target}=scene('Stone brute',120);
+  v.tick(w);
+  bystander(w,'Bluebird',29);
+  bystander(w,'Rabbit',29);
+  bystander(w,'Pip',29).inside=true;
+  bystander(w,'Rowan',29).depth=40;
+  bystander(w,'Pip',29).down=60;
+  for(let i=0;i<5;i++)v.tick(w);
+  assert.equal(target.life,7);
+  assert.equal(w.stats.losses,0);
+  assert.ok(!w.events.some(e=>e.msg.includes('Friendly fire')));
+});
+
+test('a monster crossing a hunting shot takes the damage even if the prey disappears',()=>{
+  const {w,guard,target}=scene('Deer',120);
+  for(let i=0;i<14;i++)v.tick(w);
+  w.actors=[guard];
+  const other=bystander(w,'Moss blob',32);
+  v.tick(w);
+  assert.equal(other.life,1);
+  assert.equal(target.life,3);
+  assert.equal(w.arrows.length,0);
+  assert.equal(w.stats.hunts,0);
+});
+
+test('shots can miss and saves predating fixed trajectories can still resolve hits',()=>{
+  const {w,target}=scene('Stone brute',120);
+  v.tick(w);
+  const old=v.restore(JSON.parse(JSON.stringify(w)));
+  delete old.arrows[0].endX;delete old.arrows[0].endY;
+  delete old.arrows[0].rise;
+  target.x=210;
+  for(let i=0;i<5;i++){v.tick(w);v.tick(old)}
+  assert.equal(target.life,9);
+  assert.equal(w.arrows.length,0);
+  assert.equal(old.actors.find(a=>a.id===target.id).life,7);
+});
+
+test('a fleeing villager can enter the line of fire after release and block the shot',()=>{
+  const {w,guard,target:brute}=scene('Stone brute',-174);
+  const pip=bystander(w,'Pip',-143);
+  w.actors=[pip,guard,brute];
+  guard.x=-55;brute.cd=0;
+  Object.assign(w.houses[0],{health:6,attackTicks:9});
+  v.tick(w);
+  assert.equal(w.arrows[0].id,brute.id);
+  assert.ok(pip.inside);
+  assert.equal(w.houses[0].health,5);
+  const life=brute.life;
+  v.tick(w);
+  assert.ok(!pip.inside&&pip.move);
+  assert.equal(pip.life,10);
+  v.tick(w);v.tick(w);
+  assert.equal(pip.hurt,w.tick);
+  assert.equal(brute.life,life);
+  assert.ok(w.events.some(e=>e.t===w.tick&&e.msg.includes('Friendly fire')&&e.id===pip.id));
+});
