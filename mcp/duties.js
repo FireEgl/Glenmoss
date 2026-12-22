@@ -4,19 +4,22 @@ const v=require('../src/world');
 // Describe the unit of work behind each estimate, including duties that
 // have no target yet. All durations below use simulation seconds.
 const cycles={
-  auto:['Help wherever needed','review ongoing work'],
+  auto:['Choose one village job','one automatically chosen job'],
   guard:['Patrol and defend the village','one patrol leg'],
-  harvest:['Harvest ripe crops','one basket delivered','An unclaimed ripe crop'],
-  pick_apples:['Pick apples','one basket delivered','An unclaimed fruiting tree'],
-  plant:['Plant crops','one plot planted','An empty plot'],
-  water:['Water crops','one plot watered','A growing crop needing water'],
-  weed:['Weed crops','one plot weeded','An unclaimed growing crop'],
-  chop_wood:['Chop timber','one tree felled and timber delivered','An unclaimed mature tree'],
-  mine:['Mine iron','one load delivered','The current miner to leave the shaft'],
-  repair:['Repair a cottage','one cottage repaired','A free damaged cottage and materials'],
-  rebuild:['Rebuild a cottage','one cottage rebuilt','A free ruin and materials'],
-  build:['Build a cottage','one cottage completed','A free construction site and materials'],
-  sleep:['Sleep until rested','one nap, then resume the previous duty','A safe cottage']
+  harvest:['Harvest ripe crops','one basket delivered'],
+  pick_apples:['Pick apples','one basket delivered'],
+  plant:['Plant crops','one plot planted'],
+  water:['Water crops','one plot watered'],
+  weed:['Weed crops','one plot weeded'],
+  chop_wood:['Chop timber','one tree felled and timber delivered'],
+  mine:['Mine iron','one load delivered'],
+  repair:['Repair a cottage','one cottage repaired'],
+  rebuild:['Rebuild a cottage','one cottage rebuilt'],
+  build:['Build a cottage','one cottage completed'],
+  sleep:['Sleep until reassigned','full rest, then keep sleeping until reassigned'],
+  fight_fire:['Fight a cottage or tree fire','one fire, including repeat bucket trips'],
+  rescue:['Help a wounded villager up','one villager rescued'],
+  attend_funeral:['Attend a funeral','the end of a service reached in time']
 };
 // Even a hungry visitor walks a little faster than 15 units per second.
 const walk=(x,y)=>Math.abs(x-y)/15;
@@ -45,7 +48,27 @@ function mineSeconds(w,a,t){
 function duration(w,a,id,t,hauling){
   const work=t?.work||0;
   if(hauling)return delivery(w,a.x);
-  if(id==='auto')return 60;
+  // Before the village has chosen a job, allow for a long walk and rebuild.
+  if(id==='auto')return walk(-v.entry,v.entry)+100;
+  if(id==='fight_fire'){
+    // A bucket is a single trip from the stream to a burning tree or house.
+    const stream=25;
+    const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):t;
+    const leg=fire?Math.abs(stream-fire.x)/33:v.entry/33;
+    const first=t?.phase==='carry'?Math.abs(a.x-(fire?.x??t.x))/33+1.1:
+      Math.abs(a.x-stream)/35+leg+2;
+    return first+((fire?.fire??60)>30?2*leg+2:0);
+  }
+  if(id==='rescue'){
+    const distance=t?Math.abs(a.x-t.x)+14:v.entry*2;
+    return distance/35+Math.max(0,v.aidTicks-work)*v.step;
+  }
+  if(id==='attend_funeral'){
+    const f=w.funeral;
+    const gathering=f?Math.max(0,f.start+v.funeralGather-w.tick):v.funeralGather;
+    const travel=t?(Math.abs(a.x-t.x)+112)/22:v.entry*2/22;
+    return Math.max(travel,gathering*v.step)+(v.funeralQuiet-(f?.quiet||0))*v.step;
+  }
   if(id==='guard'){
     // Patrol legs vary from 66 to 188 units. A new arrival walks in first.
     // Patrol planning happens after the meal check, even on a new order.
@@ -88,31 +111,67 @@ function afterTrip(w,a){
     hunger:a.hunger+delay/v.step*.143},delay};
 }
 
+// Report observations alongside the assignment so clients can weigh their
+// choices even when no target is immediately available.
+function context(w,a,id){
+  const owner=b=>w.actors.find(p=>p.task?.id===b.id)?.kind??null;
+  if(['build','repair','rebuild'].includes(id)){
+    const sites=w.houses.filter(v.suitableSite[id]);
+    if(id==='build')sites.splice(1); // The village expands one site at a time.
+    return {stores:{timber:w.wood,iron:w.mine.ore},sites:sites.map(h=>{
+      const remaining=v.projectCost(h,id);
+      return {cottage:h.style+1,x:h.x,worker:owner(h),remaining,
+        nextStep:{timber:h.repairTicks===undefined?1:0,iron:remaining.iron}};
+    })};
+  }
+  if(id==='mine')return {miner:w.actors.find(p=>p.task?.job==='mine')?.kind??null,
+    rubblePercent:w.mine.blockage?100-w.mine.blockage.cleared:0};
+  if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
+  if(id==='fight_fire')return {fires:[...w.houses,...w.trees].filter(b=>b.fire).map(b=>({
+    x:b.x,site:b.type||'Cottage '+(b.style+1),bucketsRemaining:Math.ceil(b.fire/30),
+    responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
+  }))};
+  if(id==='rescue')return {patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
+    name:p.kind,x:Math.round(p.x),helper:owner(p),reachable:v.canReachPatient(w,a,p),
+    secondsLeft:Math.ceil(p.down*v.step/w.speed),receivingAid:p.tendedAt===w.tick
+  }))};
+  if(id==='attend_funeral')return {pending:w.family.graves.filter(g=>g.pending).length,
+    service:w.funeral?.name??null,mourning:!!w.funeral?.quiet,
+    pathClear:w.funeral?v.clearProcession(w,a,w.funeral):undefined};
+  if(id==='guard'||id==='auto')return;
+  const sites=(id==='pick_apples'||id==='chop_wood'?w.trees:w.crops).filter(v.suitableSite[id]);
+  const occupied=sites.map(b=>({x:b.x,worker:owner(b)})).filter(b=>b.worker);
+  return {matchingSites:sites.length,occupied};
+}
+
 function duties(w,visitor,only){
   // Before login use the next entry bank, without creating an actor.
   const joined=visitor&&!visitor.dead;
-  const a=joined?visitor:{agent:true,x:w.next%2?v.entry:-v.entry,rest:v.restMax};
+  const a=joined?visitor:{agent:true,x:w.next%2?v.entry:-v.entry,rest:v.restMax,life:10};
   const next=afterTrip(w,a);
   const jobs=v.dutyTasks(w,next.a,true);
   const hold=v.dutyHold(a);
-  return (only?[only]:Object.keys(v.dutyJobs)).map(id=>{
-    const [label,estimateFor,missing]=cycles[id];
+  let chosen;
+  if(a.duty==='auto'&&a.task&&!a.autoAfterTrip){
+    chosen=a.cargo?.duty||Object.keys(v.dutyJobs).find(key=>v.dutyJobs[key]===a.task.job);
+    if(a.task.job==='build')chosen=w.houses.some(h=>h.id===a.task.id&&h.burnedAt!==undefined)?'rebuild':'build';
+  }
+  return (only?[only]:Object.keys(v.dutyJobs)).map(requested=>{
+    const id=requested==='auto'&&chosen?chosen:requested;
+    const [label,estimateFor]=cycles[id];
     const hauling=a.cargo?.duty===id&&a.task?.job==='deliver';
     const active=a.task&&(hauling||a.task.job===v.dutyJobs[id]&&
-      (a.duty===id||id==='mine'&&a.task.phase!=='approach'));
+      (a.duty===id||chosen===id||id==='mine'&&a.task.phase!=='approach'));
     const t=active?a.task:jobs[id];
-    const waitingFor=!joined?'Login':(!active&&hold)||(!t&&missing)||(w.paused?'Simulation to resume':undefined);
-    const seconds=active?duration(w,a,id,t,hauling):next.delay+duration(w,next.a,id,t,false);
+    const waiting=!joined||w.paused||(!active&&hold)||!t;
+    const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
+    const seconds=resting?60:active?duration(w,a,id,t,hauling):next.delay+duration(w,next.a,id,t,false);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((seconds*1.25+2)/w.speed)+1;
-    const info={id,description:t?.label||label,x:t?.x,estimatedSeconds,estimateFor,
-      state:waitingFor?'waiting':active?'active':'ready',waitingFor};
-    if((id==='build'||id==='rebuild')&&t){
-      const h=w.houses.find(b=>b.id===t.id);
-      const short=10-h.build-(h.repairTicks===undefined?0:1)-w.wood;
-      if(short>0)info.extraTimberNeeded=short;
-    }
-    return info;
+    return {id:requested,chosenDuty:requested==='auto'?chosen:undefined,
+      description:active&&(a.vigil||id==='sleep'&&a.inside)?a.action:t?.label||label,x:t?.x,estimatedSeconds,
+      estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
+      state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};
   });
 }
 module.exports=duties;

@@ -74,11 +74,13 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   }
   await a.call('select_duty',{duty:'guard'},true);
   const guestList=await a.call('list_duties');
-  assert.equal(guestList.duties.length,13);
-  assert.ok(guestList.duties.every(d=>d.waitingFor==='Login'&&d.estimatedSeconds>0));
+  assert.equal(guestList.duties.length,16);
+  assert.ok(guestList.duties.every(d=>d.state==='waiting'&&d.estimatedSeconds>0));
   for(const name of ['',' <name> ','Pip','Frog','A'.repeat(21)])await a.call('login',{name},true);
   const login=await a.call('login',{name:'Nova'});
   assert.equal(login.villager.state,'arriving');
+  assert.equal(login.villager.idle,true);
+  assert.equal(login.villager.duty,'sleep');
   assert.equal(login.clock.paused,true);
   await a.call('login',{name:'Nova'});
   await a.call('login',{name:'Imposter'},true);
@@ -98,9 +100,14 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   const second=await b.call('select_duty',{duty:'build'});
   assert.equal(second.assignment.state,'waiting');
   assert.equal(second.villager.duty,'build');
+  assert.equal(second.assignment.context.sites[0].worker,'Nova');
+  assert.deepEqual(second.assignment.context.stores,{timber:5,iron:2});
+  assert.deepEqual(second.assignment.context.sites[0].remaining,{timber:5,iron:1});
+  assert.equal(second.assignment.waitingFor,undefined);
+  assert.deepEqual((await b.call('get_status')).assignment,second.assignment);
   await b.call('select_duty',{duty:'constructor'},true);
   const nap=await b.call('select_duty',{duty:'sleep'});
-  assert.equal(nap.villager.resumeDuty,'build');
+  assert.equal(nap.villager.resumeDuty,undefined);
   assert.equal(nap.villager.restPercent,100);
   assert.equal(nap.villager.sleepRecommended,false);
   await b.call('select_duty',{duty:'guard',id:1},true);
@@ -125,7 +132,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
 });
 
-test('an MCP visitor can nap, resume harvesting at midnight and see a completed delivery',async t=>{
+test('an MCP visitor keeps sleeping at full rest until explicitly sent back to harvest',async t=>{
   const w=v.create(5);
   w.actors=[];w.forecast=w.nextAttack=1e6;w.food=35;
   v.setTimeLock(w,true);w.timeLock.seconds=0;
@@ -142,23 +149,29 @@ test('an MCP visitor can nap, resume harvesting at midnight and see a completed 
   assert.equal(status.clock.dark,true);
   await call('select_duty',{duty:'harvest'});
   const nap=await call('select_duty',{duty:'sleep'});
-  assert.equal(nap.villager.resumeDuty,'harvest');
+  assert.equal(nap.villager.resumeDuty,undefined);
   for(let i=0;i<200;i++)v.tick(w);
   const part=await call('get_status');
   assert.equal(part.villager.state,'indoors');
   assert.ok(part.villager.restPercent>0);
   assert.ok(part.assignment.estimatedSeconds<nap.assignment.estimatedSeconds);
-  assert.equal((await call('list_duties')).duties.length,13);
-  for(let i=0;i<600&&p.duty==='sleep';i++)v.tick(w);
-  const awake=await call('get_status');
-  assert.equal(awake.villager.duty,'harvest');
-  assert.equal(awake.villager.restPercent,100);
-  assert.equal(awake.villager.completedCycles.sleep,1);
+  assert.equal((await call('list_duties')).duties.length,16);
+  for(let i=0;i<600&&!p.completedCycles.sleep;i++)v.tick(w);
   assert.ok(w.tick*v.step<=nap.assignment.estimatedSeconds);
+  for(let i=0;i<210;i++)v.tick(w);
+  const asleep=await call('get_status');
+  assert.equal(asleep.villager.duty,'sleep');
+  assert.equal(asleep.villager.sleeping,true);
+  assert.equal(asleep.villager.idle,true);
+  assert.equal(asleep.villager.restPercent,100);
+  assert.deepEqual(asleep.villager.completedCycles,{sleep:1});
+  assert.equal(asleep.assignment.state,'active');
+  assert.equal(asleep.villager.delivered.food,0);
+  const awake=await call('select_duty',{duty:'harvest'});
   for(let i=0;i<awake.assignment.estimatedSeconds/v.step&&!p.cargo;i++)v.tick(w);
   assert.equal(p.task.job,'deliver');
   const list=await call('list_duties');
-  assert.equal(list.duties.length,13);
+  assert.equal(list.duties.length,16);
   assert.equal(list.duties.find(d=>d.id==='harvest').state,'active');
   assert.equal(list.duties.find(d=>d.id==='guard').state,'waiting');
   const queued=await call('select_duty',{duty:'guard'});
@@ -166,8 +179,58 @@ test('an MCP visitor can nap, resume harvesting at midnight and see a completed 
   for(let i=0;i<100&&p.cargo;i++)v.tick(w);
   const delivered=await call('get_status');
   assert.equal(delivered.villager.duty,'guard');
+  assert.equal(delivered.villager.idle,false);
   assert.equal(delivered.villager.completedCycles.harvest,1);
   assert.ok(delivered.villager.delivered.food>0);
+});
+
+test('a client can observe incidents without waking, then choose rescue and firefighting',async t=>{
+  const w=v.create(31);
+  w.actors=[];w.forecast=w.nextAttack=1e6;
+  v.setTimeLock(w,true);
+  const server=http.createServer(endpoint(()=>w,{token}));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections()});
+  const {call}=await connect(t,'http://127.0.0.1:'+server.address().port);
+  await call('login',{name:'Aster'});
+  const a=w.actors[0];
+  a.x=w.houses[0].x;delete a.travel;
+  await call('select_duty',{duty:'sleep'});
+  const run=n=>{for(let i=0;i<n;i++)v.tick(w)};
+  run(110);
+  const p=v.joinVillage(w,'Sol');
+  Object.assign(p,{x:a.x-14,travel:undefined,duty:'sleep',life:0,down:v.woundTicks});
+  const tree=w.trees.find(t=>t.x===-56);
+  Object.assign(tree,{fire:30,fireAge:0,spread:true});
+  run(8);
+  const jobs=(await call('list_duties')).duties;
+  assert.equal(jobs.find(d=>d.id==='rescue').context.patients[0].name,'Sol');
+  assert.equal(jobs.find(d=>d.id==='fight_fire').context.fires[0].bucketsRemaining,1);
+  assert.equal((await call('get_status')).villager.sleeping,true);
+  assert.equal(p.tendedAt,undefined);
+  await call('select_duty',{duty:'rescue'});
+  run(1);
+  const aid=await call('get_status');
+  assert.equal(aid.assignment.state,'active');
+  assert.equal(aid.assignment.context.patients[0].helper,'Aster');
+  run(25);
+  assert.equal(p.down,0);
+  assert.equal(a.completedCycles.rescue,1);
+  assert.equal(tree.fire,30);
+  await call('select_duty',{duty:'fight_fire'});
+  run(1);
+  const fire=await call('get_status');
+  assert.equal(fire.assignment.state,'active');
+  assert.deepEqual(fire.assignment.context.fires[0].responders,['Aster']);
+  run(100);
+  const out=await call('get_status');
+  assert.equal(out.villager.completedCycles.fight_fire,1);
+  assert.equal(out.villager.lastCompletedDuty,'fight_fire');
+  assert.equal(out.villager.idle,true);
+  assert.equal(out.assignment.id,'sleep');
+  assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='fight_fire').context.fires,[]);
+  assert.ok(tree.soakedUntil>w.tick);
 });
 
 test('a dead visitor can rejoin and abandoned HTTP sessions release their workers',async t=>{
@@ -182,7 +245,7 @@ test('a dead visitor can rejoin and abandoned HTTP sessions release their worker
   p.down=1;p.life=0;
   v.tick(w);
   assert.equal((await a.call('get_status')).villager.state,'dead');
-  assert.equal((await a.call('list_duties')).duties.length,13);
+  assert.equal((await a.call('list_duties')).duties.length,16);
   await a.call('select_duty',{duty:'sleep'},true);
   await a.call('login',{name:'Quill'});
   assert.ok(w.actors.some(b=>b.agent&&b.id!==p.id));

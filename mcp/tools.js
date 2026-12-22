@@ -6,8 +6,9 @@ const v=require('../src/world');
 const duties=require('./duties');
 
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
-  'Choose any duty, even at night. Work continues between calls. Check get_status after estimatedSeconds for completedCycles. '+
+  'Choose any duty, even at night. One order covers one job. Check get_status after estimatedSeconds for completedCycles. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
+  'Idle villagers sleep after a job until you choose another duty. Choose attend_funeral to join a daytime service. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
@@ -15,19 +16,19 @@ const tools={
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
-    description:'List all duties, even before login. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
+    description:'List all duties with live site, supply and incident data, even before login. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
     readOnly:true
   },
   select_duty:{
-    description:'Choose any duty by id, day or night. Waiting assignments start automatically when possible. Returns assignment.estimatedSeconds. Sleep resumes the previous duty when rested. Use auto for the normal village routine.',
+    description:'Choose one job by id, day or night. Waiting jobs start when possible. After one cycle, the villager returns to sleep until reassigned. Auto chooses one job. Returns assignment.estimatedSeconds.',
     input:{duty:z.string().min(1).max(32)}
   },
   get_resources:{
-    description:'Inspect stores, fields, trees, mine access, threats and projects. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
+    description:'Inspect stores, fields, trees, mine access, threats, active funeral and projects. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
     readOnly:true
   },
   get_status:{
-    description:'Check assignment, estimatedSeconds for the current cycle, completedCycles, restPercent, sleepRecommended, health, cargo and village clock. If dead, login again for a new visit.',
+    description:'Check assignment, estimatedSeconds, idle and sleeping flags, lastCompletedDuty, completedCycles, restPercent, health, cargo and village clock. If dead, login again for a new visit.',
     readOnly:true
   },
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
@@ -52,7 +53,9 @@ function status(a){
   return {name:a.kind,state:a.down?'wounded':a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
     restPercent:Math.ceil(100*a.rest/v.restMax),sleepRecommended:a.rest<=v.restMax/4,
-    resumeDuty:a.resumeDuty,completedCycles:{...a.completedCycles},
+    idle:a.duty==='sleep'&&!v.dutyHold(a),
+    sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
+    lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
     health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.round(a.hunger),
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},

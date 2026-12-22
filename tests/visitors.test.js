@@ -59,9 +59,13 @@ test('duty queries are read-only, competing workers recheck claims, and supplies
   assert.equal(a.delivered.food,1);
   assert.equal(a.delivered.grain,1);
   assert.equal(w.food,food+1);
-  assert.equal(a.duty,'harvest');
-  assert.equal(a.task.job,'watch');
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.task.job,'sleep');
   w.crops[0].growth=1;
+  run(w,100);
+  assert.equal(w.stats.harvests,1);
+  assert.ok(a.inside);
+  v.selectDuty(w,a,'harvest');
   run(w,100);
   assert.equal(w.stats.harvests,2);
   w.food=32;
@@ -95,6 +99,7 @@ test('shortages reflect paid sections and unavailable supplies block repair and 
   const r=v.resources(w);
   assert.deepEqual(r.shortages,{food:6,timber:17,iron:2});
   assert.deepEqual(r.projects[1],{cottage:2,job:'rebuild',progress:33,timber:6,iron:0});
+  assert.deepEqual(duties(w,a,'rebuild')[0].context.sites[0].nextStep,{timber:0,iron:0});
   assert.ok(v.selectDuty(w,a,'repair'));
   assert.equal(duties(w,a,'repair')[0].state,'waiting');
   assert.ok(v.selectDuty(w,a,'rebuild')); // paid through 40%
@@ -172,7 +177,7 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   w.mine.next=1e6;
   const before=JSON.stringify(w),catalog=duties(w,a);
   assert.equal(JSON.stringify(w),before);
-  assert.equal(catalog.length,13);
+  assert.equal(catalog.length,16);
   for(const job of catalog){
     assert.ok(v.selectDuty(w,a,job.id));
     assert.equal(a.duty,job.id);
@@ -201,15 +206,23 @@ test('estimates allow for travel, mine excavation, hungry patrols, work and haul
     if(id==='water'||id==='weed'){w.crops[0].growth=.1;w.crops[0].water=.2}
     if(id==='repair')w.houses[0].health=13;
     if(id==='rebuild')Object.assign(w.houses[1],{build:0,health:0,burnedAt:0});
+    if(id==='fight_fire')w.houses[0].fire=30;
+    if(id==='rescue')Object.assign(v.joinVillage(w,'Sol'),{x:-410,travel:undefined,down:v.woundTicks,life:0});
+    if(id==='attend_funeral'){
+      w.family.graves.push({id:999,x:-448,name:'Sol',pending:true,t:0});
+      w.tick=12;w.funeral={id:999,x:-448,name:'Sol',spots:[],start:12,quiet:0};
+    }
     const job=duties(w,a,id)[0];
     assert.equal(job.state,'ready',id);
     w.speed=10;
     const fast=duties(w,a,id)[0];
     assert.ok(fast.estimatedSeconds<job.estimatedSeconds&&fast.estimatedSeconds*10>=job.estimatedSeconds,id);
-    if(id==='auto')continue; // Continuous village routine has a review interval.
+    if(id==='auto')continue;
     assert.ok(v.selectDuty(w,a,id));
     for(let i=0;i<job.estimatedSeconds/v.step&&!a.completedCycles[id];i++)v.tick(w);
     assert.equal(a.completedCycles[id],1,id+' · '+a.action);
+    assert.equal(a.duty,'sleep',id);
+    if(id!=='sleep')assert.equal(a.lastCompletedDuty,id);
     if(['mine','harvest','pick_apples','chop_wood'].includes(id)){
       assert.ok(!a.cargo);
       assert.ok(Object.values(a.delivered).some(n=>n>0));
@@ -237,4 +250,93 @@ test('daytime sleep waits for shelter, moves out of a ruined home and can be can
   v.selectDuty(w,a,'guard');
   assert.equal(a.resumeDuty,undefined);
   assert.equal(a.completedCycles.sleep,undefined);
+});
+
+test('a funeral ends on the same tick with absent, present or late visitors',()=>{
+  function service(position,duty){
+    const w=v.create(12),resident=w.actors[0];
+    v.setTimeLock(w,true);
+    w.tick=12;w.actors=[resident];resident.x=-464;
+    const grave={id:999,name:'Sol',x:-448,t:0,pending:true};
+    w.family.graves.push(grave);
+    const a=v.joinVillage(w,'Nova');
+    a.x=position;delete a.travel;
+    v.selectDuty(w,a,duty);
+    v.tick(w);
+    assert.equal(w.funeral.spots.includes(a.id),duty==='attend_funeral');
+    assert.equal(v.resources(w).funeral.name,'Sol');
+    if(duty==='attend_funeral')assert.equal(duties(w,a,duty)[0].state,'active');
+    run(w,69);
+    assert.equal(w.funeral.quiet,69);
+    v.tick(w);
+    assert.equal(w.funeral,undefined);
+    assert.ok(grave.flowers);
+    assert.ok(!a.vigil&&a.task?.job!=='funeral');
+    return a;
+  }
+  assert.equal(service(-432,'auto').completedCycles.attend_funeral,undefined);
+  assert.equal(service(-143,'sleep').inside,true);
+  assert.equal(service(610,'attend_funeral').completedCycles.attend_funeral,undefined);
+  const mourner=service(-432,'attend_funeral');
+  assert.equal(mourner.completedCycles.attend_funeral,1);
+  assert.equal(mourner.duty,'sleep');
+  assert.ok(mourner.story.entries.some(e=>e.msg.includes('Mourned Sol')));
+});
+
+test('a waiting assignment reports material costs and reservations, then starts as supplies arrive',()=>{
+  const {w,a}=workshop();
+  w.wood=w.mine.ore=0;
+  v.selectDuty(w,a,'build');
+  const before=JSON.stringify(w),job=duties(w,a,'build')[0];
+  assert.equal(JSON.stringify(w),before);
+  assert.equal(job.state,'waiting');
+  assert.deepEqual(job.context.stores,{timber:0,iron:0});
+  assert.deepEqual(job.context.sites[0],{x:125,cottage:2,worker:null,
+    nextStep:{timber:1,iron:1},remaining:{timber:5,iron:1}});
+  assert.equal(job.waitingFor,undefined);
+  w.wood=5;w.mine.ore=1;
+  a.x=125;run(w,26);
+  const b=v.joinVillage(w,'Petal');
+  const occupied=duties(w,b,'build')[0];
+  assert.equal(occupied.state,'waiting');
+  assert.equal(occupied.context.sites[0].worker,'Nova');
+  assert.deepEqual(occupied.context.sites[0].remaining,{timber:4,iron:0});
+  v.selectDuty(w,a,'mine');
+  assert.equal(duties(w,b,'mine')[0].context.miner,'Nova');
+  v.selectDuty(w,a,'harvest');
+  assert.deepEqual(duties(w,b,'harvest')[0].context,{matchingSites:1,occupied:[{x:w.crops[0].x,worker:'Nova'}]});
+});
+
+test('auto picks one job and sleeps at the end of it',()=>{
+  const {w,a}=workshop();
+  a.x=w.houses[1].x;
+  v.selectDuty(w,a,'auto');
+  v.tick(w);
+  assert.equal(duties(w,a,'auto')[0].chosenDuty,'build');
+  run(w,500);
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.lastCompletedDuty,'build');
+  assert.deepEqual(a.completedCycles,{build:1,sleep:1});
+  assert.equal(a.task.job,'sleep');
+  assert.ok(a.inside);
+});
+
+test('one fire order covers both buckets for a cottage and stops before a second fire',()=>{
+  const {w,a}=workshop(),[h,other]=w.houses;
+  a.x=25;
+  Object.assign(h,{fire:60,fireAge:0,spread:true});
+  v.selectDuty(w,a,'fight_fire');
+  const eta=duties(w,a,'fight_fire')[0].estimatedSeconds;
+  for(let i=0;i<100&&h.fire>30;i++)v.tick(w);
+  assert.equal(h.fire,30);
+  assert.equal(a.duty,'fight_fire');
+  assert.equal(a.completedCycles.fight_fire,undefined);
+  Object.assign(other,{build:10,fire:30,fireAge:0,spread:true});
+  for(let i=0;i<180&&h.fire;i++)v.tick(w);
+  assert.ok(h.soakedUntil>w.tick);
+  assert.ok(w.tick*v.step<=eta);
+  assert.equal(a.completedCycles.fight_fire,1);
+  run(w,30);
+  assert.equal(a.duty,'sleep');
+  assert.equal(other.fire,30);
 });

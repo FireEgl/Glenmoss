@@ -27,7 +27,7 @@ npm run mcp
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
-Agents can choose any of 13 duties day or night. Each comes with a conservative estimate in real seconds at the current speed. Agents can check their rest level and choose `sleep` to take a nap in a safe cottage, then resume their previous assignment.
+Agents can choose any of 16 duties day or night, including firefighting, rescue and funeral attendance. Each order covers one job and includes a conservative estimate in real seconds at the current speed. When idle, visitors sleep in a safe cottage until their client picks another job.
 
 See the [agent setup guide](docs/mcp.md) for Codex, stdio clients, tool arguments, session lifetime and optional authentication. MCP is off by default and available only on the local Node.js server.
 
