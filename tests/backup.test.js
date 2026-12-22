@@ -18,6 +18,15 @@ test('standalone Glenmoss includes the same viewer and backup controls as the so
   assert.match(bundle(true),/<body data-connected="yes">/);
 });
 
+test('Settings ends with the package version in all three editions',()=>{
+  const version=require('../package.json').version;
+  const index=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
+  for(const page of [index,bundle(),bundle(true)]){
+    const settings=page.split('id="options"')[1].split('</section>')[0];
+    assert.ok(settings.trimEnd().endsWith('<footer id="version">Glenmoss v'+version+'</footer>'));
+  }
+});
+
 test('a portable backup restores the exact paused tick, world and viewing preferences',()=>{
   const world=sim.create(847);
   for(let i=0;i<7500;i++)sim.tick(world);

@@ -6,8 +6,8 @@ const people=w=>w.actors.filter(a=>a.group==='person');
 function advance(w,n){for(let i=0;i<n;i++)v.tick(w)}
 
 test('a family grows through three generations, inherits trades and leaves memorials',()=>{
-  // This valley sees a grandchild inherit their parent’s trade.
-  const w=v.create(3),stages=new Set();
+  // In this valley the first child retires and their child takes the watch.
+  const w=v.create(2),stages=new Set();
   let first;
   const grandchildren=[];
   for(let t=0;t<23300;t+=10){
@@ -17,7 +17,9 @@ test('a family grows through three generations, inherits trades and leaves memor
     }
     const living=people(w),adults=living.filter(a=>a.age>=18);
     assert.ok(living.length<=6);
-    assert.equal(new Set(adults.map(p=>p.role)).size,adults.length);
+    const workers=adults.filter(p=>p.retiredAt===undefined);
+    assert.equal(new Set(workers.map(p=>p.role)).size,workers.length);
+    assert.ok(workers.every(p=>p.role!=='Ranger'||p.age<65));
     for(const p of living){
       if(p.spouse){
         const mate=living.find(a=>a.id===p.spouse);
@@ -43,8 +45,9 @@ test('a family grows through three generations, inherits trades and leaves memor
   assert.deepEqual([...stages],['Baby','Child','Teen','Adult','Elder']);
   assert.ok(grandchildren.length>0);
   for(const child of grandchildren)assert.equal(child.generation,3);
-  assert.ok(['Carpenter','Farmer','Ranger'].includes(first.role));
-  assert.ok(grandchildren.some(child=>child.role===first.role));
+  assert.equal(first.role,'Retired ranger');
+  assert.equal(first.retiredAt,first.birthday+65*240);
+  assert.ok(grandchildren.some(child=>child.role==='Ranger'));
   assert.ok(!people(w).includes(first));
   assert.ok(w.family.graves.some(g=>g.id===first.id&&g.age===first.age));
   assert.equal(first.age,first.lifespan);

@@ -91,8 +91,8 @@ test('ecosystem remains active through a full seasonal cycle and every species a
 });
 
 test('a raid can still breach a cottage in an inhabited valley',()=>{
-  // A different patrol route allows a prolonged attack while settlers work.
-  const w=v.create(52);
+  // In this valley a raid reaches a cottage after the first ranger retires.
+  const w=v.create(3);
   for(let i=0;i<26500&&!w.stats.breaches;i++)v.tick(w);
   assert.ok(w.stats.breaches>0);
   assert.ok(w.events.some(e=>e.msg.includes('broke into cottage')));

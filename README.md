@@ -60,6 +60,8 @@ The file stays on your device. These controls are available in the standalone an
 
 Your browser remembers where you were looking when you refresh, including horizontal position, depth and zoom. If you were following someone, the camera follows them again if they're still in the valley. Mine view and the roaming camera also resume. **Roaming camera** eases into each pan, slows as a subject comes into view and follows events without jumping between them. Pause to hold the view or drag to take over. **Fit** adjusts to the current window size. Press **0** to return to the village at 100% zoom.
 
+The version number appears at the bottom of **Settings**, below **Open in a small window**.
+
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
 The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
@@ -114,6 +116,8 @@ The valley starts with three villagers. Pip harvests and replants wheat, Rowan b
 
 When food climbs above 30, villagers put harvesting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 
+Villagers stop watering and weeding as soon as a crop is ready to harvest at 94% growth. If the pantry is full, ripe crops wait in the field.
+
 At night, open **Journal → Wildlife** and select **Frog**. Frogs hop along the stream banks, catch insects and stop to call. Watch the throat swell with each croak. Bluebirds roost on low branches, butterflies and bees fold their wings on wildflowers, and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
 
 Monsters can startle sleepers. Animals find another spot if a tree burns or gets cut down. At dawn they resume their routines, though some stay sheltered in bad weather. Ospreys cross the valley during daylight.
@@ -129,6 +133,8 @@ Monsters also eat crops and attack the village. An exclamation mark appears over
 The chances of nighttime raids and roaming monsters depend on the cottages. Each fully intact cottage contributes one sixth of the original spawn chance. Three give half the original chance and six restore it. Damage reduces a cottage’s contribution in proportion to its remaining health. Burning, breached, ruined and unfinished cottages contribute nothing. If the last safe cottage falls, new arrivals stop. Monsters already in the valley stay. Check **Journal → Village** to see the current percentage.
 
 Between jobs, the ranger covers both woods at a changing pace, sometimes doubling back to check a trail or stopping to watch the stream and tree line. An alarm can interrupt a stop immediately. The ranger remembers the next waypoint through interruptions and reloads.
+
+Rangers retire at 65. They stay with their families, take walks and shelter at night. An available forester, gardener or builder aged 18–64 can take over the watch. Otherwise, the post stays open until an eligible villager is available. Look in **Journal → History** for the retirement and succession entries.
 
 The ranger sprints toward a monster until it comes within 120 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 

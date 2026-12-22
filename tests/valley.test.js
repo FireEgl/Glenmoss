@@ -7,6 +7,79 @@ const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>backup.read(backup.write(w,{}),v).world;
 
+test('a ranger retires on turning 65 and only a younger adult can take over',()=>{
+  for(const age of [64,65]){
+    const w=v.create(1),[p,q,ash]=w.actors;
+    const helper={...v.create(2).actors[0],id:w.next++,kind:'Fern',role:'Forester',
+      style:2,age,birthday:10-age*240};
+    w.actors=[p,q,ash,helper];w.food=31;w.tick=8;
+    ash.age=64;ash.birthday=10-65*240;
+    v.tick(w);
+    assert.equal(ash.task.job,'patrol');
+    v.tick(w);
+    assert.equal(ash.role,'Retired ranger');
+    assert.equal(ash.retiredAt,10);
+    assert.ok(!ash.route);
+    assert.equal(ash.task.job,'stroll');
+    assert.equal(helper.role,age===64?'Ranger':'Forester');
+    assert.equal(w.actors.filter(a=>a.role==='Ranger').length,age===64?1:0);
+    assert.match(ash.story.entries[0].msg,/Retired from ranger duty at age 65/);
+    const copy=reload(w);
+    run(copy,40);
+    assert.equal(copy.actors.find(p=>p.id===ash.id).role,'Retired ranger');
+    assert.equal(copy.family.history.filter(e=>e.msg.includes('retired')).length,1);
+  }
+});
+
+test('an older ranger in a paused save retires once and seeks safety as a civilian',()=>{
+  const w=v.create(1),ash=w.actors[2],m=makeMonster(w);
+  w.actors=[ash,m];w.paused=true;m.x=ash.x+50;
+  ash.age=67;ash.birthday=-67*240;ash.task={job:'hunt',id:m.id};
+  const copy=reload(reload(w)),retiree=copy.actors[0];
+  assert.equal(retiree.role,'Retired ranger');
+  assert.equal(retiree.task,null);
+  assert.equal(retiree.retiredAt,0);
+  assert.equal(retiree.story.entries.filter(e=>e.msg.includes('Retired')).length,1);
+  copy.paused=false;v.tick(copy);
+  assert.ok(retiree.fear);
+  assert.equal(copy.arrows.length,0);
+});
+
+test('villagers skip ripe crops, abandon unfinished care at ripeness and still harvest',()=>{
+  for(const [water,job] of [[.1,'water'],[.7,'tend']]){
+    const w=v.create(2),p=w.actors[1],[ripe,c]=w.crops;
+    w.actors=[p];w.crops=[ripe,c];w.food=31;w.mine.next=10000;
+    p.x=ripe.x;ripe.growth=1;c.growth=.939;
+    ripe.water=c.water=water;
+    v.tick(w);
+    assert.equal(p.task.job,job);
+    assert.equal(p.task.id,c.id);
+    p.x=c.x;p.task.work=job==='water'?23:31;
+    c.growth=.94;
+    const loaded=reload(w);
+    assert.equal(loaded.actors[0].task,null);
+    v.tick(w);
+    assert.equal(c.growth,.94);
+    assert.equal(c.water,water);
+    assert.doesNotMatch(p.action,/Weeding|Watering/);
+    assert.ok(!['tend','water'].includes(p.task?.job));
+    p.task=null;p.wait=0;w.food=30;
+    run(w,28);
+    assert.equal(w.stats.harvests,1);
+    assert.equal(c.growth,0);
+  }
+});
+
+test('pollination can end fieldwork later in the very same tick',()=>{
+  const w=v.create(1),p=w.actors[1],bee=w.actors.find(a=>a.kind==='Bee'),c=w.crops[0];
+  w.actors=[p,bee];w.crops=[c];w.food=31;w.mine.next=10000;
+  c.growth=.91;c.water=.1;p.x=c.x-40;bee.x=c.x;bee.cd=bee.wait=0;
+  v.tick(w);
+  assert.equal(c.growth,1);
+  assert.equal(p.task,null);
+  assert.doesNotMatch(p.action,/Weeding|Watering/);
+});
+
 test('a villager can die on a cottage doorstep and be discovered much later by a passerby',()=>{
   const w=v.create(65),[p,q]=w.actors;
   w.actors=[p,q];w.forecast=w.mine.next=5000;

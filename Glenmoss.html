@@ -95,6 +95,7 @@ input[type=range]{width:105px;accent-color:var(--gold);cursor:pointer}
 .help{display:flex;gap:6px 17px;flex-wrap:wrap;font-size:13px;color:#b8c8db;margin-bottom:14px}
 .option{justify-content:flex-start;font-size:14px;width:100%;padding:0 7px}
 .option svg{width:19px}
+#version{margin-top:10px;padding-top:12px;border-top:1px solid #ffffff24;color:#b8c8db;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
 @media(min-width:781px) and (max-height:890px){
   #options{padding-block:14px}
   #options .heading{margin-bottom:9px}
@@ -499,6 +500,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
+    <footer id="version">Glenmoss v1.27.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -696,7 +698,7 @@ const Glenmoss = (() => {
   const maxResidents=w=>Math.min(arrivals.length,2+w.houses.filter(safeHome).length);
   // A life year is 24 seconds of simulation time. Keep the clock in ticks so
   // offline and connected worlds agree, even when interrupted by a save.
-  const yearTicks=240;
+  const yearTicks=240,rangerRetirementAge=65;
   const given=['Willow','Sage','Ivy','Kit','Hazel','Jory','Tansy','Lark','Reed','Iris','Finch','Elm',
     'Wren','Orla','Thyme','Robin','Alder','June','Sorrel','Birch','Dove','Jasper','Rose','Cedar','May','Flint'];
   function nextName(w){
@@ -755,15 +757,33 @@ const Glenmoss = (() => {
     w.family.chronicle??=[];w.family.archive??=[];w.family.bodies??=[];
     for(const p of w.actors)if(p.group==='person'){
       if(p.birthday===undefined)initLife(w,p,[29,26,22,41,30,24][p.style]??28);
-      if(p.story)continue;
-      if(w.tick)recoverStory(w,p);
-      else beginStory(w,p,'Founded Glenmoss as a '+p.role.toLowerCase()+', aged '+p.age+'.');
+      if(!p.story){
+        if(w.tick)recoverStory(w,p);
+        else beginStory(w,p,'Founded Glenmoss as a '+p.role.toLowerCase()+', aged '+p.age+'.');
+      }
+      // Older saves may be paused with an over-age ranger or a ripe crop
+      // still assigned to a worker.
+      retireRanger(w,p);
+      checkFieldwork(w,p);
     }
     for(const g of w.family.graves)if(!g.story)recoverStory(w,g);
     return w;
   }
   function vacantTrade(people){
     return arrivals.find(i=>!people.some(p=>p.style===i));
+  }
+  function retireRanger(w,p){
+    if(p.style!==3||p.age<rangerRetirementAge)return;
+    // Switch to the teal civilian outfit, freeing the ranger's trade. The
+    // same person keeps their family, belongings, appearance and life story.
+    p.look??=p.style;p.style=7;p.role='Retired ranger';p.retiredAt=w.tick;
+    delete p.route;delete p.patrolSide;delete p.pitch;
+    if(['hunt','fish','patrol','watch'].includes(p.task?.job))p.task=null;
+    if(!p.task&&!p.down&&!p.inside&&!p.fear){
+      p.wait=0;p.move=false;p.action='Retired from patrol';
+    }
+    memory(w,p,'Retired from ranger duty at age '+p.age+'.','shield');
+    remember(w,p.kind+' retired as the village ranger at age '+p.age+'.',p,'shield');
   }
   function related(a,b){
     // Compare identities, never names or trades. Preserve four generations of
@@ -997,14 +1017,16 @@ const Glenmoss = (() => {
       }
     }
     const living=people.filter(p=>!p.dead),homes=w.houses.filter(safeHome);
-    if(w.stats.deaths){
+    for(const p of living)retireRanger(w,p);
+    if(w.stats.deaths||living.some(p=>p.retiredAt!==undefined)){
       // An experienced villager takes up an essential trade if it falls vacant.
       const trade=vacantTrade(living);
       if([0,1,3].includes(trade)){
-        const helper=living.find(p=>p.age>=18&&[2,4,5].includes(p.style)&&!p.depth&&!p.cargo&&
+        const helper=living.find(p=>p.age>=18&&(trade!==3||p.age<rangerRetirementAge)&&
+          [2,4,5].includes(p.style)&&!p.depth&&!p.cargo&&
           !p.down&&!p.fear&&p.travel===undefined&&!['mine','douse','collect','rescue'].includes(p.task?.job));
         if(helper){
-          helper.look??=helper.style;helper.style=trade;helper.role=roles[trade];helper.task=null;
+          helper.look??=helper.style;helper.style=trade;helper.role=roles[trade];helper.task=null;helper.wait=0;
           memory(w,helper,'Took over as the village '+helper.role.toLowerCase()+'.','home');
           remember(w,helper.kind+' took over as the village '+helper.role.toLowerCase()+'.',helper,'home');
         }
@@ -2028,6 +2050,8 @@ const Glenmoss = (() => {
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
           if(walk(a,c.x,v,2)){
             a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
+            // A pollinator can ripen a crop after the gardener's turn.
+            if(!growing(c))for(const p of w.actors)if(p.task?.id===c.id)checkFieldwork(w,p);
             effect(w,c,'pollen',14,k==='Bluebird'?'catch':k);a.cd=8+rand(w)*14;
           }
           return;
@@ -2088,13 +2112,28 @@ const Glenmoss = (() => {
     a.task=null;
   }
 
-  // A plant, tree or construction site belongs to one worker at a time.
   const needsFood=w=>w.food<=30;
+  const harvestGrowth=.94;
+  const growing=c=>c.growth>0&&c.growth<harvestGrowth;
+  function checkFieldwork(w,a){
+    const t=a.task;
+    if(t?.job!=='water'&&t?.job!=='tend')return;
+    if(w.crops.some(c=>c.id===t.id&&growing(c)))return;
+    a.task=null;a.move=false;a.action='Checking the fields';
+  }
+  // A plant, tree or construction site belongs to one worker at a time.
   function choose(w,a){
     const open=b=>!w.actors.some(p=>p.task?.id===b.id);
     const assign=(job,b,label)=>a.task={job,x:b.x,id:b.id,label};
     const home=nearestHome(w,a.x);
     if(a.hunger>72&&w.food)return assign('eat',home||{x:220},'Eating supper');
+    if(a.retiredAt!==undefined){
+      const cottage=w.houses.find(h=>h.id===a.home&&safeHome(h))||home;
+      const stream=!cottage||Math.abs(a.x-16)>24;
+      a.task={job:'stroll',x:stream?16:cottage.x,label:'Taking a stroll',
+        rest:stream?'Watching the stream':'Resting by the cottage'};
+      return;
+    }
     if(a.style===3){
       if(!needsFood(w))return planPatrol(w,a);
       const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,380);
@@ -2113,8 +2152,8 @@ const Glenmoss = (() => {
     const breach=nearest(w.houses,a.x,h=>h.health<=5&&damaged(h));
     const repair=breach||nearest(w.houses,a.x,damaged);
     const tree=nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.size>=1&&!t.protected);
-    const ripe=needsFood(w)&&nearest(w.crops,a.x,c=>open(c)&&c.growth>=.94);
-    const dry=nearest(w.crops,a.x,c=>open(c)&&c.water<.43&&c.growth>0);
+    const ripe=needsFood(w)&&nearest(w.crops,a.x,c=>open(c)&&c.growth>=harvestGrowth);
+    const dry=nearest(w.crops,a.x,c=>open(c)&&c.water<.43&&growing(c));
     const empty=nearest(w.crops,a.x,c=>open(c)&&c.growth===0);
     const orchard=needsFood(w)&&nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
     const builder=[0,5,2].includes(a.style);
@@ -2148,7 +2187,7 @@ const Glenmoss = (() => {
     if(ripe)return assign('reap',ripe,'Harvesting '+ripe.type.toLowerCase());
     if(dry)return assign('water',dry,'Watering '+dry.type.toLowerCase());
     if(orchard)return assign('pick',orchard,'Picking apples');
-    const bed=nearest(w.crops,a.x,c=>open(c)&&c.growth>0);
+    const bed=nearest(w.crops,a.x,c=>open(c)&&growing(c));
     if(bed)return assign('tend',bed,'Weeding '+bed.type.toLowerCase());
     a.task={job:'watch',x:a.x,label:'Keeping watch'};
   }
@@ -2580,6 +2619,7 @@ const Glenmoss = (() => {
   function worker(w,a){
     delete a.vigil;
     if(a.down)return;
+    checkFieldwork(w,a);
     const home=nearestHome(w,a.x),guard=a.style===3;
     if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,22,0);return}
     const wasInside=a.inside;
@@ -2634,6 +2674,12 @@ const Glenmoss = (() => {
     if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route))choose(w,a);
     const t=a.task;
     a.action=t.label;
+    if(t.job==='stroll'){
+      if(walk(a,t.x,15,4)){
+        a.action=t.rest;a.wait=6+(w.tick+a.id)%8;a.task=null;
+      }
+      return;
+    }
     if(t.job==='patrol'){patrol(a);return}
     if(t.job==='mine'){mineWork(w,a);return}
     if(t.job==='hunt'){
@@ -2714,7 +2760,10 @@ const Glenmoss = (() => {
       case 'pick':if(b.fruit)carry(w,a,'food',b.fruit);b.fruit=0;break;
       case 'sow':b.growth=.09;b.water=.78;break;
       case 'water':b.water=1;break;
-      case 'tend':b.growth=Math.min(1,b.growth+.14);break;
+      case 'tend':
+        b.growth=Math.min(1,b.growth+.14);
+        if(!growing(b))a.action='Checking the harvest';
+        break;
     }
     a.wait=.32;
   }
