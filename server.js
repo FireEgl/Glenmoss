@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {performance}=require('node:perf_hooks');
 const Glenmoss=require('./src/world');
+const {version}=require('./package.json');
 const bundle=require('./bundle');
 const port=Number(process.env.PORT||3000);
 const host=process.env.HOST||'127.0.0.1';
@@ -66,6 +67,8 @@ const server=http.createServer((req,res)=>{
   if(req.method==='GET'&&url.pathname==='/favicon.ico')return send(204,'image/png','');
   if(mcp&&url.pathname==='/mcp')return mcp(req,res);
   if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
+    res.setHeader('X-Glenmoss-Version',version);
+    if(enableMcp)res.setHeader('X-Glenmoss-MCP','1');
     if(req.method==='POST'&&(req.headers['x-glenmoss']!=='watch'||req.headers['sec-fetch-site']==='cross-site'))return send(403,'text/plain','Forbidden');
     try{
       startWorld();advance();

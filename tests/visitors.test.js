@@ -230,6 +230,26 @@ test('estimates allow for travel, mine excavation, hungry patrols, work and haul
   }
 });
 
+test('an idle visitor walks to one safe door and stays asleep through full rest',()=>{
+  const w=v.create(12);
+  w.actors=[];w.forecast=w.nextAttack=1e5;
+  v.setTimeLock(w,true);
+  const a=v.joinVillage(w,'Nim'),[home,,nearer]=w.houses;
+  for(let i=0;i<1200;i++){
+    const x=a.x;
+    if(i===80)nearer.build=10;
+    v.tick(w);
+    assert.ok(Math.abs(a.x-x)<=2.201);
+    assert.equal(a.duty,'sleep');
+    if(a.travel!==undefined)continue;
+    assert.equal(a.task.job,'sleep');
+    assert.equal(a.task.x,home.x);
+    assert.equal(a.action,a.inside?'Sleeping in cottage 1':'Heading to cottage 1 to sleep');
+  }
+  assert.ok(a.inside&&a.rested);
+  assert.deepEqual(a.completedCycles,{sleep:1});
+});
+
 test('daytime sleep waits for shelter, moves out of a ruined home and can be cancelled',()=>{
   const {w,a}=workshop(),[home,other]=w.houses;
   home.build=0;a.x=home.x;a.rest=0;
@@ -237,6 +257,9 @@ test('daytime sleep waits for shelter, moves out of a ruined home and can be can
   assert.equal(duties(w,a,'sleep')[0].state,'waiting');
   run(w,15);
   assert.ok(!a.inside);
+  assert.equal(a.task,null);
+  assert.equal(a.action,'Waiting for shelter');
+  assert.equal(a.x,home.x);
   assert.equal(a.rest,0);
   home.build=10;
   run(w,25);

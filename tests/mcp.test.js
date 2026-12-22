@@ -57,7 +57,13 @@ async function connect(t,url,stdio=false){
 test('MCP is opt-in, checks origin and optional bearer token, and rejects unknown sessions',async t=>{
   const normal=await valley(t,false);
   assert.equal((await fetch(normal.url+'/mcp')).status,404);
+  const ordinary=await fetch(normal.url+'/world');
+  assert.equal(ordinary.headers.get('x-glenmoss-version'),require('../package.json').version);
+  assert.equal(ordinary.headers.has('x-glenmoss-mcp'),false);
   const {url}=await valley(t);
+  const shared=await fetch(url+'/world');
+  assert.equal(shared.headers.get('x-glenmoss-version'),require('../package.json').version);
+  assert.equal(shared.headers.get('x-glenmoss-mcp'),'1');
   const req=headers=>fetch(url+'/mcp',{method:'POST',body:'{}',headers});
   assert.equal((await req({})).status,401);
   assert.equal((await req({...auth,Origin:'https://elsewhere.example'})).status,403);

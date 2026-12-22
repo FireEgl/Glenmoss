@@ -1751,6 +1751,28 @@ const Glenmoss = (() => {
     return !!(a.down||a.fear||a.cargo||a.task?.job==='mine'&&a.task.phase!=='approach'||
       ['eat','relight','collect'].includes(a.task?.job));
   }
+  const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
+  function sleepVisitor(w,a,home){
+    // Keep walking to the same door unless it becomes unsafe. No shelter
+    // means waiting in place, without reserving a job or starting a patrol.
+    a.wait=0;
+    if(!home){
+      a.task=null;a.action='Waiting for shelter';a.move=false;
+      return;
+    }
+    if(a.task?.job!=='sleep')a.task=sleepTask(home);
+    else if(a.task.x!==home.x){
+      const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
+      if(destination)home=destination;
+      else a.task=sleepTask(home);
+    }
+    a.action=a.task.label;
+    if(walk(a,home.x,22,3)){
+      hideIn(w,a);
+      a.action='Sleeping in cottage '+(home.style+1);
+      a.task.work=(a.task.work||0)+1;
+    }
+  }
   // Listing targets never reserves a site or consumes random numbers.
   function dutyTasks(w,a,preview=false){
     if(!a.agent||a.dead||(!preview&&dutyHold(a)))return {};
@@ -1767,7 +1789,7 @@ const Glenmoss = (() => {
         jobs.attend_funeral={x:w.funeral.x,label:'Mourn '+w.funeral.name};
     }
     const home=nearestHome(w,a.x);
-    if(home)jobs.sleep={job:'sleep',x:home.x,label:'Heading to cottage '+(home.style+1)+' to sleep'};
+    if(home)jobs.sleep=sleepTask(home);
     const {open,ruin,site,supplied,ready,repair,tree,ripe,dry,empty,orchard,bed}=workSites(w,a,true);
     const offer=(key,b,label)=>jobs[key]={job:dutyJobs[key],id:b.id,x:b.x,label};
     if(ripe)offer('harvest',ripe,'Harvesting '+ripe.type.toLowerCase());
@@ -2406,6 +2428,7 @@ const Glenmoss = (() => {
       if(!directed&&w.festival&&celebrate(w,a))return;
       if((!directed||a.task?.job==='relight')&&lampRound(w,a,wasInside,home))return;
     }
+    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return sleepVisitor(w,a,home);
     if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
       a.action='Heading indoors';
       if(a.task?.job!=='collect')a.task=null;
@@ -2435,15 +2458,6 @@ const Glenmoss = (() => {
     if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route))choose(w,a);
     const t=a.task;
     a.action=t.label;
-    if(t.job==='sleep'){
-      if(!home||home.x!==t.x){a.task=null;return}
-      if(walk(a,home.x,22,3)){
-        hideIn(w,a);
-        a.action='Sleeping in cottage '+(home.style+1);
-        t.work=(t.work||0)+1;
-      }
-      return;
-    }
     if(t.job==='stroll'){
       if(walk(a,t.x,15,4)){
         a.action=t.rest;a.wait=6+(w.tick+a.id)%8;a.task=null;

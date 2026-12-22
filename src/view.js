@@ -106,6 +106,9 @@
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
   let cam=0,target=0,roamClock=0,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
+  let syncTimer,visitorPlayback=false,syncInterval=4000;
+  const drawnX=a=>pos.get(a.id)?.x??a.x;
+  const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t);
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
   const people=()=>w.actors.filter(a=>a.group==='person');
@@ -186,7 +189,9 @@
     if(!connected&&!popout&&!reloading&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
   }
   async function sync(command){
+    clearTimeout(syncTimer);
     const id=++requestId;
+    const started=performance.now();
     try{
       const url='/world'+(command?'?'+new URLSearchParams(command):'');
       const response=await fetch(url,command?{method:'POST',headers:{'X-Glenmoss':'watch'}}:{cache:'no-store'});
@@ -198,6 +203,11 @@
       if(!response.ok)throw new Error('Connection error');
       const fresh=await response.json();
       if(id!==requestId)return;
+      // A tab may outlive the server process that served its simulation code.
+      const version=response.headers.get('X-Glenmoss-Version');
+      if(version&&$('#version').textContent!=='Glenmoss v'+version){
+        saveCamera();reloading=true;location.reload();return;
+      }
       // A server snapshot can cross a strike between frames. Recover only a
       // short gap during normal playback, never a backlog from a hidden tab.
       const gap=fresh.tick-w.tick;
@@ -213,20 +223,31 @@
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
       // MCP tools can change visitors while the simulation clock is paused.
       const guests=fresh.actors.filter(a=>a.agent);
+      // Only Node sees external orders. While visitors are here, animate
+      // confirmed states instead of running a second decision loop in the tab.
+      visitorPlayback=guests.length>0;
+      syncInterval=visitorPlayback?(fresh.paused?250:Math.max(50,100/fresh.speed)):
+        response.headers.has('X-Glenmoss-MCP')?500:4000;
       const joined=guests.filter(a=>!w.actors.some(p=>p.agent&&p.id===a.id));
       if(ready&&joined.length){
         const who=joined.length===1?joined[0].kind:joined.length+' AI villagers';
         note(who+' joined · Follow in Journal → Village',4500);
       }
-      if(joined.length||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty)))
+      if(joined.length||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&a.action===p.action)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
-      if(command||!displayStamp)fraction=0;
+      if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
       if(hasError)note('Reconnected to Glenmoss');
       hasError=false;update();
     }catch{
+      if(id!==requestId)return;
       if(!hasError)note('Waiting for the Glenmoss server…',4200);
-      hasError=true;ready=false;
+      hasError=true;ready=false;syncInterval=1000;
+    }finally{
+      // Keep at most one background request outstanding. A control change
+      // supersedes an older read, including its next scheduled poll.
+      if(id===requestId&&!document.hidden&&!reloading)
+        syncTimer=setTimeout(()=>sync(),Math.max(20,syncInterval-(performance.now()-started)));
     }
   }
   function change(settings){
@@ -551,7 +572,7 @@
   }
   function follow(a){
     closePanels();manual();mineMode(false);
-    following=a.id;target=bounds(a.x);
+    following=a.id;target=bounds(drawnX(a));
     Paint.portrait($('#face'),a);
     $('#who').textContent=identity(a);
     $('#life').hidden=a.group!=='person';
@@ -594,7 +615,7 @@
     for(const a of w.actors) {
       if(a.hidden||a.inside)continue;
       const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down?5:11):4;
-      const d=Math.hypot(sx(a.x)-x,sy(Paint.pose(a,t)-height)-y)*viewWidth/innerWidth;
+      const d=Math.hypot(sx(drawnX(a))-x,sy(drawnY(a)-height)-y)*viewWidth/innerWidth;
       if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
     }
     const wx=toWorld(x),wy=y/innerHeight*world.height-baseline,dy=Glenmoss.ground(wx)-wy;
@@ -642,7 +663,8 @@
     while(layer.children.length>visible.length)layer.lastChild.remove();
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
-      b.className=a.agent?'name visitor':'name';b.textContent=a.kind+' · '+a.action;b.style.left=sx(a.x)+'px';b.style.top=sy(Paint.pose(a,t)-(a.fear?45:a.agent?39:28))+'px';
+      b.className=a.agent?'name visitor':'name';b.textContent=a.kind+' · '+a.action;
+      b.style.left=sx(drawnX(a))+'px';b.style.top=sy(drawnY(a)-(a.fear?45:a.agent?39:28))+'px';
     });
   }
   function clock(hour){
@@ -1100,14 +1122,15 @@
     const dt=clamp((now-last)/1000,0,.3);last=now;
     if(ready&&!w.paused){
       fraction+=dt*w.speed;
-      while(fraction>=.1){
+      if(visitorPlayback)fraction=Math.min(fraction,syncInterval*w.speed/1000);
+      else while(fraction>=.1){
         Glenmoss.tick(w);fraction-=.1;
         if(audio&&!muted)audio.step(w,cam,viewWidth,fraction/w.speed);
       }
       dirty=true;
     }
     t=w.tick*.1+(w.paused?0:fraction);
-    if(following&&observe())target=bounds(observe().x);
+    if(following&&observe())target=bounds(drawnX(observe()));
     else if(atMine){
       const miner=w.actors.find(a=>a.depth>0);
       const reach=viewWidth*.38;
@@ -1147,7 +1170,7 @@
       if(pos.size>120)pos.clear();
       for(const a of w.actors){
         const p=pos.get(a.id)??{x:a.x,depth:a.depth||0};
-        p.x=Math.abs(p.x-a.x)>30?a.x:p.x+(a.x-p.x)*blend;
+        p.x=!a.agent&&Math.abs(p.x-a.x)>30?a.x:p.x+(a.x-p.x)*blend;
         p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
         pos.set(a.id,p);
       }
@@ -1162,13 +1185,13 @@
   setInterval(()=>{if(!document.hidden)saveCamera()},1000);
   addEventListener('pagehide',saveCamera);
   setInterval(checkCalendar,1000);
-  if(connected){sync();setInterval(()=>sync(),4000)}
+  if(connected)sync();
   else {
     setInterval(persist,5000);addEventListener('pagehide',persist);
   }
   addEventListener('visibilitychange',()=>{
     mixAudio();
-    if(document.hidden){saveCamera();persist()}else if(connected)sync();else checkCalendar();
+    if(document.hidden){clearTimeout(syncTimer);saveCamera();persist()}else if(connected)sync();else checkCalendar();
     last=performance.now();dirty=true;
   });
   requestAnimationFrame(loop);
