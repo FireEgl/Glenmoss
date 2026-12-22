@@ -183,6 +183,51 @@
     Object.assign(w,settings);update();dirty=true;
     if(connected)sync(settings);else persist();
   }
+  const seasonArt={
+    Spring:['Mar–May','Sep–Nov',[
+      '.....ppp.....','..pp.pwwp.pp.','..pwpwwwwppw.','..ppwywywppp.','...wwyyyww...',
+      '..ppwyywwpp..','..pwwpwpwwp..','..ppp.g.ppp..','......g...gg.',
+      '.ggg..g.ggg..','..ggggggg....','....ggg......','......g......']],
+    Summer:['Jun–Aug','Dec–Feb',[
+      '......y......','..y...y...y..','...y.....y...','....oyyyo....','...oywwwyo...',
+      '...ywwyyyo...','yy.ywyyyyo.yy','...yyyyyyo...','...oyyyyoo...',
+      '....ooooo....','...y.....y...','..y...y...y..','......y......']],
+    Autumn:['Sep–Nov','Mar–May',[
+      '......y......','.....yyo.....','.....yoo.....','..y.yyooy.y..','..yoyooyoyo..',
+      '.yyooorrooo..','..yooorooooy.','yoorooroooor.','.yooooroorr..',
+      '...orrorr....','..rr..o.rr...','......o......','......o......']],
+    Winter:['Dec–Feb','Jun–Aug',[
+      '......b......','....b.w.b....','..b..bwb..b..','...w..w..w...','..b.b.w.b.b..',
+      '..b.bwwwb.b..','bwwwwwwwwwwwb','..b.bwwwb.b..','..b.b.w.b.b..',
+      '...w..w..w...','..b..bwb..b..','....b.w.b....','......b......']]
+  };
+  const seasonLock=$('#seasonLock'),hemispheres=$$('[data-hemisphere]');
+  let seasonStamp='';
+  function seasonControls(){
+    const current=Vale.season(w),side=w.hemisphere||'north',locked=!!w.realSeason;
+    const key=current+side+locked;
+    if(seasonStamp===key)return;
+    seasonStamp=key;
+    seasonLock.checked=locked;
+    $('#hemisphere').hidden=!locked;
+    for(const button of hemispheres)button.setAttribute('aria-pressed',String(button.dataset.hemisphere===side));
+    const [north,south,art]=seasonArt[current];
+    $('#seasonStatus').textContent=current+' · '+(locked?(side==='north'?north:south):'3-day cycle');
+    pixels($('#seasonIcon'),art,{b:'#82d3ff',w:'#fffbe6',g:'#95d750',y:'#ffdf62',o:'#ff9236',r:'#e54c24',p:'#ff93c2'});
+    if(!$('#diary').hidden)journal();
+  }
+  function chooseSeasonMode(mode){
+    if(connected){sync({seasonMode:mode});return}
+    Vale.setSeasonMode(w,mode);
+    dirty=true;update();persist();
+  }
+  seasonLock.onchange=()=>chooseSeasonMode(seasonLock.checked?(w.hemisphere||'north'):'cycle');
+  for(const button of hemispheres)button.onclick=()=>chooseSeasonMode(button.dataset.hemisphere);
+  function checkCalendar(){
+    if(!popout&&Vale.refreshSeason(w)){
+      dirty=true;update();persist();
+    }
+  }
   const viewSettings=saved('settings',{});
   for(let id of ['roam','labels','flash']){
     const b=$('#'+id);
@@ -370,7 +415,7 @@
     closePanels();home();target=bounds(w.festival.x);
   };
   function update(){
-    mixAudio();updateThreat();
+    mixAudio();updateThreat();seasonControls();
     $('#fireworkView').hidden=!w.festival||!$('#diary').hidden||!$('#options').hidden;
     if(w.festival){
       const label='Day '+w.festival.number+' fireworks';
@@ -383,7 +428,7 @@
       note(blockage.name+' died in a mine collapse.',4500);
     }
     $('#mineView').classList.toggle('working',w.actors.some(a=>a.depth>0));
-    const stamp=clock(w)+' '+w.weather+w.speed+w.paused;
+    const stamp=clock(w)+' '+w.weather+w.speed+w.paused+Vale.season(w);
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Vale.day(w);$('#time').textContent=clock(w);weatherIcon();
@@ -716,10 +761,13 @@
   }
   resize();update();
   if(connected){sync();setInterval(()=>sync(),4000)}
-  else {setInterval(persist,5000);addEventListener('pagehide',persist)}
+  else {
+    setInterval(checkCalendar,1000);
+    setInterval(persist,5000);addEventListener('pagehide',persist);
+  }
   addEventListener('visibilitychange',()=>{
     mixAudio();
-    if(document.hidden)persist();else if(connected)sync();
+    if(document.hidden)persist();else if(connected)sync();else checkCalendar();
     last=performance.now();dirty=true;
   });
   requestAnimationFrame(loop);

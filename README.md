@@ -12,7 +12,7 @@ Open [Mossvale.html](Mossvale.html) locally to watch offline. Use the Node.js ed
 2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
 3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
 
-The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed and pause controls. Changes in one window may take up to four seconds to appear in the others.
+The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause and season settings. Changes in one window may take up to four seconds to appear in the others.
 
 The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Time stands still when the server or computer is off. The server listens on the local computer by default.
 
@@ -47,7 +47,11 @@ Quit the old version first. To keep a Node.js world, copy its `valley.json` into
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
-At normal speed a day lasts 3 minutes and 36 seconds. Each season lasts three days. The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+At normal speed a day lasts 3 minutes and 36 seconds. By default, each season lasts three valley days. The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+
+Turn on **Settings → Real-world seasons** to follow the calendar. Choose **North** (the default) or **South** for your hemisphere. In the north, spring starts March 1, summer June 1, autumn September 1 and winter December 1. The southern seasons are six months apart from the northern ones.
+
+The standalone edition uses your device’s local date. The Node.js edition uses the server’s local date. The setting stays with the valley and updates at the start of each real season, even when paused or reopened. It affects trees, crops, wildlife and weather. The valley clock, day length and simulation speed stay the same. Switch it off to return to the season for the current valley day.
 
 At midnight starting Day 100, Day 200 and every hundredth day after that, villagers launch twelve fireworks. Adults set up the racks just before midnight. Timed fuses keep the show going if they have to take shelter. The last sparks fade after about 18 seconds at normal speed. Select the fireworks button below the clock to center the view. The roaming camera follows the celebration automatically.
 

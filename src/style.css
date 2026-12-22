@@ -47,6 +47,15 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #zoom svg{width:20px}
 .panel{padding:19px;max-height:calc(100% - 2 * var(--gap) - 82px);overflow:auto;width:min(346px,100vw - 2 * var(--gap));background:#151f35f7;backdrop-filter:blur(10px);z-index:4;scrollbar-width:thin;scrollbar-color:#566076 transparent}
 #options{right:var(--gap);top:calc(var(--gap) + var(--tile) + 12px)}
+#seasonControls{background:#ffffff09;border:1px solid #ffffff1c;border-radius:12px;padding:9px 12px;margin-bottom:7px}
+#seasonControls label{gap:10px;cursor:pointer}
+#seasonIcon{width:26px;height:26px;flex:none}
+#seasonControls label span,#hemisphere span{flex:1}
+#seasonStatus{display:block;color:#c1cee3;font-size:13px;margin-top:3px}
+#hemisphere{display:flex;gap:4px;align-items:center;margin-top:8px;padding-top:9px;border-top:1px solid #ffffff1c;font-size:14px}
+#hemisphere button{font-size:14px;padding:6px 12px;color:#dce5fb}
+#hemisphere [aria-pressed=true]{background:#ffdb7921;color:var(--gold);font-weight:650}
+@media(max-width:340px){#seasonControls{padding:8px}#hemisphere button{padding:6px 8px}}
 .heading{justify-content:space-between;margin-bottom:13px}
 .heading button,#drop{width:32px;height:32px}
 .heading svg,#drop svg{width:19px}
@@ -61,6 +70,13 @@ input[type=range]{width:105px;accent-color:var(--gold);cursor:pointer}
 .help{display:flex;gap:6px 17px;flex-wrap:wrap;font-size:13px;color:#b8c8db;margin-bottom:14px}
 .option{justify-content:flex-start;font-size:14px;width:100%;padding:0 7px}
 .option svg{width:19px}
+@media(min-width:781px) and (max-height:890px){
+  #options{padding-block:14px}
+  #options .heading{margin-bottom:9px}
+  #options>label,#options .option{min-height:35px}
+  #options .rule{margin:7px 0 10px}
+  #options .help{gap:3px 17px;margin-bottom:6px}
+}
 kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5px;font:12px DM}
 #diary{bottom:calc(var(--gap) + var(--h) + 12px);left:var(--gap);padding-bottom:10px;width:min(374px,100vw - 2 * var(--gap));display:flex;flex-direction:column;max-height:min(550px,100% - 2 * var(--gap) - 143px)}
 .tabs{gap:5px;padding-bottom:12px}

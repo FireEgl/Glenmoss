@@ -45,6 +45,18 @@
   </div>
   <section class="panel surface" id="options" hidden>
     <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
+    <div id="seasonControls">
+      <label>
+        <canvas class="pixel" id="seasonIcon" width="13" height="13" aria-hidden="true"></canvas>
+        <span>Real-world seasons<small id="seasonStatus" aria-live="polite"></small></span>
+        <input type="checkbox" id="seasonLock" aria-label="Real-world seasons" aria-describedby="seasonStatus">
+      </label>
+      <div id="hemisphere" role="group" aria-label="Hemisphere" hidden>
+        <span>Hemisphere</span>
+        <button data-hemisphere="north" aria-pressed="true">North</button>
+        <button data-hemisphere="south" aria-pressed="false">South</button>
+      </div>
+    </div>
     <label>Waterfall <input id="waterfall" type="range" aria-label="Waterfall" min="0" max="100" value="54"></label>
     <label>Weather <input id="volume" type="range" aria-label="Weather" min="0" max="100" value="54"></label>
     <label>Wildlife <input id="wildlife" type="range" aria-label="Wildlife" min="0" max="100" value="54"></label>

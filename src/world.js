@@ -10,7 +10,40 @@ const Vale = (() => {
   const dawn=5.6, nightfall=18.6;
   const dark = w => time(w) >= nightfall || time(w) < dawn;
   const wet = w => ['Rain','Storm','Snow'].includes(w.weather);
-  const season = w => ['Spring','Summer','Autumn','Winter'][Math.floor((day(w)-1)/3)%4];
+  const seasons=['Spring','Summer','Autumn','Winter'];
+  // Only the owner of the simulation clock reads the calendar. Connected
+  // windows use the same saved season even across different time zones.
+  const season = w => w.realSeason??seasons[Math.floor((day(w)-1)/3)%4];
+  function setSeasonMode(w,mode,now=new Date()){
+    const before=season(w);
+    if(mode==='cycle')delete w.realSeason;
+    else{
+      if(mode!=='north'&&mode!=='south')throw new RangeError('Unknown hemisphere');
+      w.hemisphere=mode;
+      // Count three-month periods from March. The hemispheres differ by six months.
+      const monthsFromMarch=(now.getMonth()-2+12)%12;
+      const north=Math.floor(monthsFromMarch/3);
+      w.realSeason=seasons[(north+(mode==='south'?2:0))%4];
+    }
+    return transitionSeason(w,before,true);
+  }
+  function refreshSeason(w,now){
+    return !!w.realSeason&&setSeasonMode(w,w.hemisphere,now);
+  }
+  function transitionSeason(w,before,immediate=false){
+    const current=season(w);
+    if(current===before)return false;
+    log(w,current+' came to the valley.','tree');
+    if(current==='Winter'){
+      w.weather='Snow';w.forecast=w.tick+420;w.changed=w.tick;
+    }else if(w.weather==='Snow'){
+      // Calendar changes can happen while paused. Regular midnight changes
+      // keep the forecast in its usual place in the simulation tick.
+      if(immediate)forecast(w);
+      else w.forecast=w.tick;
+    }
+    return true;
+  }
   const pick = (w,a) => a[Math.floor(rand(w)*a.length)];
   function rand(w) {
     w.seed = (Math.imul(w.seed,1664525) + 1013904223) >>> 0;
@@ -556,9 +589,10 @@ const Vale = (() => {
     raid(w,'Stone brute',-1);
     return initLanterns(initFamilies(w));
   }
-  function restore(w){
+  function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     w.mine??=newMine(w.tick);
+    refreshSeason(w,now);
     // Older saves can contain a daytime lamp round, even while paused.
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
       a.task=null;a.move=false;a.action=a.inside?'Sheltering':'Ending lantern rounds';
@@ -1633,15 +1667,16 @@ const Vale = (() => {
     burn(w);
   }
 
+  function forecast(w){
+    const next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
+    w.weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
+    if(season(w)==='Winter'&&['Rain','Storm'].includes(w.weather))w.weather='Snow';
+    w.changed=w.tick;w.forecast=w.tick+Math.floor(180+rand(w)*370);
+    log(w,{Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.'}[w.weather],'sky');
+  }
   function nature(w){
     const seasonNow=season(w),winter=seasonNow==='Winter';
-    if(w.tick>=w.forecast) {
-      let next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
-      w.weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
-      if(winter&&['Rain','Storm'].includes(w.weather))w.weather='Snow';
-      w.changed=w.tick;w.forecast=w.tick+Math.floor(180+rand(w)*370);
-      log(w,{Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.'}[w.weather],'sky');
-    }
+    if(w.tick>=w.forecast)forecast(w);
     weatherDamage(w);
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
       w.grain--;w.milled++;w.food+=2;
@@ -1712,12 +1747,7 @@ const Vale = (() => {
   }
   function tick(w) {
     const night=dark(w),before=season(w);w.tick++;
-    if(before!==season(w)){
-      log(w,season(w)+' came to the valley.','tree');
-      if(season(w)==='Winter'){
-        w.weather='Snow';w.forecast=w.tick+420;w.changed=w.tick;
-      }else if(w.weather==='Snow')w.forecast=w.tick;
-    }
+    transitionSeason(w,before);
     w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
     w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
     burnWicks(w);
@@ -1747,6 +1777,6 @@ const Vale = (() => {
     w.actors=w.actors.filter(a=>!a.dead);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Vale;

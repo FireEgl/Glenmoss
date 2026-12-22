@@ -20,6 +20,7 @@ function persist(){
 }
 function advance(){
   const now=performance.now();
+  Vale.refreshSeason(w);
   if(!w.paused) fraction+=Math.min(3000,now-last)*w.speed;
   last=now;
   while(fraction>=100){Vale.tick(w);fraction-=100}
@@ -50,6 +51,11 @@ const server=http.createServer((req,res)=>{
     try{
       startWorld();advance();
       if(req.method==='POST'){
+        if(url.searchParams.has('seasonMode')){
+          const mode=url.searchParams.get('seasonMode');
+          if(!['cycle','north','south'].includes(mode))return send(400,'text/plain','Invalid season mode');
+          Vale.setSeasonMode(w,mode);
+        }
         const rate=Number(url.searchParams.get('speed'));
         if([1,2,5,10].includes(rate))w.speed=rate;
         if(url.searchParams.has('paused'))w.paused=url.searchParams.get('paused')==='true';
