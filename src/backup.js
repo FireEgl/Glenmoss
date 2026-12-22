@@ -13,6 +13,7 @@ const GlenmossBackup=(()=>{
     if(Number.isFinite(c.target)&&Number.isFinite(c.clock)&&c.clock>=0&&c.clock<=18&&
        Number.isSafeInteger(c.index)&&c.index>=0){
       frame.target=c.target;frame.clock=c.clock;frame.index=c.index;
+      if(Number.isFinite(c.velocity)&&Math.abs(c.velocity)<=700)frame.velocity=c.velocity;
     }
     return frame;
   }
@@ -45,10 +46,14 @@ const GlenmossBackup=(()=>{
        !Number.isSafeInteger(w.tick)||w.tick<0||!Number.isInteger(w.seed)||
        ![1,2,5,10].includes(w.speed)||typeof w.paused!=='boolean'||!w.stats||!w.family)invalid();
     for(const list of [w.actors,w.houses,w.crops,w.trees,w.events,w.arrows,w.fx,w.mine?.drives,
-        w.family.history,w.family.graves,w.family.archive,w.family.chronicle]){
+        w.family.history,w.family.graves,w.family.bodies??[],w.family.archive,w.family.chronicle]){
       if(!Array.isArray(list)||list.length>1024||list.some(o=>!o||typeof o!=='object'))invalid();
     }
     const bounded=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+    for(const b of w.family.bodies??[]){
+      if(!bounded(b.x,-2048,2048)||typeof b.name!=='string'||![-1,1].includes(b.dir)||
+         !Number.isInteger(b.style)||!bounded(b.style,0,7)||!Number.isInteger(b.look)||!bounded(b.look,0,7))invalid();
+    }
     if(!bounded(w.mine.depth,0,512)||w.mine.drives.some(d=>!bounded(d.dug,0,512))||
        w.houses.length!==6||w.houses.some(h=>!bounded(h.build,0,10)||!bounded(h.health,0,100))||
        w.trees.some(t=>!bounded(t.size,0,2)))invalid();

@@ -42,7 +42,8 @@ test('a wounded villager cannot stand up unaided, even with food, and dies after
     assert.ok(!world.actors.some(a=>a.id===patient.id));
     assert.equal(world.stats.deaths,1);
     assert.equal(world.stats.rescues,0);
-    assert.equal(world.family.graves[0].cause,'wounds');
+    assert.equal(world.family.graves.length,0);
+    assert.equal(world.family.bodies[0].cause,'wounds');
     assert.equal(world.actors.find(a=>a.id===helper.id).widowed,patient.kind);
     assert.match(world.family.history[0].msg,/Rowan died of wounds/);
   }

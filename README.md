@@ -58,7 +58,7 @@ The file stays on your device. These controls are available in the standalone an
 | F | Toggle full screen |
 | Escape | Close a panel or stop following |
 
-Your browser remembers where you were looking when you refresh, including horizontal position, depth and zoom. If you were following someone, the camera follows them again if they're still in the valley. Mine view and the roaming camera also resume. **Fit** adjusts to the current window size. Press **0** to return to the village at 100% zoom.
+Your browser remembers where you were looking when you refresh, including horizontal position, depth and zoom. If you were following someone, the camera follows them again if they're still in the valley. Mine view and the roaming camera also resume. **Roaming camera** eases into each pan, slows as a subject comes into view and follows events without jumping between them. Pause to hold the view or drag to take over. **Fit** adjusts to the current window size. Press **0** to return to the village at 100% zoom.
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
@@ -112,6 +112,8 @@ For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife 
 
 The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 
+When food climbs above 30, villagers put harvesting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
+
 At night, open **Journal → Wildlife** and select **Frog**. Frogs hop along the stream banks, catch insects and stop to call. Watch the throat swell with each croak. Bluebirds roost on low branches, butterflies and bees fold their wings on wildflowers, and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
 
 Monsters can startle sleepers. Animals find another spot if a tree burns or gets cut down. At dawn they resume their routines, though some stay sheltered in bad weather. Ospreys cross the valley during daylight.
@@ -132,7 +134,7 @@ The ranger sprints toward a monster until it comes within 120 world pixels, then
 
 When hit, a monster turns on whoever hurt it, even if it intercepted a shot meant for someone else. It prioritizes the attacker over nearby prey and cottages until the attacker falls, hides or gets away underground.
 
-A crossbow bolt deals two damage. At **one or two health points**, a wounded monster retreats up to 280 world pixels and stays in the valley. If someone blocks its escape, catches it in hiding or pins it against the valley edge, it turns to fight. A monster that makes it to safety lies low for 30 simulation seconds, then goes after the attacker again if it can. Select it to see the countdown. Monsters never regain health. The ranger can still shoot a retreating monster within range.
+A crossbow bolt deals two damage. At **one or two health points**, a wounded monster retreats up to 280 world pixels and stays in the valley. If someone blocks its escape, catches it in hiding or pins it against the valley edge, it turns to fight. A monster that makes it to safety lies low for 30 simulation seconds, then goes after the attacker again if it can. Select it to see the countdown. Resting restores no health. A kill or a meal of crops grants **1 HP**, up to **8 HP**. A heart marks the gain. A monster that wounds a villager earns the point only if the villager dies from those wounds and the monster is still alive. The ranger can still shoot a retreating monster within range.
 
 Crossbow bolts follow a fixed path once fired. The first exposed creature in the way takes the hit, even during a hunt. A villager can be wounded, an animal can be killed and another monster can shield the target. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 
@@ -160,7 +162,7 @@ When you open an older save, Glenmoss uses the most recent lighting or cottage c
 
 Lanterns that are out at dawn stay dark through the day. Rounds start at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Nobody leaves shelter to light a lantern. Storms, fires and monsters can interrupt the rounds. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 
-At dusk, windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The lighting fades at dawn. Thin morning mist keeps the villagers visible as the sun rises. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
+At dusk, windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The lighting fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
 Animals killed by hunters or predators are replaced by migrants, including juveniles.
 
@@ -172,11 +174,13 @@ Open **Journal → Families** and select a villager to follow them. The journal 
 
 Adults can court and marry at a cottage. If danger interrupts the wedding, the couple can try again later. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the six-person limit. A full village needs a vacancy before a baby can arrive.
 
-Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
+Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Through age 30, adults walk at full speed. Each year after 30 subtracts one percentage point from walking speed, down to half speed at 80. Emergency sprints to escape danger, rescue a neighbor or reach crossbow range keep their usual pace. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
 
 Each year of life takes 24 seconds at normal speed. At **10×**, a newborn grows up in about 43 seconds and lives for roughly three minutes.
 
 ## Funerals and living history
+
+When a villager dies outdoors, even on a cottage doorstep, their body stays where they fell until another conscious villager passes nearby on the surface. Select the body to read their life story or locate them under **Journal → Families → Not yet found**. The journal names the person who found them. Only then does a headstone appear. Deaths inside a cottage or underground go straight to the cemetery.
 
 Funerals take place in daylight. If someone dies at night, the villagers wait until morning. Dusk interrupts an unfinished service and the villagers gather again the next day. Select the funeral alert below the clock to visit the grave. Villagers who can safely leave their duties walk over, bow their heads and bring flowers. Candlelight marks the gathering. Once the mourners assemble, they observe seven seconds of silence and leave a bouquet. If the cemetery becomes dangerous, the service waits until the way is clear. Each death gets its own service, even when several villagers die close together. Babies stay home and villagers can finish a mining shift or tend to the wounded first.
 
@@ -202,6 +206,7 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
 - `src/sound.js` synthesizes local stereo sound with Web Audio.
+- `src/camera.js` controls the speed and easing of camera pans.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - Run `npm test` to check the simulation and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.

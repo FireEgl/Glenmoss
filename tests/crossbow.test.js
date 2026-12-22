@@ -179,7 +179,8 @@ test('the ranger catches a roaming monster instead of matching its pace just out
 test('the ranger tracks game at walking speed and resumes walking after a threat disappears',()=>{
   const {w,guard}=scene('Deer',180);
   v.tick(w);
-  assert.ok(Math.abs(guard.x-2.3)<1e-6);
+  const stride=2.3*.89; // Ash starts at age 41.
+  assert.ok(Math.abs(guard.x-stride)<1e-6);
   const foe=bystander(w,'Stone brute',-170);
   const before=guard.x;
   v.tick(w);
@@ -187,7 +188,7 @@ test('the ranger tracks game at walking speed and resumes walking after a threat
   foe.dead=true;
   v.tick(w);
   assert.equal(guard.task.job,'hunt');
-  assert.ok(Math.abs(guard.x-(before-4+2.3))<1e-6);
+  assert.ok(Math.abs(guard.x-(before-4+stride))<1e-6);
 });
 
 test('hunting uses the same extended range and preserves a bolt in flight through reload',()=>{
@@ -248,7 +249,7 @@ test('a bolt stops at the first villager in either direction, regardless of list
     assert.ok(near.life>=8&&near.life<8.01);
     assert.equal(far.life,10);
     assert.equal(guard.life,10);
-    assert.equal(target.life,9);
+    assert.equal(target.life,8);
     assert.ok(w.events.some(e=>e.msg.includes('Friendly fire')&&e.id===near.id));
     assert.ok(w.fx.some(f=>f.type==='impact'&&Math.round(f.x*side)===22));
   }
@@ -263,7 +264,7 @@ test('the rail can hit a nearby villager but spares people behind the shooter',(
   assert.equal(w.stats.injuries,1);
   assert.equal(behind.life,10);
   assert.equal(guard.life,10);
-  assert.equal(target.life,9);
+  assert.equal(target.life,8);
   assert.equal(w.arrows.length,0);
 });
 
@@ -278,7 +279,7 @@ test('a low flying bird can intercept a bolt without becoming a hunt',()=>{
   assert.equal(w.stats.losses,1);
   assert.equal(w.stats.hunts,0);
   assert.notEqual(guard.task?.job,'collect');
-  assert.equal(target.life,9);
+  assert.equal(target.life,8);
   assert.equal(w.arrows.length,0);
 });
 
@@ -291,7 +292,7 @@ test('a high bird, low rabbit and sheltered, underground or downed villagers are
   bystander(w,'Rowan',29).depth=40;
   bystander(w,'Pip',29).down=60;
   for(let i=0;i<5;i++)v.tick(w);
-  assert.equal(target.life,7);
+  assert.equal(target.life,6);
   assert.equal(w.stats.losses,0);
   assert.ok(!w.events.some(e=>e.msg.includes('Friendly fire')));
 });
@@ -316,9 +317,9 @@ test('shots can miss and saves predating fixed trajectories can still resolve hi
   delete old.arrows[0].rise;
   target.x=210;
   for(let i=0;i<5;i++){v.tick(w);v.tick(old)}
-  assert.equal(target.life,9);
+  assert.equal(target.life,8);
   assert.equal(w.arrows.length,0);
-  assert.equal(old.actors.find(a=>a.id===target.id).life,7);
+  assert.equal(old.actors.find(a=>a.id===target.id).life,6);
 });
 
 test('a fleeing villager can enter the line of fire after release and block the shot',()=>{

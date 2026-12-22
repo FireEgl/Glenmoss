@@ -228,7 +228,7 @@ const Glenmoss = (() => {
   function initFamilies(w){
     w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300};
     for(const key of ['marriages','births','deaths','rescues'])w.stats[key]??=0;
-    w.family.chronicle??=[];w.family.archive??=[];
+    w.family.chronicle??=[];w.family.archive??=[];w.family.bodies??=[];
     for(const p of w.actors)if(p.group==='person'){
       if(p.birthday===undefined)initLife(w,p,[29,26,22,41,30,24][p.style]??28);
       if(p.story)continue;
@@ -262,16 +262,40 @@ const Glenmoss = (() => {
     if(w.court?.pair.includes(p.id))delete w.court;
     if(w.family.match?.pair.includes(p.id))delete w.family.match;
     p.dead=true;w.stats.deaths++;
-    const graves=w.family.graves;
     memory(w,p,'Died '+(cause==='mine collapse'?'in a mine collapse':'of '+cause)+' at '+p.age+'.','memorial');
-    // Never move a headstone while its funeral is pending.
-    const x=[-448,-433,-418,-403,-388,-373].find(x=>!graves.some(g=>g.x===x))??-358;
-    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,story:p.story,x,...stamp(w),cause,pending:true});
-    archiveGraves(w);
+    const record={id:p.id,name:p.kind,age:p.age,role:p.role,story:p.story,...stamp(w),cause};
+    if(!p.inside&&!p.depth&&cause!=='mine collapse'){
+      // A body is scenery, never a worker, target or patient. Keep the death
+      // date and appearance even if the body isn't found for several days.
+      Object.assign(record,{x:p.x,dir:p.dir,style:p.style,look:p.look??p.style});
+      w.family.bodies.unshift(record);
+    }else bury(w,record);
     const death=cause==='mine collapse'?' died in a mine collapse at age ':
       cause==='wounds'?' died of wounds at age ':' died of old age at ';
-    remember(w,p.kind+death+p.age+'.',graves[0],'memorial');
-    if(!p.inside&&!p.depth)effect(w,p,'farewell',18);
+    remember(w,p.kind+death+p.age+'.',record,'memorial');
+  }
+  function bury(w,record){
+    const graves=w.family.graves;
+    const x=[-448,-433,-418,-403,-388,-373].find(x=>!graves.some(g=>g.x===x))??-358;
+    Object.assign(record,{x,pending:true});
+    graves.unshift(record);
+    archiveGraves(w);
+  }
+  function discoverBodies(w){
+    const bodies=w.family.bodies;
+    for(let i=bodies.length-1;i>=0;i--){
+      const body=bodies[i];
+      if(w.tick===body.t)continue;
+      const finder=nearest(w.actors,body.x,a=>a.group==='person'&&a.age>=2&&exposed(a),28);
+      if(!finder)continue;
+      bodies.splice(i,1);
+      const text='Found '+body.name+'’s body.';
+      memory(w,finder,text,'memorial');
+      remember(w,finder.kind+' found '+body.name+'’s body.',body,'memorial');
+      effect(w,body,'farewell',12);
+      body.foundAt=w.tick;
+      bury(w,body);
+    }
   }
   function archiveGraves(w){
     const {graves,archive}=w.family;
@@ -295,7 +319,7 @@ const Glenmoss = (() => {
     if(dark(w)){pauseFuneral(w);return}
     // Deaths can come in quick succession. Keep the oldest unheld service first.
     const g=w.family.graves.findLast(g=>g.pending);
-    if(!g||w.tick<g.t+12||w.court)return;
+    if(!g||w.tick<(g.foundAt??g.t)+12||w.court)return;
     const danger=w.houses.some(h=>h.fire)||scorched(w,g.x)||
       w.actors.some(m=>hostile(m)&&Math.abs(m.x-g.x)<105);
     if(danger){delete w.funeral;return}
@@ -849,9 +873,12 @@ const Glenmoss = (() => {
     if(w.localClock)refreshClock(w,now);
     refreshSeason(w,now);
     if(dark(w))pauseFuneral(w);
-    // Previous versions sent even lightly wounded monsters off the map.
-    for(const a of w.actors)if(a.group==='monster'&&a.retreat&&a.life>boltDamage){
-      endRetreat(a);a.action='Regrouping';a.move=false;
+    // Older raiding brutes started at nine HP. Keep injuries on load.
+    for(const a of w.actors)if(a.group==='monster'){
+      a.life=Math.min(a.life,monsterMaxLife);
+      if(a.retreat&&a.life>boltDamage){
+        endRetreat(a);a.action='Regrouping';a.move=false;
+      }
     }
     // Older saves can contain a daytime lamp round, even while paused.
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
@@ -876,7 +903,9 @@ const Glenmoss = (() => {
     return initLanterns(initFamilies(w));
   }
   const villagerRunSpeed=40;
+  const walkingPace=age=>1-clamp(age-30,0,50)/100;
   function walk(a,x,v,stop=1) {
+    if(a.group==='person'&&v!==villagerRunSpeed)v*=walkingPace(a.age);
     a.goal=clamp(x,-edge,edge);
     const d=a.goal-a.x;
     a.move=Math.abs(d)>stop;
@@ -889,14 +918,20 @@ const Glenmoss = (() => {
   function raid(w,kind,side){
     const a=enter(w,creature(w,kind,side*440),side,0);
     a.raid=true;
-    a.life=kind==='Stone brute'?9:kind==='Dire wolf'?7:5;
+    a.life=kind==='Stone brute'?monsterMaxLife:kind==='Dire wolf'?7:5;
     a.cd=.8;
     w.stats.visitors++;
     log(w,'A '+kind.toLowerCase()+' is approaching from the '+(side<0?'west.':'east.'),'shield',a);
     scheduleRaid(w);
     return a;
   }
-  const boltDamage=2,retreatTicks=30/step;
+  const boltDamage=2,retreatTicks=30/step,monsterMaxLife=8;
+  function feedMonster(w,a){
+    if(a?.group!=='monster'||a.dead||a.life>=monsterMaxLife)return;
+    a.life=Math.min(monsterMaxLife,a.life+1);
+    effect(w,a,'heart',monsterHeights[a.kind]+4);
+    if(a.retreat&&a.life>boltDamage)endRetreat(a);
+  }
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
   function damage(w,a,hit,attacker,shot){
     const stray=shot&&shot.id!==a.id;
@@ -927,6 +962,7 @@ const Glenmoss = (() => {
     }
     if(a.group==='person'){
       a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
+      if(attacker.group==='monster')a.woundedBy=attacker.id;
       a.fear=null;
       a.action=woundStatus(a);w.stats.injuries++;
       memory(w,a,'Struck down by '+(shot?attacker.kind+'’s bolt':'a '+attacker.kind.toLowerCase())+'.','shield');
@@ -934,6 +970,7 @@ const Glenmoss = (() => {
       return;
     }
     a.dead=true;
+    feedMonster(w,attacker);
     if(a.group==='monster'){
       if(attacker.story){
         attacker.story.kills++;
@@ -1226,6 +1263,7 @@ const Glenmoss = (() => {
         a.action='Eating '+c.type.toLowerCase();
         if(walk(a,c.x,v,4)&&a.cd<=0){
           c.growth=.07;effect(w,a,'leaf',14,'crunch');a.cd=3.8;a.swing=w.tick;
+          feedMonster(w,a);
           log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
         }
         return;
@@ -1527,12 +1565,14 @@ const Glenmoss = (() => {
   }
 
   // A plant, tree or construction site belongs to one worker at a time.
+  const needsFood=w=>w.food<=30;
   function choose(w,a){
     const open=b=>!w.actors.some(p=>p.task?.id===b.id);
     const assign=(job,b,label)=>a.task={job,x:b.x,id:b.id,label};
     const home=nearestHome(w,a.x);
     if(a.hunger>72&&w.food)return assign('eat',home||{x:220},'Eating supper');
     if(a.style===3){
+      if(!needsFood(w))return planPatrol(w,a);
       const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,380);
       if(prey&&w.tick>=w.nextHunt&&!dark(w))return assign('hunt',prey,'Tracking a '+prey.kind.toLowerCase());
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
@@ -1549,10 +1589,10 @@ const Glenmoss = (() => {
     const breach=nearest(w.houses,a.x,h=>h.health<=5&&damaged(h));
     const repair=breach||nearest(w.houses,a.x,damaged);
     const tree=nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.size>=1&&!t.protected);
-    const ripe=nearest(w.crops,a.x,c=>open(c)&&c.growth>=.94);
+    const ripe=needsFood(w)&&nearest(w.crops,a.x,c=>open(c)&&c.growth>=.94);
     const dry=nearest(w.crops,a.x,c=>open(c)&&c.water<.43&&c.growth>0);
     const empty=nearest(w.crops,a.x,c=>open(c)&&c.growth===0);
-    const orchard=nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
+    const orchard=needsFood(w)&&nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
     const builder=[0,5,2].includes(a.style);
     // Rebuild a lost home before expanding. Neither a full pantry nor a
     // surviving house is required. The mill accepts deliveries after a fire.
@@ -1948,7 +1988,10 @@ const Glenmoss = (() => {
       p.move=false;
       if(p.tendedAt===w.tick-1)continue;
       delete p.tendedAt;
-      if(--p.down<=0)memorial(w,p,w.actors,'wounds');
+      if(--p.down<=0){
+        if(p.woundedBy)feedMonster(w,w.actors.find(a=>a.id===p.woundedBy));
+        memorial(w,p,w.actors,'wounds');
+      }
       else p.action=woundStatus(p);
     }
   }
@@ -1998,6 +2041,7 @@ const Glenmoss = (() => {
     p.tendedAt=w.tick;
     if(++t.work<aidTicks)return true;
     delete p.tendedAt;
+    delete p.woundedBy;
     p.down=0;p.life=4;p.hunger=88;
     if(w.food>=2){w.food-=2;p.life=8;p.hunger=30}
     p.action='Back on their feet';p.wait=1;
@@ -2059,6 +2103,9 @@ const Glenmoss = (() => {
     if(w.court&&attendWedding(w,a))return;
     if(a.wait>0){a.move=false;return}
     if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
+    // Finish hauling cargo and collecting an existing kill, but don't start
+    // or continue gathering more food while the pantry is full.
+    if(!needsFood(w)&&['fish','hunt','pick','reap'].includes(a.task?.job))a.task=null;
     // Replace older stationary watch orders and fixed end-to-end patrols.
     if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route))choose(w,a);
     const t=a.task;
@@ -2306,8 +2353,9 @@ const Glenmoss = (() => {
       }
     }
     w.actors=w.actors.filter(a=>!a.dead);
+    discoverBodies(w);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

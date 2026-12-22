@@ -110,12 +110,12 @@
   const observe=()=>w.actors.find(a=>a.id===following);
   const people=()=>w.actors.filter(a=>a.group==='person');
   const {valleyWidth}=Glenmoss;
-  const bounds=x=>clamp(x,(world.width-valleyWidth)/2,(valleyWidth-world.width)/2);
-  let fitZoom=0;
-  const fitted=()=>world.width===valleyWidth;
+  const bounds=x=>clamp(x,(viewWidth-valleyWidth)/2,(valleyWidth-viewWidth)/2);
+  let fitZoom=0,viewWidth=world.width,renderScale=1,roamVelocity=0;
+  const fitted=()=>viewWidth===valleyWidth;
   let baseline=0,verticalPan=0,atMine=false,beforeMine=1;
   let cameraReady=false;
-  const sx=x=>((x-cam)/world.width+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/world.height;
+  const sx=x=>((x-cam)/viewWidth+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/world.height;
   function desiredBaseline(){
     const h=world.height;
     if(fitted()){
@@ -148,6 +148,7 @@
     if(actor){c.following=actor.id;c.kind=actor.kind}
     if($('#roam').checked){
       c.target=target;c.clock=Math.max(0,roamClock);c.index=roamIndex;
+      c.velocity=roamVelocity;
     }
     // Dragging away from the shaft turns the current scale into a manual
     // view. Keep the old zoom for B only while the mine is still selected.
@@ -172,9 +173,10 @@
     cam=target=bounds(c.x);
     if($('#roam').checked&&c.target!==undefined){
       target=bounds(c.target);roamClock=c.clock;roamIndex=c.index;
+      roamVelocity=c.velocity??0;
     }
   }
-  const toWorld=x=>cam+(x/innerWidth-.5)*world.width;
+  const toWorld=x=>cam+(x/innerWidth-.5)*viewWidth;
   function note(msg,delay=2450){
     if($('#hud').hidden)return;
     $('#notice').textContent=msg;$('#notice').hidden=false;
@@ -203,9 +205,9 @@
          fresh.speed===w.speed&&gap>0&&gap*Glenmoss.step/w.speed<=.2){
         while(w.tick+1<fresh.tick){
           Glenmoss.tick(w);
-          audio.step(w,cam,world.width,(fresh.tick-w.tick)*Glenmoss.step/w.speed);
+          audio.step(w,cam,viewWidth,(fresh.tick-w.tick)*Glenmoss.step/w.speed);
         }
-        audio.step(fresh,cam,world.width);
+        audio.step(fresh,cam,viewWidth);
       }
       if(!ready)lastCollapse=fresh.mine.blockage?.t;
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
@@ -443,20 +445,32 @@
     b.checked=viewSettings[id]??(id==='flash'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);
     b.onchange=()=>{
       viewSettings[id]=b.checked;store('settings',viewSettings);dirty=true;
-      if(id==='roam'&&b.checked){stopFollowing(false);roamClock=0}
+      if(id==='roam'){
+        roamVelocity=0;
+        if(b.checked){stopFollowing(false);roamClock=0}
+        else target=cam;
+        cameraResolution();
+      }
       updateNames();
     };
   }
   function manual(){
     if($('#roam').checked){$('#roam').checked=false;$('#roam').onchange()}
   }
+  function cameraResolution(){
+    // Sample horizontal motion more finely only while roaming. Hit testing,
+    // lighting and sound all use the original width in world units.
+    renderScale=$('#roam').checked&&!fitted()?clamp(Math.ceil(innerWidth/viewWidth),1,4):1;
+    world.width=viewWidth*renderScale;
+  }
   function resize(){
     // Zero represents automatic fit. Recompute it from the window, not a fixed percentage.
     const base=Math.min(valleyWidth,innerWidth/clamp(innerWidth/548,innerHeight/440,innerHeight/265));
     fitZoom=base/valleyWidth;
     if(zoom<=fitZoom)zoom=0;
-    world.width=zoom?Math.round(base/zoom):valleyWidth;
-    world.height=Math.round(world.width*innerHeight/innerWidth);
+    viewWidth=zoom?Math.round(base/zoom):valleyWidth;
+    cameraResolution();
+    world.height=Math.round(viewWidth*innerHeight/innerWidth);
     if(fitted())mineMode(false);
     verticalPan=clamp(verticalPan,0,world.height*.47+85);
     baseline=desiredBaseline();
@@ -555,7 +569,7 @@
     for(const a of w.actors) {
       if(a.hidden||a.inside)continue;
       const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down?5:11):4;
-      const d=Math.hypot(sx(a.x)-x,sy(Paint.pose(a,t)-height)-y)*world.width/innerWidth;
+      const d=Math.hypot(sx(a.x)-x,sy(Paint.pose(a,t)-height)-y)*viewWidth/innerWidth;
       if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
     }
     const wx=toWorld(x),wy=y/innerHeight*world.height-baseline,dy=Glenmoss.ground(wx)-wy;
@@ -565,6 +579,8 @@
         return {title:l.name,text:lampStatus(l)};
     }
     if(best)return {title:identity(best),text:best.action,a:best};
+    for(const body of w.family.bodies)if(Math.abs(wx-body.x)<14&&dy>=-2&&dy<12)
+      return {title:body.name,text:graveDetail(body)+' · Not yet found',grave:body.id};
     if((Math.abs(wx-Glenmoss.pitX)<11&&wy>=-22&&wy<=w.mine.depth+4)||
        w.mine.drives.some(d=>d.dug&&Math.abs(wy-d.level+12)<16&&Math.abs(wx-Glenmoss.pitX)<d.dug+14&&Math.sign(wx-Glenmoss.pitX)===Math.sign(d.offset))){
       return {title:'Iron mine',text:mineReport(),mine:true};
@@ -675,8 +691,10 @@
       const a=observe();
       if(!a){
         const grave=w.family.graves.find(g=>g.id===following);
+        const body=w.family.bodies.find(g=>g.id===following);
         stopFollowing();
-        if(grave?.cause==='mine collapse')viewMine();
+        if(body){target=bounds(body.x);note(body.name+' died at age '+body.age)}
+        else if(grave?.cause==='mine collapse')viewMine();
         else if(grave){target=bounds(grave.x);note(grave.name+' died at age '+grave.age)}
         else note('Out of sight');
       }else{
@@ -699,7 +717,7 @@
     else journal();
   }
   function historyPage(list,row,title){
-    const living=people(),graves=w.family.graves,dead=[...graves,...w.family.archive];
+    const living=people(),graves=[...w.family.bodies,...w.family.graves],dead=[...graves,...w.family.archive];
     const p=living.find(a=>a.id===storyId),g=dead.find(a=>a.id===storyId);
     const subject=p||g;
     if(!subject&&storyId!=='chronicle'){
@@ -788,6 +806,11 @@
       for(const p of living){
         if(p.generation!==generation){generation=p.generation;title('Generation '+generation)}
         row(identity(p),familyDetail(p),p,()=>follow(p));
+      }
+      if(w.family.bodies.length){
+        title('Not yet found');
+        for(const g of w.family.bodies)
+          row(g.name+' · '+g.role,graveDetail(g),'memorial',()=>pointAt(g.x));
       }
       if(w.family.graves.length){
         title('In memory');
@@ -885,7 +908,7 @@
     }
     if(fitted())return;
     if(drag.moved){
-      target=cam=bounds(drag.cam-dx*world.width/innerWidth);
+      target=cam=bounds(drag.cam-dx*viewWidth/innerWidth);
       verticalPan=clamp(world.height*.741-drag.base+(drag.y-e.clientY)*world.height/innerHeight,0,world.height*.47+85);
       baseline=desiredBaseline();dirty=true;
     }
@@ -931,7 +954,7 @@
     else if(k==='-')magnify(-.25);
     else if(k==='arrowleft'||k==='arrowright'){
       if(following)stopFollowing();manual();
-      target=bounds(target+(k==='arrowleft'?-1:1)*world.width*.14);dirty=true;
+      target=bounds(target+(k==='arrowleft'?-1:1)*viewWidth*.14);dirty=true;
     }
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
@@ -1041,18 +1064,18 @@
       fraction+=dt*w.speed;
       while(fraction>=.1){
         Glenmoss.tick(w);fraction-=.1;
-        if(audio&&!muted)audio.step(w,cam,world.width,fraction/w.speed);
+        if(audio&&!muted)audio.step(w,cam,viewWidth,fraction/w.speed);
       }
       dirty=true;
     }
-    t=w.tick*.1+fraction;
+    t=w.tick*.1+(w.paused?0:fraction);
     if(following&&observe())target=bounds(observe().x);
     else if(atMine){
       const miner=w.actors.find(a=>a.depth>0);
-      const reach=world.width*.38;
+      const reach=viewWidth*.38;
       target=bounds(miner?clamp(Glenmoss.pitX,miner.x-reach,miner.x+reach):Glenmoss.pitX);
     }
-    else if($('#roam').checked&&!w.paused){
+    else if(ready&&$('#roam').checked&&!w.paused){
       roamClock-=dt;
       const raid=w.actors.find(a=>a.raid&&!a.retreat),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
       if(w.festival){
@@ -1068,15 +1091,20 @@
         target=bounds(spots[roamIndex++%spots.length]);roamClock=18;
       }
     }
-    if(Math.abs(target-cam)>.035&&!drag){
-      const speed=$('#roam').checked?(w.festival?1.4:.45):5.3;
-      cam+=(target-cam)*(1-Math.exp(-dt*speed));dirty=true;
+    if($('#roam').checked&&!following&&!atMine){
+      if(ready&&!w.paused&&!drag){
+        const next=glideCamera(cam,roamVelocity,target,viewWidth,dt,!!w.festival);
+        cam=bounds(next.x);
+        roamVelocity=cam===next.x?next.velocity:0;
+      }
+    }else if(Math.abs(target-cam)>.035&&!drag){
+      cam+=(target-cam)*(1-Math.exp(-dt*5.3));dirty=true;
     }
     const delta=desiredBaseline()-baseline;
     if(Math.abs(delta)>.02){
       baseline+=delta*(1-Math.exp(-dt*7));dirty=true;
     }
-    if(dirty){
+    if(dirty&&cameraReady){
       const blend=w.paused?1:1-Math.exp(-dt*21);
       if(pos.size>120)pos.clear();
       for(const a of w.actors){
@@ -1085,11 +1113,11 @@
         p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
         pos.set(a.id,p);
       }
-      Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline);
+      Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline,renderScale);
       dirty=false;
     }
     if(frame++%5===0){update();tooltip()}
-    if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,world.width);
+    if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,viewWidth);
   }
   resize();restoreCamera();update();
   // Save on refresh even when paused. Checkpoint moving views sparingly.

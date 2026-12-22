@@ -228,8 +228,9 @@ const Paint=(()=>{
       grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
       ctx.globalAlpha=1;
     }
-    ctx.save();ctx.translate(R(W/2-cam*.22),Y);ctx.scale(1,clamp(H/325,.66,1.46));blit(mountains(),-770,-252);ctx.restore();
-    ctx.save();ctx.translate(R(W/2-cam*.42),Y);blit(forest(),-770,-215);lake(t);ctx.restore();
+    const scale=ctx.getTransform().a;
+    ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);ctx.scale(1,clamp(H/325,.66,1.46));blit(mountains(),-770,-252);ctx.restore();
+    ctx.save();ctx.translate(R((W/2-cam*.42)*scale)/scale,Y);blit(forest(),-770,-215);lake(t);ctx.restore();
     ctx.globalAlpha=(1-daylight)*.81;
     grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
     ctx.globalAlpha=1;
@@ -980,13 +981,14 @@ const Paint=(()=>{
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
   const defending=a=>a.action==='Defending the village'||a.action==='Running into range';
   const running=a=>a.move&&((a.fear&&!a.inside)||defending(a)||a.task?.job==='rescue');
+  const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
   function person(a,t){
     if(a.age<13)return youngster(a,t);
     if(a.age<18)ctx.scale(.88,.88);
     const k=a.style%8, [,,shirt,trim]=outfits[k];
     const [hair,light]=a.age>=60?['#9c99a5','#ffefd9']:outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
-    const pace=t*(run?16:10),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
+    const pace=t*strideRate(a),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
@@ -1039,6 +1041,9 @@ const Paint=(()=>{
     if(a.age>=50){rect(2,4,2,3,'#c1bcca');dot(3,4,'#fff2db')}
     if(a.age>=60){line(4,5,8,5,'#eee0c4');dot(7,6,ink);dot(6,7,'#c4745c')}
     if(k===5)sprite(['....####....','..##oooo##..','.#oyyyyyo#..','.#ooooooo##.','############'],pal,0,-2);
+    if(a.cause){
+      rect(7,5,2,1,pal.S);rect(7,6,3,1,ink);
+    }
     if(bow){
       rect(7,5,2,1,pal.S);rect(7,6,3,1,ink);
       if(bow>1)dot(8,7,'#a7e4ff');
@@ -1455,7 +1460,7 @@ const Paint=(()=>{
         for(let j=0;j<(storm?530:345);j++){
           const x=(int(0,W)-(t*(storm?68:39))%W+W)%W;
           const y=(int(0,Y)+t*(202+j%35))%Math.max(1,Y+int(-4,15));
-          line(x,y,x-1-(storm?1:0),y+int(3,8),'#caeefb86');
+          line(x,y,x-1-(storm?1:0),y+int(3,8),'#caeefb42');
         }
         if(flash&&storm&&w.lightning&&w.tick-w.lightning<4){
           // The same bolt touches the same point at every zoom level.
@@ -1588,7 +1593,7 @@ const Paint=(()=>{
     // Carry it in the other hand when a tool, basket or crossbow is in front.
     const busy=a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
-    const bob=a.move?R(Math.abs(S(t*(running(a)?16:10)))*2):0;
+    const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
     if(a.task?.job==='fireworks'&&!a.move&&a.task.igniteAt!==undefined){
       const reach=clamp(1-Math.abs(t-a.task.igniteAt*Glenmoss.step)*2,0,1);
@@ -1708,9 +1713,13 @@ const Paint=(()=>{
     ctx.restore();
   }
 
-  function render(canvas,w,t,cam,positions,flash=true,baseline=canvas.height*.741){
+  function render(canvas,w,t,cam,positions,flash=true,baseline=canvas.height*.741,scale=1){
     ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
-    const W=canvas.width,H=canvas.height,Y=R(baseline),left=cam-W/2,right=cam+W/2;
+    // Extra horizontal samples let the camera pan a screen pixel at a time
+    // without blurring the sprites or changing their size in the valley.
+    ctx.setTransform(scale,0,0,1,0,0);
+    const W=canvas.width/scale,H=canvas.height,Y=R(baseline),left=cam-W/2,right=cam+W/2;
+    const origin=R(-left*scale)/scale;
     const h=Glenmoss.time(w),light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
     const dusk=Math.max(0,1-Math.abs(Math.abs(h-12.25)-5.9)*.68);
     // Keep the horizon above the treetops in the overview. The foreground stays at
@@ -1721,7 +1730,7 @@ const Paint=(()=>{
     sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk);
     ctx.restore();
     rect(0,Y+180,W,Math.max(0,H-Y-180),'#171727');
-    ctx.save();ctx.translate(R(-left),Y);
+    ctx.save();ctx.translate(origin,Y);
     blit(garden(),-700,-107);
     trees(w,left,right);
     windmill(w.blades);
@@ -1823,7 +1832,7 @@ const Paint=(()=>{
     if(light<1)nightShade(w,t,positions,left,Y,W,H,1-light,torches,flash);
     // Keep sunrise color in the sky without washing out the foreground.
     if(dusk)rect(0,0,W,H,'#ff6936'+R((h<12?9:44)*dusk).toString(16).padStart(2,'0'));
-    ctx.save();ctx.translate(R(-left),Y);
+    ctx.save();ctx.translate(origin,Y);
     if(light<.96){
       ctx.globalAlpha=1-light;
       for(const l of w.lighting.posts)if(l.lit){lamp(l.x,l.y,true);glow(l.x,l.y,23,'#ff993172')}
@@ -1859,6 +1868,15 @@ const Paint=(()=>{
     }
     if(w.funeral)vigil(w.funeral,t);
     if(w.festival)fireworks(w.festival,t,flash);
+    for(const body of w.family.bodies){
+      if(body.x<left-16||body.x>right+16)continue;
+      ctx.save();ctx.translate(R(body.x),G(body.x));ctx.scale(body.dir,1);
+      oval(0,0,11,2,'#23183380');
+      ctx.globalAlpha=.82;
+      ctx.translate(body.age<13?-6:-8,-5);ctx.rotate(PI/2);
+      person(body,0);
+      ctx.restore();
+    }
     for(const group of ['animal','person','monster']){
       for(const a of w.actors){
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;

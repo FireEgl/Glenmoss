@@ -6,6 +6,6 @@ const v=require('../src/world');
 module.exports=function monster(w,kind='Stone brute'){
   const raid=kind!=='Moss blob';
   return {id:w.next++,kind,group:'monster',raid,x:-v.entry,home:-440,goal:0,dir:1,
-    alt:v.species[kind][2],move:true,wait:0,cd:.8,enteredAt:0,life:raid?9:3,
+    alt:v.species[kind][2],move:true,wait:0,cd:.8,enteredAt:0,life:raid?8:3,
     action:'Arriving from the west'};
 };

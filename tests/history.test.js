@@ -37,8 +37,8 @@ test('a procession reaches the grave, mourns for seven seconds, leaves flowers a
   const w=quiet(),[p,q,r]=w.actors;
   w.tick=9;p.lifespan=p.age+1;p.birthday=10-p.lifespan*240;
   p.spouse=q.id;q.spouse=p.id;
-  q.x=-380;r.x=-500;
-  v.tick(w);
+  p.x=q.x=-380;r.x=-500;
+  run(w,2);
   const g=w.family.graves[0];
   assert.equal(g.id,p.id);
   assert.match(messages(g),/Died of old age/);
@@ -75,7 +75,7 @@ test('a nearby monster delays a service, then two casualties receive separate fu
   brute.x=-448;
   w.actors.push(brute);
   for(const a of [p,q]){a.down=1;a.life=0}
-  r.x=-270;
+  p.x=q.x=r.x=-270;
   run(w,15);
   assert.ok(!w.funeral);
   assert.equal(w.family.graves.filter(g=>g.pending).length,2);
@@ -91,8 +91,9 @@ test('biographies stay with the deceased after the three visible gravestones rot
   const w=quiet();
   for(let i=0;i<4;i++){
     const p={...v.create(i).actors.find(a=>a.role),id:w.next++,kind:'Resident '+i,down:1,life:0};
+    p.x=w.actors[0].x;
     w.actors.push(p);
-    v.tick(w);
+    run(w,2);
     for(let j=0;j<460&&w.family.graves[0].pending;j++)v.tick(w);
     assert.ok(!w.family.graves[0].pending);
   }
@@ -210,7 +211,7 @@ test('a fire is named in the chronicle and remembered by the affected family',()
 
 test('a nighttime death waits for daylight, and a service interrupted by dusk reconvenes at dawn',()=>{
   const w=quiet(),[p,q]=w.actors;
-  w.actors=[p,q];q.x=-464;p.life=0;p.down=1;
+  w.actors=[p,q];p.x=q.x=-464;p.life=0;p.down=1;
   w.houses.forEach(h=>h.build=0);
   const at=(hour,minute=0)=>new Date(Date.UTC(2028,0,1,hour,minute));
   v.setClockMode(w,'local',at(3),'UTC');
