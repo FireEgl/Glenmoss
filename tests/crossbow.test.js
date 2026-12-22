@@ -49,6 +49,52 @@ test('the ranger closes the distance before firing, including near the valley ed
   }
 });
 
+test('a distant alarm makes the ranger sprint in either direction and stop at crossbow range',()=>{
+  for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',side*(v.crossbowRange+103));
+    // Keep the monster still so it cannot close the gap for the ranger.
+    target.raid=false;target.warned=80;
+    for(let i=1;i<=26;i++){
+      v.tick(w);
+      assert.equal(guard.x,side*4*i);
+      assert.equal(guard.action,'Running into range');
+      assert.ok(guard.move&&!guard.fear);
+      assert.equal(w.arrows.length,0);
+    }
+    v.tick(w);
+    assert.equal(guard.x,side*104);
+    assert.ok(Math.abs(guard.x-target.x)<=v.crossbowRange);
+    assert.equal(guard.action,'Defending the village');
+    assert.equal(guard.move,false);
+    assert.equal(w.arrows[0].id,target.id);
+  }
+});
+
+test('the ranger catches a retreating monster instead of matching its pace just outside range',()=>{
+  const {w,guard,target}=scene('Moss blob',v.crossbowRange+5);
+  target.wait=0;target.goal=250;target.warned=80;
+  w.crops=[];
+  for(let i=0;i<3;i++)v.tick(w);
+  assert.ok(target.x>v.crossbowRange+5);
+  assert.equal(guard.move,false);
+  assert.equal(w.arrows[0].id,target.id);
+  assert.ok(w.arrows[0].endX-guard.x<=v.crossbowRange);
+});
+
+test('the ranger tracks game at walking speed and resumes walking after a threat disappears',()=>{
+  const {w,guard}=scene('Deer',180);
+  v.tick(w);
+  assert.ok(Math.abs(guard.x-2.3)<1e-6);
+  const foe=bystander(w,'Stone brute',-170);
+  const before=guard.x;
+  v.tick(w);
+  assert.equal(guard.x,before-4);
+  foe.dead=true;
+  v.tick(w);
+  assert.equal(guard.task.job,'hunt');
+  assert.ok(Math.abs(guard.x-(before-4+2.3))<1e-6);
+});
+
 test('hunting uses the same extended range and preserves a bolt in flight through reload',()=>{
   const {w,guard,target}=scene('Deer',120);
   for(let i=0;i<14;i++)v.tick(w);

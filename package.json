@@ -1,6 +1,6 @@
 {
   "name": "mossvale",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "private": true,
   "description": "An autonomous pixel-art valley for Node.js and the browser",
   "scripts": {"start":"node server.js","test":"node --test tests/*.test.js","build":"node bundle.js"},

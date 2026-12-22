@@ -951,12 +951,14 @@ const Paint=(()=>{
   }
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
+  const defending=a=>a.action==='Defending the village'||a.action==='Running into range';
+  const running=a=>a.move&&((a.fear&&!a.inside)||defending(a));
   function person(a,t){
     if(a.age<13)return youngster(a,t);
     if(a.age<18)ctx.scale(.88,.88);
     const k=a.style%8, [,,shirt,trim]=outfits[k];
     const [hair,light]=a.age>=60?['#9c99a5','#ffefd9']:outfits[a.look??k];
-    const scared=!!a.fear&&!a.inside,run=scared&&a.move;
+    const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=t*(run?16:10),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','water'].includes(a.task.job);
@@ -1005,8 +1007,8 @@ const Paint=(()=>{
     if(a.age>=60){line(4,5,8,5,'#eee0c4');dot(7,6,ink);dot(6,7,'#c4745c')}
     if(k===5)sprite(['....####....','..##oooo##..','.#oyyyyyo#..','.#ooooooo##.','############'],pal,0,-2);
     rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);
-    const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&a.action!=='Defending the village';
-    const armed=k===3&&!scared&&(a.action==='Defending the village'||job==='hunt'||job==='watch');
+    const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!defending(a);
+    const armed=k===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
     if(armed){
       crossbow(a,t,pal);
     }else if(job==='relight'){
@@ -1518,9 +1520,9 @@ const Paint=(()=>{
 
   function heldTorch(a,t,night){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
-    const busy=a.load||a.action==='Defending the village'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
+    const busy=a.load||defending(a)||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
-    const bob=a.move?R(Math.abs(S(t*(a.fear?16:10)))*2):0;
+    const bob=a.move?R(Math.abs(S(t*(running(a)?16:10)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
     if(a.task?.job==='fireworks'&&!a.move&&a.task.igniteAt!==undefined){
       const reach=clamp(1-Math.abs(t-a.task.igniteAt*Vale.step)*2,0,1);

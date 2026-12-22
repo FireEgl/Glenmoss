@@ -53,7 +53,7 @@ test('a family grows through three generations, inherits trades and leaves memor
 });
 
 test('a saved newborn and their family age identically after reloading',()=>{
-  const w=v.create(12345);
+  const w=v.create(2);
   while(!w.stats.births&&w.tick<6000)v.tick(w);
   advance(w,30);
   assert.ok(people(w).some(p=>p.role==='Baby'));

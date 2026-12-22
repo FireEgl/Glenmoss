@@ -703,6 +703,7 @@ const Vale = (() => {
     raid(w,dark(w)?'Dire wolf':'Stone brute',-1);
     return initLanterns(initFamilies(w));
   }
+  const villagerRunSpeed=40;
   function walk(a,x,v,stop=1) {
     a.goal=clamp(x,-edge,edge);
     const d=a.goal-a.x;
@@ -774,6 +775,8 @@ const Vale = (() => {
     a.pitch=Math.atan2(dy-4*rise,Math.max(6,Math.abs(dx)));
     // Measure range before walk() clamps its destination at the valley edge.
     if(Math.abs(dx)>crossbowRange){
+      // Take a full stride so a retreating target can't stay a step
+      // outside firing range by moving before the next aiming check.
       walk(a,target.x,pace,0);
       return false;
     }
@@ -1316,7 +1319,7 @@ const Vale = (() => {
       (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
     if(refuge){
       a.fear.mode='shelter';
-      if(walk(a,refuge.x,40,3))hideIn(w,a);
+      if(walk(a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
       else a.action='Fleeing to cottage '+(refuge.style+1);
     }else if(a.style===3){
       // If trapped, the ranger can still cover the evacuation with the crossbow.
@@ -1335,7 +1338,7 @@ const Vale = (() => {
         a.action='Cowering';
       }else{
         a.fear.mode='run';
-        walk(a,safe,40,2);
+        walk(a,safe,villagerRunSpeed,2);
         a.action='Fleeing the '+a.fear.kind.toLowerCase();
       }
     }
@@ -1634,8 +1637,8 @@ const Vale = (() => {
     }
     if(guard&&foe){
       if(!['deliver','collect'].includes(a.task?.job))a.task=null;
-      a.wait=0;a.action='Defending the village';
-      aimCrossbow(w,a,foe,26,true);
+      a.wait=0;
+      a.action=aimCrossbow(w,a,foe,villagerRunSpeed,true)?'Defending the village':'Running into range';
       return;
     }
     if(a.travel!==undefined){

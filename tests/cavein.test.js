@@ -4,14 +4,20 @@ const assert=require('node:assert/strict');
 const v=require('../src/world');
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 const miner=w=>w.actors.find(a=>a.task?.job==='mine');
+// Pin the mine's own random sequence so events above ground cannot
+// change whether the first loaded ascent is safe.
+function firstHaulCollapse(){
+  const w=v.create(12);
+  w.mine.seed=1439009986;
+  return w;
+}
 function until(w,done,limit=1400){
   while(!done(w)&&limit-->0)v.tick(w);
   assert.ok(done(w),'Expected mine state by tick '+w.tick);
 }
 
 test('a fatal cave-in survives reload, buries only the carried ore and leaves a memorial',()=>{
-  // Seed 12 has a cave-in on the first haul.
-  const w=v.create(12);
+  const w=firstHaulCollapse();
   until(w,w=>miner(w)?.task.phase==='up');
   const p=miner(w),mate=w.actors.find(a=>a.role==='Farmer');
   assert.equal(p.x,v.pitX);
@@ -43,7 +49,7 @@ test('a fatal cave-in survives reload, buries only the carried ore and leaves a 
 });
 
 test('the next miner clears ten layers from above, then returns to the existing tunnel',()=>{
-  let w=v.create(12);
+  let w=firstHaulCollapse();
   until(w,w=>!!w.mine.blockage);
   const {index,y}=w.mine.blockage,dug=w.mine.drives[index].dug;
   const deceased=w.family.graves[0].id;
@@ -75,6 +81,7 @@ test('the next miner clears ten layers from above, then returns to the existing 
 
 test('a safe ascent gets only one roll and retains its outcome at any speed',()=>{
   const w=v.create(12345);
+  w.mine.seed=3346271299;
   until(w,w=>miner(w)?.task.phase==='up');
   const seed=w.mine.seed;
   assert.equal(miner(w).task.caveDepth,undefined);
