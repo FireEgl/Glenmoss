@@ -3,8 +3,23 @@ const GlenmossBackup=(()=>{
   const maxBytes=2*1024*1024;
   // Zero is Fit. Manual zoom levels are quarter steps up to 225%.
   const validZoom=n=>Number.isFinite(n)&&n>=0&&n<=2.25&&Number.isInteger(n*4);
+  function camera(c){
+    if(!Number.isFinite(c?.x)||!Number.isFinite(c.pan)||c.pan<0)return null;
+    const frame={x:c.x,pan:c.pan};
+    if(validZoom(c.mineZoom)&&c.mineZoom>0)frame.mineZoom=c.mineZoom;
+    if(Number.isSafeInteger(c.following)&&c.following>0&&typeof c.kind==='string'){
+      frame.following=c.following;frame.kind=c.kind;
+    }
+    if(Number.isFinite(c.target)&&Number.isFinite(c.clock)&&c.clock>=0&&c.clock<=18&&
+       Number.isSafeInteger(c.index)&&c.index>=0){
+      frame.target=c.target;frame.clock=c.clock;frame.index=c.index;
+    }
+    return frame;
+  }
   function preferences(settings){
     const result={};
+    const frame=camera(settings?.camera);
+    if(frame)result.camera=frame;
     if(validZoom(settings?.zoom))result.zoom=settings.zoom;
     for(const name of ['master','volume','waterfall','effects','wildlife','footsteps']){
       const n=settings?.[name];
@@ -46,6 +61,6 @@ const GlenmossBackup=(()=>{
     simulation.tick(JSON.parse(JSON.stringify(world)));
     return {world,settings:preferences(data.settings)};
   }
-  return {maxBytes,validZoom,write,read};
+  return {maxBytes,validZoom,camera,write,read};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossBackup;

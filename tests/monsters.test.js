@@ -147,13 +147,62 @@ test('all eight species retreat only within one bolt of death, wait in view, the
   }
 });
 
-test('a cornered monster stays in bounds and can be struck down during the cooldown',()=>{
+test('every cornered species turns to fight on both boundaries and can still be killed',()=>{
+  for(const kind of v.monsters)for(const side of [-1,1]){
+    const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w,kind);
+    w.actors=[m,r];r.x=side*541;r.cd=100;m.x=side*570;m.life=3;
+    bolt(w,r,m);v.tick(w);
+    assert.equal(m.retreat,side);
+    for(let i=0;i<45&&r.life===10;i++){
+      v.tick(w);
+      assert.ok(Math.abs(m.x)<=610);
+    }
+    assert.ok(!m.retreat&&!m.returnAt&&!m.refuge);
+    assert.equal(m.attacker,r.id);
+    assert.equal(m.dir,-side);
+    assert.equal(m.life,1);
+    assert.ok(r.life<10,kind);
+    assert.match(m.action,/Fighting back/);
+    assert.equal(w.events.filter(e=>e.msg.includes('cornered')).length,1);
+    bolt(w,r,m);v.tick(w);
+    assert.ok(m.dead&&!w.actors.includes(m));
+    assert.equal(r.story.kills,1);
+  }
+});
+
+test('a quiet edge is safe until the ranger closes in, even across a reload',()=>{
   for(const side of [-1,1]){
     const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
-    w.actors=[m,r];r.x=side*541;r.cd=100;m.x=side*606;m.life=3;
-    bolt(w,r,m);run(w,10);
+    w.actors=[m,r];r.x=side*400;r.cd=100;m.x=side*500;m.life=3;
+    bolt(w,r,m);run(w,55);
     assert.equal(m.x,side*610);
     assert.ok(m.returnAt>w.tick&&!m.dead);
+    const copy=reload(w),[fighter,guard]=copy.actors;
+    guard.x=side*552;
+    v.tick(copy);
+    assert.ok(!fighter.retreat&&Math.abs(fighter.x)<610);
+    assert.equal(fighter.life,1);
+    assert.equal(fighter.attacker,guard.id);
+  }
+});
+
+test('a retreating monster fights a villager blocking its escape in open country',()=>{
+  const w=valley(),m=makeMonster(w);
+  const [shooter,blocker]=w.actors.filter(a=>a.role);
+  w.actors=[m,shooter,blocker];m.x=80;m.life=3;m.cd=0;
+  shooter.x=10;blocker.x=90;
+  bolt(w,shooter,m);v.tick(w);
+  assert.ok(!m.retreat&&blocker.life<10);
+  assert.equal(m.attacker,blocker.id);
+});
+
+test('a monster lying low in a safe spot remains vulnerable',()=>{
+  for(const side of [-1,1]){
+    const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
+    w.actors=[m,r];r.x=side*200;r.cd=100;m.x=side*290;m.life=3;
+    bolt(w,r,m);run(w,125);
+    assert.ok(m.returnAt>w.tick);
+    r.x=m.x-side*70;
     bolt(w,r,m);v.tick(w);
     assert.ok(m.dead&&!w.actors.includes(m));
     assert.equal(r.story.kills,1);

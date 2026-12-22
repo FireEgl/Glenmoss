@@ -45,6 +45,22 @@ test('Fit, all manual zoom stops and a silent master volume survive export',()=>
   }
 });
 
+test('backups keep exact camera coordinates and the active viewing mode',()=>{
+  const w=sim.create(9);
+  for(const camera of [
+    {x:119.375,pan:77.25},
+    {x:-42,pan:122.1,mineZoom:1.25},
+    {x:0,pan:0,following:w.actors[0].id,kind:w.actors[0].kind},
+    {x:-118.619,pan:0,target:-210,index:1,clock:5.87}
+  ]){
+    const prefs={zoom:1.5,camera};
+    assert.deepEqual(backup.read(backup.write(w,prefs),sim).settings,prefs);
+  }
+  assert.equal(backup.camera({x:Infinity,pan:0}),null);
+  assert.equal(backup.camera({x:42,pan:-5}),null);
+  assert.deepEqual(backup.camera({x:42,pan:12,mineZoom:42,following:'a',extra:true}),{x:42,pan:12});
+});
+
 test('incomplete, unrelated and unsafe files are refused before an import',()=>{
   const file=backup.write(sim.create(7),{flash:false,extra:'unrelated',volume:100,footsteps:-1,master:2});
   assert.deepEqual(backup.read(file,sim).settings,{flash:false});

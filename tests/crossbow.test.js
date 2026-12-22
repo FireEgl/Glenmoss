@@ -14,7 +14,7 @@ function scene(kind,x){
   return {w,guard,target};
 }
 
-test('the ranger leaves the old watch post and alternates between both ends of the valley',()=>{
+test('the ranger varies pace, stops and doubles back while still visiting both woods',()=>{
   const w=v.create(34),guard=w.actors.find(a=>a.role==='Ranger');
   w.actors=[guard];
   // A quiet day without other jobs. Give the ranger an older save's watch order.
@@ -23,28 +23,64 @@ test('the ranger leaves the old watch post and alternates between both ends of t
   v.setClockMode(w,'local',new Date('2026-03-01T12:00:00'));
   guard.x=20;
   guard.task={job:'watch',x:20,work:12,label:'Keeping watch'};
-  const ends=[];
-  for(let i=0;i<1900&&ends.length<3;i++){
-    const before=guard.x;
+  const ends=[],paces=new Set(),pauses=new Set();
+  let detours=0;
+  for(let i=0;i<3400&&ends.length<3;i++){
+    const before=guard.x,side=guard.patrolSide;
     v.tick(w);
     assert.ok(Math.abs(guard.x-before)<=2.11);
+    assert.ok(Math.abs(guard.x)<=610);
     if(guard.task){
       assert.equal(guard.task.job,'patrol');
-      assert.equal(guard.action,guard.x>before?'Patrolling east':'Patrolling west');
       assert.ok(guard.move);
-    }else{
-      assert.ok(Math.abs(guard.x)>560&&Math.abs(guard.x)<=610);
+      paces.add(guard.route.pace);
+      if(guard.dir!==guard.patrolSide){
+        detours++;
+        assert.equal(guard.action,'Checking the trail');
+      }else assert.equal(guard.action,guard.x>before?'Patrolling east':'Patrolling west');
+    }else if(guard.wait>0&&Math.abs(guard.x)<550){
+      assert.ok(!guard.move&&guard.x===before);
+      assert.match(guard.action,/Watching|Listening/);
+      pauses.add(guard.x);
+    }
+    if(side&&side!==guard.patrolSide){
+      assert.ok(Math.abs(guard.x)>560);
       ends.push(Math.sign(guard.x));
     }
   }
+  assert.ok(paces.size>10&&pauses.size>=3&&detours>0);
   assert.deepEqual(ends,[-1,1,-1]);
+});
+
+test('old straight patrols acquire waypoints and a resting ranger responds immediately to danger',()=>{
+  const {w,guard,target}=scene('Stone brute',-400);
+  w.food=0;w.forecast=10000;
+  target.raid=false;target.wait=1000;
+  guard.patrolSide=1;
+  guard.task={job:'patrol',x:588,label:'Patrolling east'};
+  v.tick(w);
+  assert.ok(guard.task.x>0&&guard.task.x<190);
+  while(w.tick<500&&guard.wait<=0)v.tick(w);
+  assert.ok(!guard.move&&guard.wait>0);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    const [r,m]=world.actors;
+    m.x=r.x-135;m.warned=world.tick+80;
+    v.tick(world);
+    assert.equal(r.action,'Running into range');
+    assert.equal(r.wait,0);
+    assert.equal(r.dir,-1);
+    world.actors=[r];
+    for(let i=0;i<350;i++)v.tick(world);
+  }
+  assert.equal(JSON.stringify(w),JSON.stringify(copy));
 });
 
 test('an alarm behind the ranger interrupts patrol without losing the destination on reload',()=>{
   const {w,guard,target}=scene('Stone brute',-400);
   v.tick(w);
   const post=guard.task.x;
-  assert.ok(post>560&&guard.move);
+  assert.ok(post>0&&post<190&&guard.move);
   target.warned=w.tick+80;
   v.tick(w);
   assert.equal(guard.action,'Running into range');

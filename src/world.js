@@ -851,7 +851,7 @@ const Glenmoss = (() => {
     if(dark(w))pauseFuneral(w);
     // Previous versions sent even lightly wounded monsters off the map.
     for(const a of w.actors)if(a.group==='monster'&&a.retreat&&a.life>boltDamage){
-      delete a.retreat;a.action='Regrouping';a.move=false;
+      endRetreat(a);a.action='Regrouping';a.move=false;
     }
     // Older saves can contain a daytime lamp round, even while paused.
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
@@ -1134,6 +1134,24 @@ const Glenmoss = (() => {
     }
     a.lastHouse=h.id;
   }
+  const exposed=b=>!b.dead&&!b.down&&!b.hidden&&!b.inside&&!b.depth;
+  function corneringFoe(w,a,attacker){
+    // A quiet boundary is still a refuge. Fight if someone can reach the
+    // monster there, or if a pursuer has caught up to its hiding place.
+    const pinned=edge-a.retreat*a.x<=12;
+    const close=b=>Math.abs(b.x-a.x)<=(pinned?crossbowRange:24);
+    if((pinned||a.returnAt!==undefined)&&attacker&&close(attacker))return attacker;
+    return nearest(w.actors,a.x,b=>{
+      if(!exposed(b)||!(b===attacker||b.group==='person'))return false;
+      const distance=(b.x-a.x)*a.retreat;
+      if(distance>=0&&distance<=18)return true; // The escape route is blocked.
+      if(pinned&&b.style===3&&close(b))return true;
+      return (pinned||a.returnAt!==undefined)&&Math.abs(distance)<=18;
+    });
+  }
+  function endRetreat(a){
+    delete a.retreat;delete a.refuge;delete a.returnAt;
+  }
   function withdraw(w,a,v){
     // Pick one destination inside the playable valley. The same actor stays
     // visible, vulnerable and counted against the population limit throughout.
@@ -1149,7 +1167,7 @@ const Glenmoss = (() => {
       a.action='Lying low · '+Math.ceil((a.returnAt-w.tick)*step)+'s';
       return true;
     }
-    delete a.retreat;delete a.refuge;delete a.returnAt;
+    endRetreat(a);
     return false;
   }
   function roam(w,a,v,range){
@@ -1170,9 +1188,15 @@ const Glenmoss = (() => {
     const [v,range,fly]=species[a.kind];
     const previousAlt=a.alt;
     a.alt=previousAlt+clamp(fly-previousAlt,-5,5);
-    if(a.retreat&&withdraw(w,a,v))return;
-    const attacker=a.attacker===undefined?null:w.actors.find(b=>b.id===a.attacker&&
-      !b.dead&&!b.down&&!b.hidden&&!b.inside&&!b.depth);
+    let attacker=a.attacker===undefined?null:w.actors.find(b=>b.id===a.attacker&&exposed(b));
+    if(a.retreat){
+      const foe=corneringFoe(w,a,attacker);
+      if(foe){
+        endRetreat(a);
+        attacker=foe;a.attacker=foe.id;a.wait=0;
+        log(w,'A cornered '+a.kind.toLowerCase()+' turned on '+foe.kind+'.','shield',a);
+      }else if(withdraw(w,a,v))return;
+    }
     if(!attacker)delete a.attacker;
     const h=nearest(w.houses,a.x,standing);
     const person=nearest(w.actors,a.x,b=>b.group==='person'&&!b.dead&&!b.depth&&!b.inside&&!b.down&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
@@ -1465,6 +1489,43 @@ const Glenmoss = (() => {
     wander(w,a,v,range,fly?'Fluttering':hunter?'Prowling':k==='Frog'?'Hopping':'Foraging');
   }
 
+  function planPatrol(w,a){
+    // A private stream of random numbers keeps patrol choices reproducible
+    // across saves without drawing from the weather and wildlife sequence.
+    const r=a.route??={seed:(w.seed^Math.imul(a.id,7919))>>>0};
+    const side=a.patrolSide??=(a.x>0?-1:1);
+    r.end??=side*(edge-14-Math.floor(rand(r)*34));
+    if(r.x===undefined){
+      // Check a short stretch behind us occasionally, then make forward
+      // progress again. Never chain detours or turn beyond the map.
+      const ahead=(r.end-a.x)*side;
+      r.detour=!!r.visited&&!r.detour&&ahead>70&&side*a.x>60-edge&&rand(r)<.24;
+      const distance=r.detour?-(18+rand(r)*38):Math.min(ahead,66+rand(r)*122);
+      r.x=a.x+side*distance;
+      r.pace=15+rand(r)*6;
+    }
+    const label=r.detour?'Checking the trail':r.x>a.x?'Patrolling east':'Patrolling west';
+    a.task={job:'patrol',x:r.x,label};
+  }
+  function patrol(a){
+    const r=a.route;
+    if(!walk(a,r.x,r.pace*(a.hunger>=99?.81:1)))return;
+    const end=Math.abs(a.x-r.end)<=1;
+    if(end){
+      a.patrolSide=-a.patrolSide;
+      delete r.end;
+    }
+    if(end||r.detour||rand(r)<.52){
+      a.wait=.9+rand(r)*2.6;
+      if(end||rand(r)<.5)a.dir=-a.dir;
+      a.action=Math.abs(a.x-16)<50?'Watching the stream':
+        Math.abs(a.x)>340?'Watching the tree line':'Listening for trouble';
+    }
+    r.visited=!end;
+    delete r.x;
+    a.task=null;
+  }
+
   // A plant, tree or construction site belongs to one worker at a time.
   function choose(w,a){
     const open=b=>!w.actors.some(p=>p.task?.id===b.id);
@@ -1477,11 +1538,7 @@ const Glenmoss = (() => {
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
         a.task={job:'fish',x:4,label:'Fishing for trout'};return;
       }
-      // Keep the destination separate from facing and the current job. A fight,
-      // meal or lantern round can send the ranger in the opposite direction.
-      a.patrolSide??=a.x>0?-1:1;
-      a.task={job:'patrol',x:a.patrolSide*(edge-22),label:a.patrolSide>0?'Patrolling east':'Patrolling west'};
-      return;
+      return planPatrol(w,a);
     }
     const ruin=w.houses.find(h=>h.burnedAt!==undefined&&open(h));
     const site=ruin||w.houses.find(h=>h.build<10);
@@ -2002,10 +2059,11 @@ const Glenmoss = (() => {
     if(w.court&&attendWedding(w,a))return;
     if(a.wait>0){a.move=false;return}
     if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
-    // In older saves the ranger may still be assigned to the central watch post.
-    if(!a.task||guard&&a.task.job==='watch')choose(w,a);
+    // Replace older stationary watch orders and fixed end-to-end patrols.
+    if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route))choose(w,a);
     const t=a.task;
     a.action=t.label;
+    if(t.job==='patrol'){patrol(a);return}
     if(t.job==='mine'){mineWork(w,a);return}
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
@@ -2021,11 +2079,6 @@ const Glenmoss = (() => {
       if(['sow','reap','tend','water'].includes(t.job))a.action='Heading to the fields';
       if(t.job==='fell')a.action='Looking for timber';
       if(t.job==='repair'||t.job==='build')a.action='Heading to the worksite';
-      return;
-    }
-    if(t.job==='patrol'){
-      a.patrolSide=-a.patrolSide;
-      a.task=null;
       return;
     }
     a.dir=Math.sign(t.x-a.x)||a.dir;

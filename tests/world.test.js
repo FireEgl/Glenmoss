@@ -53,8 +53,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 });
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
-  const w=v.create(59), seasons=new Set(), weather=new Set(), kinds=new Set();
-  w.mine.seed=433; // Two late cave-ins, independent of the weather and wildlife.
+  const w=v.create(6), seasons=new Set(), weather=new Set(), kinds=new Set();
   let peakResidents=0,collapses=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
@@ -80,8 +79,7 @@ test('ecosystem remains active through a full seasonal cycle and every species a
   assert.ok(collapses>=2&&w.stats.deaths>=collapses);
   assert.ok(peakResidents>3);
   assert.ok(w.actors.some(p=>p.role&&p.age>=18));
-  // With the ranger intercepting raids in the woods this valley's first
-  // injury and last rare monster now occur in the following two years.
+  // Allow extra seasons for rare encounters if the patrol intercepts a raid.
   const allSeen=()=>[...v.animals,...v.monsters].every(k=>kinds.has(k));
   for(let i=0;i<2*26500&&(!w.stats.injuries||!allSeen());i+=50){
     run(w,50);
@@ -122,7 +120,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(3);
+  const w=v.create(16);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -153,6 +151,19 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   // Work on a second cottage may wait for the damaged roof to be fixed.
   for(let i=0;i<4000&&w.houses[1].build<10;i++)v.tick(w);
   assert.equal(w.houses[1].build,10);
+});
+
+test('a cottage lost during an early storm is rebuilt even while the ranger patrols',()=>{
+  const w=v.create(3),home=w.houses[0];
+  for(let i=0;i<2000&&home.burnedAt===undefined;i++)v.tick(w);
+  assert.equal(home.health,0);
+  assert.equal(home.build,0);
+  const lost=home.burnedAt;
+  for(let i=0;i<5000&&home.build<10;i++)v.tick(w);
+  assert.ok(w.tick-lost>=1000);
+  assert.equal(home.health,100);
+  assert.equal(home.build,10);
+  assert.equal(home.burnedAt,undefined);
 });
 
 test('a monster interrupts work, triggers flight and keeps a worker in shelter until the alarm passes',()=>{

@@ -58,7 +58,7 @@ The file stays on your device. These controls are available in the standalone an
 | F | Toggle full screen |
 | Escape | Close a panel or stop following |
 
-Your browser remembers the zoom level you choose, including **Fit**, across refreshes. Fit adjusts to the current window size. A temporary trip to the mine leaves your preferred zoom alone. Press **0** to reset the saved zoom to 100%.
+Your browser remembers where you were looking when you refresh, including horizontal position, depth and zoom. If you were following someone, the camera follows them again if they're still in the valley. Mine view and the roaming camera also resume. **Fit** adjusts to the current window size. Press **0** to return to the village at 100% zoom.
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
@@ -124,13 +124,13 @@ Monsters also eat crops and attack the village. An exclamation mark appears over
 
 The chances of nighttime raids and roaming monsters depend on the cottages. Each fully intact cottage contributes one sixth of the original spawn chance. Three give half the original chance and six restore it. Damage reduces a cottage’s contribution in proportion to its remaining health. Burning, breached, ruined and unfinished cottages contribute nothing. If the last safe cottage falls, new arrivals stop. Monsters already in the valley stay. Check **Journal → Village** to see the current percentage.
 
-Between jobs, the ranger patrols from the western woods to the eastern woods and back. After an interruption, the ranger remembers which side to visit next.
+Between jobs, the ranger covers both woods at a changing pace, sometimes doubling back to check a trail or stopping to watch the stream and tree line. An alarm can interrupt a stop immediately. The ranger remembers the next waypoint through interruptions and reloads.
 
 The ranger sprints toward a monster until it comes within 120 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 
 When hit, a monster turns on whoever hurt it, even if it intercepted a shot meant for someone else. It prioritizes the attacker over nearby prey and cottages until the attacker falls, hides or gets away underground.
 
-A crossbow bolt deals two damage. At **one or two health points**, a wounded monster breaks off and retreats up to 280 world pixels, stopping at the valley boundary. It stays visible and vulnerable. Select it to follow its health and watch the countdown. After 30 simulation seconds of lying low, it goes after the attacker again if it can, or resumes its usual routine. Monsters never regain health. The ranger can still shoot a retreating monster within range.
+A crossbow bolt deals two damage. At **one or two health points**, a wounded monster retreats up to 280 world pixels and stays in the valley. If someone blocks its escape, catches it in hiding or pins it against the valley edge, it turns to fight. A monster that makes it to safety lies low for 30 simulation seconds, then goes after the attacker again if it can. Select it to see the countdown. Monsters never regain health. The ranger can still shoot a retreating monster within range.
 
 Crossbow bolts follow a fixed path once fired. The first exposed creature in the way takes the hit, even during a hunt. A villager can be wounded, an animal can be killed and another monster can shield the target. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 

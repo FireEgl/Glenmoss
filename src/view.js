@@ -114,6 +114,7 @@
   let fitZoom=0;
   const fitted=()=>world.width===valleyWidth;
   let baseline=0,verticalPan=0,atMine=false,beforeMine=1;
+  let cameraReady=false;
   const sx=x=>((x-cam)/world.width+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/world.height;
   function desiredBaseline(){
     const h=world.height;
@@ -136,6 +137,42 @@
       zoom=1;target=Glenmoss.pitX;mineMode(true);
     }
     resize();
+  }
+  function saveCamera(){
+    if(!cameraReady||popout||reloading)return;
+    // Keep the visible center and depth in world units, independent of the
+    // display's pixel density. A temporary mine view has its own magnification.
+    const c={x:cam,pan:fitted()?0:Math.max(0,world.height*.741-baseline)};
+    if(atMine)c.mineZoom=zoom;
+    const actor=observe();
+    if(actor){c.following=actor.id;c.kind=actor.kind}
+    if($('#roam').checked){
+      c.target=target;c.clock=Math.max(0,roamClock);c.index=roamIndex;
+    }
+    // Dragging away from the shaft turns the current scale into a manual
+    // view. Keep the old zoom for B only while the mine is still selected.
+    const scale=atMine?beforeMine:fitted()?viewSettings.zoom:zoom;
+    if(viewSettings.zoom===scale&&JSON.stringify(viewSettings.camera)===JSON.stringify(c))return;
+    viewSettings.zoom=scale;
+    viewSettings.camera=c;
+    store('settings',viewSettings);
+  }
+  function restoreCamera(){
+    // Wait for the first server snapshot before resolving a followed actor.
+    if(cameraReady||!ready)return;
+    cameraReady=true;
+    const c=GlenmossBackup.camera(viewSettings.camera);
+    if(!c)return;
+    const actor=w.actors.find(a=>a.id===c.following&&a.kind===c.kind);
+    if(c.mineZoom){
+      beforeMine=zoom;zoom=c.mineZoom;mineMode(true);
+    }else if(actor)follow(actor);
+    else verticalPan=c.pan;
+    resize();
+    cam=target=bounds(c.x);
+    if($('#roam').checked&&c.target!==undefined){
+      target=bounds(c.target);roamClock=c.clock;roamIndex=c.index;
+    }
   }
   const toWorld=x=>cam+(x/innerWidth-.5)*world.width;
   function note(msg,delay=2450){
@@ -172,7 +209,7 @@
       }
       if(!ready)lastCollapse=fresh.mine.blockage?.t;
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
-      w=fresh;ready=true;dirty=true;
+      w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp)fraction=0;
       if(hasError)note('Reconnected to Glenmoss');
       hasError=false;update();
@@ -360,6 +397,7 @@
     $('#transfer').hidden=false;
     undo.hidden=!saved('previous',null);
     $('#exportWorld').onclick=()=>{
+      saveCamera();
       const text=GlenmossBackup.write(w,viewSettings);
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
@@ -372,6 +410,7 @@
       const backup=GlenmossBackup.read(text,Glenmoss);
       const day=Glenmoss.day(backup.world);
       if(!confirm('Load Day '+day+' and its settings in this browser? Your current world will be kept as the previous world.'))return;
+      saveCamera();
       const previous=GlenmossBackup.write(w,viewSettings);
       try{
         localStorage.setItem('glenmoss.previous',previous);
@@ -807,7 +846,7 @@
   $('#reveal').onclick=()=>{setUIHidden(false);$('#hideView').focus()};
   if(window.name==='GlenmossWatch')$('#pop').hidden=true;
   $('#pop').onclick=()=>{
-    persist();
+    saveCamera();persist();
     const child=window.open(location.href,'GlenmossWatch','popup,width=920,height=538,resizable=yes');
     if(child){
       child.focus();closePanels();
@@ -1034,7 +1073,10 @@
     if(frame++%5===0){update();tooltip()}
     if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,world.width);
   }
-  resize();update();
+  resize();restoreCamera();update();
+  // Save on refresh even when paused. Checkpoint moving views sparingly.
+  setInterval(()=>{if(!document.hidden)saveCamera()},1000);
+  addEventListener('pagehide',saveCamera);
   setInterval(checkCalendar,1000);
   if(connected){sync();setInterval(()=>sync(),4000)}
   else {
@@ -1042,7 +1084,7 @@
   }
   addEventListener('visibilitychange',()=>{
     mixAudio();
-    if(document.hidden)persist();else if(connected)sync();else checkCalendar();
+    if(document.hidden){saveCamera();persist()}else if(connected)sync();else checkCalendar();
     last=performance.now();dirty=true;
   });
   requestAnimationFrame(loop);
