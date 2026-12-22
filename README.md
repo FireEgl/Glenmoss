@@ -88,7 +88,9 @@ At midnight starting Day 100, Day 200 and every hundredth day after that, villag
 
 The fireworks leave a record in **Journal → Events**. Use **Action sounds** to adjust their volume. Turning off **Lightning and firework flashes** keeps the colored trails and removes the extra light from each burst.
 
-Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All five channels go quiet when you pause or switch tabs.
+Sound starts muted. Choose the speaker or press M to listen. If you leave sound on, Glenmoss resumes it on your first tap, click or keypress after reloading. If your browser holds playback until a later interaction, tap the valley again. You can leave **Buffered ambience** at your preferred setting.
+
+Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All five channels go quiet when you pause or switch tabs.
 
 **Master volume** adjusts all five channels together, including buffered sounds. It starts at 100% and remembers your setting. Set it to zero for silence, then raise it to hear the same mix again.
 

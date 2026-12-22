@@ -935,7 +935,7 @@
     }
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
-  let audio=null,muted=true;
+  let audio=null,muted=true,soundHint;
   const master=$('#master');
   master.value=(viewSettings.master??1)*100;
   const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife'),$('#footsteps')];
@@ -958,6 +958,16 @@
     audio?.setVolumes(...volumes);
     audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready,master.valueAsNumber/100);
   }
+  function resumeAudio(){
+    // A blocked resume can stay pending indefinitely. Inspect the mixer itself
+    // on the next gesture, even if the previous promise hasn't settled.
+    audio.resume().catch(()=>{}); // A browser refusal doesn't change the saved opt-in.
+    clearTimeout(soundHint);
+    if(audio.needsResume())soundHint=setTimeout(()=>{
+      if(!muted&&!document.hidden&&!popout&&!w.paused&&audio.needsResume())
+        note('Tap the valley to resume sound.');
+    },2500);
+  }
   function setSound(on){
     if(on){
       try{
@@ -976,7 +986,8 @@
     }
     muted=!on;viewSettings.sound=on;
     store('settings',viewSettings);mixAudio();
-    if(on)audio.resume().catch(()=>{setSound(false);note('Click the speaker to enable sound')});
+    if(on)resumeAudio();
+    else clearTimeout(soundHint);
     setButton($('#sound'),muted?'mute':'sound',muted?'Turn sound on':'Mute','M');
     $('#sound').setAttribute('aria-pressed',String(on));
   }
@@ -1001,11 +1012,18 @@
     saveVolumes();
     setSound(master.valueAsNumber>0&&volumes.some(Boolean));
   });
-  if(viewSettings.sound){
-    document.addEventListener('pointerdown',e=>{
-      if(muted&&viewSettings.sound&&!e.target.closest('#sound'))setSound(true);
-    },{once:true});
+  function audioGesture(e){
+    if(!viewSettings.sound||document.hidden||popout||!master.valueAsNumber)return;
+    // Leave the speaker and M to their own toggle handlers.
+    if(e.composedPath().includes($('#sound'))||e.key?.toLowerCase()==='m'||e.repeat)return;
+    if(muted)setSound(true);
+    else if(audio.needsResume())resumeAudio();
   }
+  // Touch can grant playback permission only when the finger lifts. A click
+  // also covers mouse input and browsers that wait for the completed tap.
+  document.addEventListener('touchend',audioGesture,{passive:true});
+  document.addEventListener('click',audioGesture,true);
+  document.addEventListener('keydown',audioGesture);
   let last=performance.now(),nextFrame=last,frame=0,roamIndex=0;
   function loop(now){
     requestAnimationFrame(loop);

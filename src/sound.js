@@ -929,8 +929,11 @@ function createGlenmossAudio(onFallback=()=>{}){
     }
   }
   let weatherVolume,actionVolume,waterVolume=0,wildlifeVolume,footVolume,enabled;
+  // Buffered ambience alone deliberately leaves the real-time mixer asleep.
+  const mediaOnly=()=>buffered&&!actionVolume&&!footVolume;
   return {
-    resume:()=>buffered&&!actionVolume&&!footVolume?ctx.suspend():ctx.resume(),
+    needsResume:()=>!mediaOnly()&&ctx.state!=='running',
+    resume:()=>mediaOnly()?ctx.suspend():ctx.resume(),
     setBuffered,
     setVolumes(a,b,water=a,wild=a,feet=Math.min(.15,b)){
       if(buffered===undefined)setBuffered(false);

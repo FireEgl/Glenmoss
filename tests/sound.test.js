@@ -38,6 +38,26 @@ function recorder(overrides={}){
   return {ctx,audio,times,sources,curves,panners};
 }
 
+test('a suspended mixer can be retried even with a resume pending from an earlier gesture',async()=>{
+  const {audio,ctx,sources}=recorder();
+  const loops=sources.slice();
+  ctx.state='suspended';
+  let release;
+  ctx.resume=()=>new Promise(resolve=>{release=resolve});
+  const pending=audio.resume();
+  assert.equal(audio.needsResume(),true);
+  ctx.resume=async()=>{ctx.state='running'};
+  await audio.resume();
+  assert.equal(audio.needsResume(),false);
+  release();await pending;
+  ctx.state='interrupted';
+  assert.equal(audio.needsResume(),true);
+  await audio.resume();
+  assert.equal(audio.needsResume(),false);
+  assert.deepEqual(sources,loops);
+  assert.ok(loops.every(source=>!source.stopped));
+});
+
 test('master gain scales the complete output without restarting sources or changing channel levels',()=>{
   const {audio,sources,panners}=recorder();
   const water=sources[0].output,mix=water.output;
@@ -262,6 +282,7 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   audio.setVolumes(.55,0,0,0);
   await audio.resume();
   assert.equal(ctx.state,'suspended');
+  assert.equal(audio.needsResume(),false,'buffered weather can play while the mixer sleeps');
   audio.scene({weather:'Rain',tick:30});
   await new Promise(resolve=>setImmediate(resolve));
   const playing=()=>tracks.filter(t=>!t.paused);
@@ -300,12 +321,14 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   assert.ok(!urls.has(frog.src));
   ctx.resume=()=>{ctx.state='running'};
   audio.setVolumes(0,0,0,0,.15);
+  assert.equal(audio.needsResume(),true,'footsteps need the mixer');
   await audio.resume();
   assert.equal(ctx.state,'running');
   audio.setVolumes(0,0,0,.6,0);
   await audio.resume();
   assert.equal(ctx.state,'suspended');
   audio.setBuffered(false);
+  assert.equal(audio.needsResume(),true,'standard wildlife needs the mixer');
   assert.equal(playing().length,0);
   assert.equal(urls.size,0);
 });
