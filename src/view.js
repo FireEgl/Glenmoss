@@ -224,7 +224,17 @@
     Object.assign(w,settings);update();dirty=true;
     if(connected)sync(settings);else persist();
   }
-  const clockLock=$('#clockLock');
+  const clockLock=$('#clockLock'),timeLock=$('#timeLock');
+  for(const canvas of [$('#lockIcon'),$('#heldClock')])pixels(canvas,[
+    '.....www.....','....wbbbw....','...wb...wb...','...wb...wb...',
+    '...wb...wb...','..yyyyyyyyy..','.ywwwwwwwwwy.','.yyyyybyyyyg.',
+    '.yyyybbbyyyg.','.yyyyybyyyyg.','.yyyyybyyyyg.','.yyyyyyyyyyg.','..ggggggggg..'
+  ],{w:'#fff6da',b:'#7695b5',y:'#ffda72',g:'#d6923b'});
+  timeLock.onchange=()=>{
+    if(connected){sync({timeLock:timeLock.checked});return}
+    Glenmoss.setTimeLock(w,timeLock.checked);
+    dirty=true;update();persist();
+  };
   pixels($('#clockIcon'),[
     '....yyyyy....','..yywwwwwyy..','.ywwwwbwwwwy.','.ywwwbwwwwwy.',
     'ywwwwbwwwwwwo','ywwwwwbwwwwwo','ywbwwwbbbbwbo','ywwwwwwwwwwwo',
@@ -277,7 +287,7 @@
   }
   function openZones(){
     const device=deviceZone();
-    zoneTime=w.localClock?new Date(w.localClock.utc*1000):new Date();
+    zoneTime=w.localClock&&!w.timeLock?new Date(w.localClock.utc*1000):new Date();
     offsets.clear();
     const regions=Intl.supportedValuesOf?.('timeZone')||[
       ...Object.keys(zoneAliases),'Europe/London','Europe/Berlin','America/Toronto','America/Phoenix',
@@ -671,18 +681,24 @@
       note(blockage.name+' died in a mine collapse.',4500);
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
-    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason;
+    const locked=!!w.timeLock;
+    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
       clockLock.checked=!!w.localClock;
+      timeLock.checked=locked;
+      $('#heldClock').hidden=!locked;
+      $('#time').classList.toggle('locked',locked);
+      $('#lockStatus').textContent=locked?'Held at '+current+' · Day '+Glenmoss.day(w):'Life and weather continue';
       $('#zoneControls').hidden=!w.localClock&&!w.realSeason;
       if($('#zoneControls').hidden)closeZones();
       $('#zoneName').textContent=w.timeZone?city(w.timeZone):'Automatic';
       zoneButton.title=w.timeZone||zone||'Device time';
       const source=w.timeZone&&w.localClock?offsetLabel(w.timeZone,new Date(w.localClock.utc*1000)):zone?city(zone):'Device clock';
-      $('#clockStatus').textContent=w.localClock?current+' · '+source:'3m 36s per day at 1×';
-      $('#time').title=w.localClock?(zone||'Local time'):'Valley time';
+      $('#clockStatus').textContent=locked?(w.localClock?'On unlock · '+(zone?city(zone):'Device clock'):'On unlock · Valley time'):
+        w.localClock?current+' · '+source:'3m 36s per day at 1×';
+      $('#time').title=locked?'Time locked':w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
       setButton($('#pause'),w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));

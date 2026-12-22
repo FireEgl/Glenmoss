@@ -32,6 +32,9 @@ h1,h2{font:normal 37px/.9 Jersey,monospace;margin:0;letter-spacing:.15px}
 h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #logo{width:40px;height:40px}
 #day,#time{font-size:16px;letter-spacing:.05px;white-space:nowrap}
+#time.locked{color:var(--gold)}
+#heldClock{margin-left:-5px}
+@media(max-width:460px){#heldClock{display:none}}
 #weather{margin-left:7px}
 #skyIcon{width:26px;height:26px}
 .tools{right:var(--gap);top:var(--gap);gap:10px}
@@ -426,6 +429,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <span id="day">Day 1</span>
     <div id="weather" title="Clear"><canvas width="20" height="20" class="pixel" id="skyIcon"></canvas></div>
     <time id="time">8:00 AM</time>
+    <canvas id="heldClock" width="13" height="13" role="img" aria-label="Time locked" hidden></canvas>
   </header>
   <button class="surface" id="threat" hidden title="Follow the attacking monster">
     <canvas id="raider" class="pixel" width="32" height="32"></canvas><span id="danger"></span><span data-icon="arrow"></span>
@@ -474,6 +478,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
       </div>
     </div>
+    <div class="calendar">
+      <label>
+        <canvas class="pixel" id="lockIcon" width="13" height="13" aria-hidden="true"></canvas>
+        <span>Lock current time<small id="lockStatus">Life and weather continue</small></span>
+        <input type="checkbox" id="timeLock" aria-label="Lock current time" aria-describedby="lockStatus">
+      </label>
+    </div>
     <div class="calendar" id="seasonControls">
       <label>
         <canvas class="pixel" id="seasonIcon" width="13" height="13" aria-hidden="true"></canvas>
@@ -500,7 +511,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.27.0</footer>
+    <footer id="version">Glenmoss v1.28.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -535,11 +546,17 @@ const Glenmoss = (() => {
   // calendar events switch clocks. Keep exact seconds when switching back.
   const daySeconds=86400,secondsPerTick=3600*step/hour;
   const cycleSeconds=w=>8*3600+w.tick*secondsPerTick;
-  const clockSeconds=w=>w.localClock?.seconds??(cycleSeconds(w)+(w.clockOffset||0));
+  const clockSeconds=w=>w.timeLock?.seconds??w.localClock?.seconds??(cycleSeconds(w)+(w.clockOffset||0));
   const time=w=>(clockSeconds(w)%daySeconds)/3600;
   const day=w=>1+Math.floor(clockSeconds(w)/daySeconds);
   const dawn=5.6, nightfall=18.6;
   const dark = w => time(w) >= nightfall || time(w) < dawn;
+  // Long phases can span many lifetimes. Measure continuous daylight or
+  // darkness in work ticks, whether the sky is locked or moving in real time.
+  const nightHours=24-(nightfall-dawn);
+  const normalNight=Math.round(nightHours*hour/step),normalDay=Math.round((24-nightHours)*hour/step);
+  const extended=w=>w.phaseStart!==undefined&&w.tick-w.phaseStart>=(dark(w)?normalNight:normalDay);
+  const daylightLeft=w=>w.timeLock?Infinity:(nightfall-time(w))*(w.localClock?3600*w.speed:hour);
   const wet = w => ['Rain','Storm','Snow'].includes(w.weather);
   // An explicit zone applies to both calendar settings. Without one the
   // standalone clock follows the device and Node uses the enabling browser.
@@ -577,31 +594,58 @@ const Glenmoss = (() => {
     else w.timeZone=zone;
     refreshSeason(w,now);
   }
+  function setTimeLock(w,locked,now=new Date()){
+    if(locked===!!w.timeLock)return;
+    if(locked){
+      if(w.localClock)refreshClock(w,now);
+      w.timeLock={seconds:clockSeconds(w),wick:wickTick(w)};
+      w.phaseStart??=w.tick;
+      // Let a show already in flight finish, but wait for a real midnight
+      // before gathering the villagers for the next one.
+      if(w.festival&&(w.festival.t===undefined||w.festival.t>w.tick))delete w.festival;
+      return;
+    }
+    const {seconds,wick}=w.timeLock;
+    delete w.timeLock;
+    if(w.localClock){
+      // Rejoin today's wall clock as a fresh sync. No skipped midnights,
+      // fireworks or fuel charges for the interval spent locked.
+      w.localClock.utc=Math.floor(now.getTime()/1000);
+      setClockMode(w,'local',now,w.localClock.zone);
+    }else resumeCycle(w,seconds,wick);
+  }
+  function resumeCycle(w,seconds,wick){
+    delete w.phaseStart;
+    w.clockOffset=seconds-cycleSeconds(w);
+    const shift=w.tick-wick;
+    for(const l of lanterns(w,true))if(l.lit){l.litAt+=shift;l.burnAt+=shift}
+    delete w.localClock;
+  }
   function setClockMode(w,mode,now=new Date(),zone=w.timeZone??null){
     if(mode!=='local'&&mode!=='cycle')throw new RangeError('Unknown clock mode');
     const reading=mode==='local'?localReading(now,zone):null;
     if(w.localClock)refreshClock(w,now);
     if(mode==='cycle'){
       if(!w.localClock)return;
-      w.clockOffset=clockSeconds(w)-cycleSeconds(w);
-      // Preserve the remaining fuel of every wick on the simulation clock.
-      const shift=w.tick-wickTick(w);
-      for(const l of lanterns(w,true))if(l.lit){l.litAt+=shift;l.burnAt+=shift}
+      if(w.timeLock){delete w.localClock;return}
       if(w.festival&&w.festival.t===undefined)delete w.festival;
-      delete w.localClock;
+      resumeCycle(w,clockSeconds(w),wickTick(w));
       return;
     }
     const {date,seconds}=reading,night=dark(w);
     w.localClock={zone,date,utc:Math.floor(now.getTime()/1000),
-      seconds:(day(w)-1)*daySeconds+seconds,burnSeconds:w.localClock?.burnSeconds??w.tick*secondsPerTick};
+      seconds:w.timeLock?.seconds??((day(w)-1)*daySeconds+seconds),
+      burnSeconds:w.localClock?.burnSeconds??wickTick(w)*secondsPerTick};
     delete w.clockOffset;
+    w.phaseStart??=w.tick;
+    if(w.timeLock)return;
     if(w.festival?.t>w.tick)delete w.festival;
     localFireworks(w);
     transitionLight(w,night);
   }
   function refreshClock(w,now=new Date()){
     const c=w.localClock,utc=Math.floor(now.getTime()/1000);
-    if(!c||c.utc===utc)return false;
+    if(!c||w.timeLock||c.utc===utc)return false;
     const night=dark(w),before=season(w),{date,seconds}=localReading(now,c.zone);
     // Count civil midnights, including on 23- and 25-hour days. Lanterns
     // consume fuel by elapsed time, even across the repeated hour in autumn.
@@ -674,7 +718,7 @@ const Glenmoss = (() => {
     return -21;
   }
   function stamp(w){
-    return w.localClock||w.clockOffset?{t:w.tick,day:day(w),hour:time(w)}:{t:w.tick};
+    return w.timeLock||w.localClock||w.clockOffset?{t:w.tick,day:day(w),hour:time(w)}:{t:w.tick};
   }
   function log(w,msg,icon='leaf',at=null){
     w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
@@ -767,6 +811,7 @@ const Glenmoss = (() => {
       checkFieldwork(w,p);
     }
     for(const g of w.family.graves)if(!g.story)recoverStory(w,g);
+    if(dark(w))archiveGraves(w);
     return w;
   }
   function vacantTrade(people){
@@ -843,17 +888,25 @@ const Glenmoss = (() => {
   }
   function archiveGraves(w){
     const {graves,archive}=w.family;
-    for(let i=graves.length-1;i>=3;i--)if(!graves[i].pending){
+    for(let i=graves.length-1;i>=3;i--){
+      // In a very long night the cemetery can fill many times over. Save
+      // the biographies as usual and remember everyone together at dawn.
+      if(graves[i].pending){
+        if(!dark(w))continue;
+        w.family.sharedLosses=(w.family.sharedLosses||0)+1;
+        delete graves[i].pending;
+      }
       const [g]=graves.splice(i,1);
       archive.unshift(g);
       archive.length=Math.min(32,archive.length);
     }
   }
+  const funeralWalk=f=>f.shared?'Going to the village memorial':'Going to '+f.name+'’s funeral';
   function pauseFuneral(w){
     if(!w.funeral)return;
     // Keep the grave pending. Clear poses immediately, even when the local
     // clock changes at dusk while the simulation is paused.
-    for(const p of w.actors)if(w.funeral.spots.includes(p.id)&&(p.vigil||p.action==='Going to '+w.funeral.name+'’s funeral')){
+    for(const p of w.actors)if(w.funeral.spots.includes(p.id)&&(p.vigil||p.action===funeralWalk(w.funeral))){
       delete p.vigil;
       p.move=false;p.action='Leaving the graveside';
     }
@@ -873,6 +926,10 @@ const Glenmoss = (() => {
       !w.actors.some(m=>hostile(m)&&m.x>Math.min(g.x,a.x)-56&&m.x<Math.max(g.x,a.x)+56));
     if(!eligible.length){delete w.funeral;return}
     const f=w.funeral??={id:g.id,x:g.x,name:g.name,start:w.tick,spots:[],quiet:0};
+    if(w.family.sharedLosses&&!f.shared){
+      f.shared=w.family.graves.filter(b=>b.pending&&(b.foundAt??b.t)+12<=w.tick).map(b=>b.id);
+      f.name=(w.family.sharedLosses+f.shared.length)+' villagers';
+    }
     // Keep places stable while people arrive from opposite ends of the valley.
     f.spots=f.spots.map(id=>eligible.some(p=>p.id===id)?id:null);
     for(const p of eligible)if(!f.spots.includes(p.id)){
@@ -883,12 +940,15 @@ const Glenmoss = (() => {
     if(!present.length){f.quiet=0;return}
     if(present.length===eligible.length||w.tick-f.start>380)f.quiet++;
     if(f.quiet<70)return;
-    delete g.pending;delete w.funeral;
-    g.flowers=true;
-    for(const p of present)memory(w,p,'Mourned '+g.name+' at the graveside.','memorial');
-    const text='The village gathered to mourn '+g.name+'.';
+    delete w.funeral;
+    if(f.shared)delete w.family.sharedLosses;
+    for(const b of w.family.graves)if(b===g||f.shared?.includes(b.id)){
+      delete b.pending;b.flowers=true;
+    }
+    for(const p of present)memory(w,p,'Mourned '+f.name+' at the graveside.','memorial');
+    const text='The village gathered to mourn '+f.name+'.';
     remember(w,text,g,'memorial');
-    chapter(w,'Farewell to '+g.name,present.map(p=>p.kind).join(', ')+' · At the graveside','memorial',g);
+    chapter(w,'Farewell to '+f.name,present.map(p=>p.kind).join(', ')+' · At the graveside','memorial',g);
     archiveGraves(w);
   }
   function attendFuneral(w,a){
@@ -899,7 +959,7 @@ const Glenmoss = (() => {
     if(walk(a,x,28,1)){
       a.dir=-side;a.vigil=f.id;
       a.action='Mourning '+f.name;
-    }else a.action='Going to '+f.name+'’s funeral';
+    }else a.action=funeralWalk(f);
     return true;
   }
   function newBaby(w,a,b,h){
@@ -932,7 +992,7 @@ const Glenmoss = (() => {
       !['mine','douse','collect','rescue'].includes(p.task?.job);
     const f=w.family;
     if(!w.court&&w.tick<f.nextCourt)return;
-    const safe=!dark(w)&&w.weather!=='Storm'&&homes.length&&!w.houses.some(h=>h.fire);
+    const safe=(!dark(w)||extended(w))&&w.weather!=='Storm'&&homes.length&&!w.houses.some(h=>h.fire);
     if(w.court){
       const c=w.court,[a,b]=c.pair.map(id=>people.find(p=>p.id===id));
       if(!safe||!a||!b||!available(a)||!available(b)||w.tick>=c.until||!homes.some(h=>h.id===c.home)){
@@ -975,7 +1035,7 @@ const Glenmoss = (() => {
     const [a,b]=f.match.pair.map(id=>people.find(p=>p.id===id));
     if(!a||!b){delete f.match;return}
     if(w.wood&&w.houses.some(h=>h.build===9&&h.burnedAt===undefined))return;
-    if(!safe||time(w)>17.5||w.tick-f.match.since<270||!available(a)||!available(b))return;
+    if(!safe||(!dark(w)&&daylightLeft(w)<1.1*hour)||w.tick-f.match.since<270||!available(a)||!available(b))return;
     const h=nearest(homes,(a.x+b.x)/2);
     if(w.actors.some(m=>hostile(m)&&Math.abs(m.x-h.x)<112))return;
     w.court={pair:[a.id,b.id],home:h.id,x:h.x+5,until:w.tick+420};
@@ -1048,11 +1108,13 @@ const Glenmoss = (() => {
   function childhood(w,a,home){
     const house=w.houses.find(h=>h.id===a.nursery&&safeHome(h))||home;
     if(house)a.nursery=house.id;
-    if(house&&(a.age<2||dark(w)||wet(w))){
+    const meal=extended(w)&&a.hunger>72&&w.food;
+    if(house&&(a.age<2||dark(w)||wet(w)||meal)){
       a.action='Going home';
       if(walk(a,house.x,19,3)){
         hideIn(w,a);
         if(a.age<2)a.action='Sleeping in cottage '+(house.style+1);
+        else if(meal)a.action='Eating at home';
       }
       return;
     }
@@ -1119,6 +1181,8 @@ const Glenmoss = (() => {
   }
   function startShift(w,a){
     const mine=w.mine;
+    // Leave room for two rounds of repairs, then give other work priority.
+    if(extended(w)&&mine.ore>=2*w.houses.length&&!mine.blockage)return false;
     if(a.style===3||w.tick<mine.next||w.actors.some(b=>b.task?.job==='mine'))return false;
     if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
     if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
@@ -1257,7 +1321,7 @@ const Glenmoss = (() => {
   // Street posts are permanent. A porch lantern belongs to its cottage and
   // goes away with it. Use the actual wick positions for lighting and work.
   const minBurn=Math.round(8*hour/step),maxBurn=Math.round(10*hour/step);
-  const wickTick=w=>w.localClock?w.localClock.burnSeconds/secondsPerTick:w.tick;
+  const wickTick=w=>w.timeLock?.wick??(w.localClock?w.localClock.burnSeconds/secondsPerTick:w.tick);
   function lightWick(w,l,litAt=wickTick(w)){
     // One independent draw per ignition, preserved across dawn and reloads.
     l.lit=true;
@@ -1341,7 +1405,7 @@ const Glenmoss = (() => {
       if(!l)return false;
       const dir=Math.sign(l.x-a.x)||1,x=l.x-dir*10;
       const workPerHour=w.localClock?3600*w.speed:hour;
-      if(time(w)<dawn&&Math.abs(x-a.x)/25+1.8>(dawn-time(w))*workPerHour)return false;
+      if(!w.timeLock&&time(w)<dawn&&Math.abs(x-a.x)/25+1.8>(dawn-time(w))*workPerHour)return false;
       t=a.task={job:'relight',id:l.id,label:'Heading to '+l.name.toLowerCase(),x,dir,work:0};
     }
     const l=lamps.find(l=>l.id===t.id);
@@ -1417,6 +1481,7 @@ const Glenmoss = (() => {
     }
     w.mine??=newMine(w.tick);
     if(w.localClock)refreshClock(w,now);
+    if(w.localClock||w.timeLock)w.phaseStart??=w.tick;
     refreshSeason(w,now);
     if(dark(w))pauseFuneral(w);
     // Older raiding brutes started at nine HP. Keep injuries on load.
@@ -1967,7 +2032,7 @@ const Glenmoss = (() => {
     // In the last twenty minutes before sunrise return to the water's edge.
     // On a real-time clock keep foraging until only the short trip remains.
     const remaining=(dawn-time(w))*(w.localClock?3600*w.speed:hour);
-    if(remaining>0&&remaining<=3){
+    if(!w.timeLock&&remaining>0&&remaining<=3){
       a.wait=0;
       a.action='Returning to the reeds';
       if(walk(a,a.home<12?-21:53,v,0)){
@@ -2136,8 +2201,14 @@ const Glenmoss = (() => {
     }
     if(a.style===3){
       if(!needsFood(w))return planPatrol(w,a);
-      const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,380);
-      if(prey&&w.tick>=w.nextHunt&&!dark(w))return assign('hunt',prey,'Tracking a '+prey.kind.toLowerCase());
+      // On a long night with dwindling stores, hunt nearby game without
+      // leaving the patrol route for a distant animal. Defense still wins.
+      const night=dark(w);
+      if(w.tick>=w.nextHunt&&(!night||extended(w)&&w.food<=8)){
+        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,
+          night?crossbowRange:380);
+        if(prey)return assign('hunt',prey,'Tracking a '+prey.kind.toLowerCase());
+      }
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
         a.task={job:'fish',x:4,label:'Fishing for trout'};return;
       }
@@ -2157,6 +2228,10 @@ const Glenmoss = (() => {
     const empty=nearest(w.crops,a.x,c=>open(c)&&c.growth===0);
     const orchard=needsFood(w)&&nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
     const builder=[0,5,2].includes(a.style);
+    if(extended(w)&&w.food<=8){
+      if(ripe)return assign('reap',ripe,'Harvesting '+ripe.type.toLowerCase());
+      if(orchard)return assign('pick',orchard,'Picking apples');
+    }
     // Rebuild a lost home before expanding. Neither a full pantry nor a
     // surviving house is required. The mill accepts deliveries after a fire.
     if(builder&&ruin){
@@ -2509,7 +2584,7 @@ const Glenmoss = (() => {
   }
   function fireworks(w){
     if(!w.festival){
-      if(w.localClock)return;
+      if(w.timeLock||w.localClock)return;
       const clock=Math.floor(clockSeconds(w)/secondsPerTick),midnight=Math.ceil(clock/dayTicks)*dayTicks;
       const number=1+midnight/dayTicks;
       if(midnight-clock>40||number%100!==0)return;
@@ -2616,6 +2691,13 @@ const Glenmoss = (() => {
     log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
     return true;
   }
+  function nightShift(w,a){
+    if(!extended(w)||a.age<18||a.retiredAt!==undefined)return false;
+    // Trades start 30 seconds apart, with the farmer and carpenter on
+    // opposite halves of a 180-second rotation. Finish short jobs first.
+    const phase=(w.tick-w.phaseStart+900*(a.style%2)+300*Math.floor(a.style/2))%1800;
+    return phase<1100||!!a.cargo||['reap','pick','sow','fell','eat'].includes(a.task?.job);
+  }
   function worker(w,a){
     delete a.vigil;
     if(a.down)return;
@@ -2625,9 +2707,9 @@ const Glenmoss = (() => {
     const wasInside=a.inside;
     a.inside=false;
     if(!w.festival&&a.task?.job==='fireworks')a.task=null;
-    const shelter=dark(w)||w.weather==='Storm';
+    const shelter=w.weather==='Storm'||dark(w)&&!nightShift(w,a)&&!w.court?.pair.includes(a.id);
     if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
-    a.hunger=Math.min(100,a.hunger+.143);
+    a.hunger=Math.min(100,a.hunger+(wasInside&&extended(w)?.036:.143));
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(a.task?.job==='mine'&&a.task.phase!=='approach'){mineWork(w,a);return}
     const foe=nearbyFoe(w,a);
@@ -2837,14 +2919,16 @@ const Glenmoss = (() => {
     if(w.tick%100===0){
       const people=w.actors.filter(a=>a.group==='person'&&!a.dead);
       const homes=w.houses.filter(safeHome);
-      const adults=people.filter(p=>p.age>=18);
-      const rescue=w.stats.deaths&&adults.length<3&&people.length<6;
+      const long=extended(w);
+      const adults=people.filter(p=>p.age>=18&&(!long||p.retiredAt===undefined));
+      const rescue=adults.length<3&&people.length<6&&
+        (w.stats.deaths||long&&people.some(p=>p.retiredAt!==undefined));
       // Keep room for the next generation. If the village loses its workforce,
       // pioneers can bring relief even when there are no safe cottages left.
       const room=people.length<maxResidents(w)&&(people.length<4||w.tick<900||
         !people.some(p=>p.spouse&&p.children.length<2&&p.age<=54));
       if((rescue&&w.tick>=(w.family.nextAid||0))||
-         (room&&homes.length&&w.food>12&&!dark(w)&&rand(w)<.42)){
+         (room&&homes.length&&w.food>12&&(!dark(w)||long)&&rand(w)<.42)){
         const x=homes.length?pick(w,homes).x:w.houses[0].x,style=vacantTrade(people);
         const p=enter(w,settler(w,x,style),Math.sign(x),x);
         initLife(w,p,20+((w.seed>>>8)%14));
@@ -2859,9 +2943,9 @@ const Glenmoss = (() => {
         const roaming=monsters.includes(k);
         if(roaming&&w.actors.filter(a=>a.group==='monster'&&!a.raid&&!a.dead).length>=roamLimit)continue;
         // Leave daylight for the osprey to cross both banks.
-        if(k==='Trout'&&(dark(w)||time(w)>14.1))continue;
+        if(k==='Trout'&&(dark(w)||daylightLeft(w)<4.5*hour))continue;
         const count=w.actors.filter(a=>a.kind===k).length;
-        const chance=roaming?.25*pressure:game.includes(k)?.38:.25;
+        const chance=roaming?.25*pressure*(long?nightHours/24:1):game.includes(k)?.38:.25;
         if(count<species[k][3]&&rand(w)<chance){
           const parent=w.actors.find(b=>b.kind===k);
           let x=pick(w,[-1,1])*(roaming?380+rand(w)*150:197+rand(w)*340);
@@ -2885,11 +2969,14 @@ const Glenmoss = (() => {
         const kind=pick(w,monsters);
         raid(w,kind,pick(w,[-1,1]));
       }else scheduleRaid(w);
+      // Spread the usual night's raids over a full cycle during long nights.
+      if(extended(w))w.nextAttack=w.tick+Math.round((w.nextAttack-w.tick)*24/nightHours);
     }
     // Unpreserved food spoils in a full pantry.
     if(w.food>38&&w.tick%30===0)w.food--;
   }
   function transitionLight(w,night){
+    if((w.localClock||w.timeLock)&&night!==dark(w))w.phaseStart=w.tick;
     if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
     if(!night&&dark(w)){
       pauseFuneral(w);
@@ -2929,7 +3016,7 @@ const Glenmoss = (() => {
     discoverBodies(w);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;
 
@@ -2987,6 +3074,9 @@ const GlenmossBackup=(()=>{
       if(!Array.isArray(list)||list.length>1024||list.some(o=>!o||typeof o!=='object'))invalid();
     }
     const bounded=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+    if(w.timeLock!==undefined&&(!Number.isSafeInteger(w.timeLock?.seconds)||w.timeLock.seconds<0||
+       !bounded(w.timeLock.wick,0,Number.MAX_SAFE_INTEGER)))invalid();
+    if(w.phaseStart!==undefined&&(!Number.isSafeInteger(w.phaseStart)||!bounded(w.phaseStart,0,w.tick)))invalid();
     for(const b of w.family.bodies??[]){
       if(!bounded(b.x,-2048,2048)||typeof b.name!=='string'||![-1,1].includes(b.dir)||
          !Number.isInteger(b.style)||!bounded(b.style,0,7)||!Number.isInteger(b.look)||!bounded(b.look,0,7))invalid();
@@ -6555,7 +6645,17 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     Object.assign(w,settings);update();dirty=true;
     if(connected)sync(settings);else persist();
   }
-  const clockLock=$('#clockLock');
+  const clockLock=$('#clockLock'),timeLock=$('#timeLock');
+  for(const canvas of [$('#lockIcon'),$('#heldClock')])pixels(canvas,[
+    '.....www.....','....wbbbw....','...wb...wb...','...wb...wb...',
+    '...wb...wb...','..yyyyyyyyy..','.ywwwwwwwwwy.','.yyyyybyyyyg.',
+    '.yyyybbbyyyg.','.yyyyybyyyyg.','.yyyyybyyyyg.','.yyyyyyyyyyg.','..ggggggggg..'
+  ],{w:'#fff6da',b:'#7695b5',y:'#ffda72',g:'#d6923b'});
+  timeLock.onchange=()=>{
+    if(connected){sync({timeLock:timeLock.checked});return}
+    Glenmoss.setTimeLock(w,timeLock.checked);
+    dirty=true;update();persist();
+  };
   pixels($('#clockIcon'),[
     '....yyyyy....','..yywwwwwyy..','.ywwwwbwwwwy.','.ywwwbwwwwwy.',
     'ywwwwbwwwwwwo','ywwwwwbwwwwwo','ywbwwwbbbbwbo','ywwwwwwwwwwwo',
@@ -6608,7 +6708,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   }
   function openZones(){
     const device=deviceZone();
-    zoneTime=w.localClock?new Date(w.localClock.utc*1000):new Date();
+    zoneTime=w.localClock&&!w.timeLock?new Date(w.localClock.utc*1000):new Date();
     offsets.clear();
     const regions=Intl.supportedValuesOf?.('timeZone')||[
       ...Object.keys(zoneAliases),'Europe/London','Europe/Berlin','America/Toronto','America/Phoenix',
@@ -7002,18 +7102,24 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       note(blockage.name+' died in a mine collapse.',4500);
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
-    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason;
+    const locked=!!w.timeLock;
+    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
       clockLock.checked=!!w.localClock;
+      timeLock.checked=locked;
+      $('#heldClock').hidden=!locked;
+      $('#time').classList.toggle('locked',locked);
+      $('#lockStatus').textContent=locked?'Held at '+current+' · Day '+Glenmoss.day(w):'Life and weather continue';
       $('#zoneControls').hidden=!w.localClock&&!w.realSeason;
       if($('#zoneControls').hidden)closeZones();
       $('#zoneName').textContent=w.timeZone?city(w.timeZone):'Automatic';
       zoneButton.title=w.timeZone||zone||'Device time';
       const source=w.timeZone&&w.localClock?offsetLabel(w.timeZone,new Date(w.localClock.utc*1000)):zone?city(zone):'Device clock';
-      $('#clockStatus').textContent=w.localClock?current+' · '+source:'3m 36s per day at 1×';
-      $('#time').title=w.localClock?(zone||'Local time'):'Valley time';
+      $('#clockStatus').textContent=locked?(w.localClock?'On unlock · '+(zone?city(zone):'Device clock'):'On unlock · Valley time'):
+        w.localClock?current+' · '+source:'3m 36s per day at 1×';
+      $('#time').title=locked?'Time locked':w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
       setButton($('#pause'),w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));

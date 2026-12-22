@@ -53,6 +53,9 @@ const server=http.createServer((req,res)=>{
       startWorld();advance();
       if(req.method==='POST'){
         const seasonMode=url.searchParams.get('seasonMode'),clockMode=url.searchParams.get('clockMode');
+        const timeLock=url.searchParams.get('timeLock');
+        if(timeLock!==null&&!['true','false'].includes(timeLock))
+          return send(400,'text/plain','Invalid time lock');
         if(seasonMode!==null&&!['cycle','north','south'].includes(seasonMode))
           return send(400,'text/plain','Invalid season mode');
         const zone=url.searchParams.get('timeZone');
@@ -70,6 +73,7 @@ const server=http.createServer((req,res)=>{
           throw err;
         }
         if(seasonMode!==null)Glenmoss.setSeasonMode(w,seasonMode);
+        if(timeLock!==null)Glenmoss.setTimeLock(w,timeLock==='true');
         const rate=Number(url.searchParams.get('speed'));
         if([1,2,5,10].includes(rate))w.speed=rate;
         if(url.searchParams.has('paused'))w.paused=url.searchParams.get('paused')==='true';

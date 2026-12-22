@@ -18,6 +18,7 @@
     <span id="day">Day 1</span>
     <div id="weather" title="Clear"><canvas width="20" height="20" class="pixel" id="skyIcon"></canvas></div>
     <time id="time">8:00 AM</time>
+    <canvas id="heldClock" width="13" height="13" role="img" aria-label="Time locked" hidden></canvas>
   </header>
   <button class="surface" id="threat" hidden title="Follow the attacking monster">
     <canvas id="raider" class="pixel" width="32" height="32"></canvas><span id="danger"></span><span data-icon="arrow"></span>
@@ -66,6 +67,13 @@
         </div>
       </div>
     </div>
+    <div class="calendar">
+      <label>
+        <canvas class="pixel" id="lockIcon" width="13" height="13" aria-hidden="true"></canvas>
+        <span>Lock current time<small id="lockStatus">Life and weather continue</small></span>
+        <input type="checkbox" id="timeLock" aria-label="Lock current time" aria-describedby="lockStatus">
+      </label>
+    </div>
     <div class="calendar" id="seasonControls">
       <label>
         <canvas class="pixel" id="seasonIcon" width="13" height="13" aria-hidden="true"></canvas>
@@ -92,7 +100,7 @@
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.27.0</footer>
+    <footer id="version">Glenmoss v1.28.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>

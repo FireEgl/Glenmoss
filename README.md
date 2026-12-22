@@ -68,7 +68,9 @@ The journal shows the season, weather and last 90 events. Drawing targets 60 fra
 
 ### Daylight and seasons
 
-By default a day lasts 3 minutes and 36 seconds at 1×, and a season lasts three valley days. The two calendar switches in Settings work independently and stay with your saved valley.
+By default a day lasts 3 minutes and 36 seconds at 1×, and a season lasts three valley days. The clock and season settings stay with your saved valley.
+
+Turn on **Settings → Lock current time** to hold the sky, day number and lantern fuel at the current moment. The clock turns gold. Weather, work, combat and aging continue at the selected speed. **Pause** still stops the simulation. You can change the time zone and sync preference while locked. Unlocking resumes the valley clock from the held time or rejoins local time if sync is on. The lock skips elapsed midnights without charging fuel or replaying celebrations. Real-world seasons still follow the calendar.
 
 Turn on **Settings → Sync local time** to match the valley clock to yours. The sun, moon, lighting, wildlife and villagers follow that clock. Glenmoss keeps its usual dawn at 5:36 a.m. and nightfall at 6:36 p.m. No location access is needed.
 
@@ -83,6 +85,14 @@ Speed controls still affect movement, work, weather and aging. The synced clock 
 Turn on **Settings → Real-world seasons** to follow the calendar. Choose **North** (the default) or **South** for your hemisphere. In the north, spring starts March 1, summer June 1, autumn September 1 and winter December 1. The southern seasons are six months apart from the northern ones.
 
 With the time zone set to **Automatic**, seasons use your device’s local date in the standalone edition and the server’s local date in Node.js. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
+
+### Watching a long day or night
+
+When you lock the clock or sync local time, the village adapts after 99 seconds of continuous darkness or 117 seconds of continuous daylight at 1×. Higher speeds reach those thresholds sooner. Sunrise and sunset reset the routine.
+
+- On long nights, adults take staggered shifts to farm, repair, mine and deliver supplies. Sleeping villagers use less food. Rangers can hunt within crossbow range when food drops to eight or less. They still defend the village first.
+- New settlers can arrive and couples can marry at a safe cottage during a long night. Monsters still enter only after dark. Their arrivals spread out to give the village time to recover between attacks.
+- In either extended period, villagers give low food stores priority and pause new mining trips once they have at least 12 iron. A miner can finish a load or clear a blocked shaft. Late daylight still allows weddings and returning trout when there is enough time before sunset.
 
 ### Fireworks and sound
 
@@ -188,13 +198,13 @@ Each year of life takes 24 seconds at normal speed. At **10×**, a newborn grows
 
 When a villager dies outdoors, even on a cottage doorstep, their body stays where they fell until another conscious villager passes nearby on the surface. Select the body to read their life story or locate them under **Journal → Families → Not yet found**. The journal names the person who found them. Only then does a headstone appear. Deaths inside a cottage or underground go straight to the cemetery.
 
-Funerals take place in daylight. If someone dies at night, the villagers wait until morning. Dusk interrupts an unfinished service and the villagers gather again the next day. Select the funeral alert below the clock to visit the grave. Villagers who can safely leave their duties walk over, bow their heads and bring flowers. Candlelight marks the gathering. Once the mourners assemble, they observe seven seconds of silence and leave a bouquet. If the cemetery becomes dangerous, the service waits until the way is clear. Each death gets its own service, even when several villagers die close together. Babies stay home and villagers can finish a mining shift or tend to the wounded first.
+Funerals take place in daylight. If someone dies at night, the villagers wait until morning. Dusk interrupts an unfinished service and the villagers gather again the next day. Select the funeral alert below the clock to visit the grave. Villagers who can safely leave their duties walk over, bow their heads and bring flowers. Candlelight marks the gathering. Once the mourners assemble, they observe seven seconds of silence and leave a bouquet. If the cemetery becomes dangerous, the service waits until the way is clear. Villagers normally hold individual funerals. When more than three services are waiting overnight, they hold a shared memorial after sunrise. Babies stay home and villagers can finish a mining shift or tend to the wounded first.
 
 Select a villager and choose **Life story**, click a gravestone, or open **Journal → History**. Life stories record marriages, births, teaching, changes of trade, family losses, funerals, rescues and work around the valley. The totals count monsters slain, lives saved, homes completed, repairs and iron delivered. Select the name at the top to follow a living villager or visit a recent grave.
 
 **Journal → History → Valley chronicle** records the first wedding and birth, major fires, cave-ins, rebuilding, funerals and centennial celebrations. Select an entry to visit its location.
 
-For long-running worlds, Glenmoss keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Pending services keep their gravestones until the funeral ends. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
+For long-running worlds, Glenmoss keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
 
 ## Follow a mining shift
 
@@ -216,4 +226,5 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - Run `npm test` to check the simulation and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
+- Run `node scripts/balance.js midnight 2 8` to simulate eight fresh villages for two hours each without touching your save. Use `noon`, `dusk`, `winter` (winter midnight) or `sync` (advancing local time from 6 p.m.) for other conditions. The table shows how often the pantry was empty and how often there was no safe cottage. It also lists average population, average safe cottages, final iron stores and event counts.
 - Jersey 10 and DM Sans are bundled under their SIL Open Font Licenses in `assets/`.
