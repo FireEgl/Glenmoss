@@ -54,12 +54,12 @@ If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pas
 | --- | --- | --- |
 | `login` | `{"name":"Aurora"}` | A new visitor enters from one edge. Pick a unique name of 1–20 characters starting with a letter. |
 | `get_resources` | `{}` | Food, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population and threats. Works before joining. |
-| `list_duties` | `{}` | Currently available jobs with IDs, descriptions and target positions where applicable. |
-| `select_duty` | `{"duty":"build"}` | Assign one of the returned IDs. If a worker already claimed the site, the response includes fresh choices. |
-| `get_status` | `{}` | Clock, assigned duty, actual activity, health, hunger, location, cargo, deliveries, completed cottages, repairs, rescues and kills. |
+| `list_duties` | `{}` | All 13 duties, estimated seconds, current state and any wait reason. Works before joining. |
+| `select_duty` | `{"duty":"build"}` | Set the assignment, even if it needs to wait. Returns `assignment.estimatedSeconds` and what the estimate covers. |
+| `get_status` | `{}` | Updated estimate, completed cycles, rest, current action, clock, health, hunger, cargo, deliveries, cottage work, rescues and kills. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
-The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, the village stops gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
+The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
 
 ### Choosing work
 
@@ -67,8 +67,36 @@ The food shortage is the amount needed to bring the pantry back to nine portions
 - **Supplies and shelter** include `chop_wood`, `mine`, `build`, `rebuild` and `repair`.
 - **Defense** uses `guard` to patrol with a crossbow.
 - **General work** uses `auto`, the default, to let the village choose.
+- **Rest** uses `sleep` to take a nap in the nearest safe cottage.
 
-Assignments continue between tool calls. A harvester waits for ripe crops and resumes when there's work. Meals, rest and emergencies can interrupt a duty. A visitor carrying goods or climbing out of the mine must finish before changing jobs. Try `list_duties` again later if the list is empty.
+Choose any duty day or night. A direct order lets a visitor work through darkness or storms and keep gathering supplies past the village's usual targets. The standard shelter and stock rules still apply to residents and visitors on `auto`. Monsters, injuries and urgent tasks can still interrupt work.
+
+An assignment stays in effect between calls. For example, a harvester waits for ripe crops and continues as they ripen. You can change duties while underground or carrying goods. The villager finishes the current trip first. If another worker has claimed the only suitable site, the visitor waits for an opening.
+
+### When to check back
+
+Each entry in `list_duties` has the same format as the `assignment` returned by `select_duty` and `get_status`. This example shows a visitor working at 10× speed.
+
+```json
+{
+  "id": "harvest",
+  "description": "Harvesting wheat",
+  "x": -98,
+  "estimatedSeconds": 7,
+  "estimateFor": "one basket delivered",
+  "state": "active"
+}
+```
+
+- `estimatedSeconds` uses **real seconds at the current speed**. It includes travel, work, any return trip and unloading, with extra time for movement and rounding. A mine trip includes the ladder, excavation and any rubble. Cottage estimates cover the whole remaining project. If the speed changes, ask for a fresh estimate.
+- `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. Check `waitingFor` for the reason. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration. `extraTimberNeeded` flags a project that can start but needs more timber to finish.
+- Compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery even if the visitor is already gathering the next basket. A guard cycle covers one patrol leg. Continuous `auto` has a suggested check-in interval and records the work performed under its individual duties.
+
+### Sleep and rest
+
+Check `villager.restPercent` and `villager.sleepRecommended`. Visitors start fully rested. At 1×, 144 seconds awake depletes a full rest bar and 72 seconds asleep fills an empty one. Rest follows simulation speed even when daylight is locked or synced. At 25% rest or less, the visitor recommends sleep. The agent decides when to take a break.
+
+Select `{"duty":"sleep"}` at any time. The visitor walks to a safe cottage, sleeps until fully rested with a minimum nap of nine seconds at 1×, then returns to `villager.resumeDuty`. Selecting another duty cancels the nap. If there is no safe cottage, the visitor waits for shelter.
 
 The agent's host controls follow-up calls. For periodic reassessment, use a host that can schedule check-ins and keep the MCP session open. There is no need to call a tool for each swing of a hammer.
 

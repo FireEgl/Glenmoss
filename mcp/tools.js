@@ -3,9 +3,11 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
+const duties=require('./duties');
 
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
-  'Use select_duty with an available id. Work continues between calls. Check get_status to see actual progress. '+
+  'Choose any duty, even at night. Work continues between calls. Check get_status after estimatedSeconds for completedCycles. '+
+  'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
@@ -13,11 +15,11 @@ const tools={
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
-    description:'List duties your villager can choose right now. Other workers, time, danger and stock levels affect the list.',
+    description:'List all duties, even before login. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
     readOnly:true
   },
   select_duty:{
-    description:'Set a standing duty by id from list_duties. The villager performs it in the world and handles emergencies, meals and rest. Use auto for ordinary village work.',
+    description:'Choose any duty by id, day or night. Waiting assignments start automatically when possible. Returns assignment.estimatedSeconds. Sleep resumes the previous duty when rested. Use auto for the normal village routine.',
     input:{duty:z.string().min(1).max(32)}
   },
   get_resources:{
@@ -25,7 +27,7 @@ const tools={
     readOnly:true
   },
   get_status:{
-    description:'Check your villager, assignment, current action, health, cargo, completed deliveries and village clock. If dead, login again for a new visit.',
+    description:'Check assignment, estimatedSeconds for the current cycle, completedCycles, restPercent, sleepRecommended, health, cargo and village clock. If dead, login again for a new visit.',
     readOnly:true
   },
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
@@ -49,6 +51,8 @@ function status(a){
   if(a.dead)return {state:'dead',name:a.kind};
   return {name:a.kind,state:a.down?'wounded':a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
+    restPercent:Math.ceil(100*a.rest/v.restMax),sleepRecommended:a.rest<=v.restMax/4,
+    resumeDuty:a.resumeDuty,completedCycles:{...a.completedCycles},
     health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.round(a.hunger),
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
@@ -70,7 +74,9 @@ function villageSession(getWorld){
       season:v.season(w),paused:w.paused,speed:w.speed,locked:!!w.timeLock};
     const result=extra=>reply({clock,villager:status(visitor),...extra});
     if(name==='get_resources')return result(v.resources(w));
-    if(name==='get_status')return result();
+    const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
+    if(name==='get_status')return result({assignment:assignment()});
+    if(name==='list_duties')return result({duties:duties(w,visitor)});
     if(name==='logout'){leave();return result()}
     if(name==='login'){
       const display=args.name.normalize('NFC').replace(/ +/g,' ');
@@ -86,12 +92,8 @@ function villageSession(getWorld){
       return result();
     }
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
-    if(name==='select_duty'&&v.selectDuty(w,visitor,args.duty))return result();
-    const jobs=v.dutyTasks(w,visitor);
-    const duties=Object.entries(jobs).map(([id,t])=>({id,description:t.label,x:t.x}));
-    const info=duties.length?{}:{reason:'Finish the current activity or recover before switching duties.'};
-    if(name==='select_duty')info.error='Duty unavailable. Choose from the current list or try again later.';
-    return result({duties,...info});
+    if(v.selectDuty(w,visitor,args.duty))return result({assignment:assignment()});
+    return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
   });
   return {server,leave};
 }
