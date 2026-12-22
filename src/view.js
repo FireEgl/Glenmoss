@@ -57,25 +57,6 @@
     '.#ataabbaaaaaaaaass#','.#ataabbaaaaaaaaass#','.#asaaaasssssssss###','.#asssss########wws#','.#ss####wwwwwwwwwws#',
     '.###wwwwwwwwppwwwws#','.#sswwwwwwwwppsss###','..##ssssssssp####...','....########p.......','....................'
   ],{'#':'#422835',a:'#c37138',b:'#813934',s:'#894131',t:'#ffa645',y:'#ffdf77',w:'#fff2bb',p:'#fb5243'});
-  pixels($('#pick'),[
-    '...........##.......',
-    '.......#####b#......',
-    '....###wsss##o#.....',
-    '..##wwwhhhss##......',
-    '.##hsss##hhs#s#.....',
-    '..#####.##aa#ws#....',
-    '........#aoo#hws#...',
-    '.......#aoo###hws#..',
-    '......#aoo#..#shh#..',
-    '.....#aoo#....#shs#.',
-    '....#aoo#.....#shs#.',
-    '...#aoo#.......#hs#.',
-    '..#aoo#........#ss#.',
-    '.#aob#..........#s#.',
-    '#aob#...........#s#.',
-    '#ob#.............#..',
-    '.##.................'
-  ],{'#':'#222038',o:'#ce783b',b:'#8f4223',a:'#ffce68',w:'#fffce5',h:'#bddeee',s:'#7896b4'});
   const favicon=document.createElement('link');favicon.rel='icon';favicon.href=$('#logo').toDataURL();document.head.append(favicon);
   let skyKey='';
   function weatherIcon(){
@@ -144,9 +125,6 @@
   }
   function mineMode(on){
     atMine=on;verticalPan=0;
-    $('#mineView').setAttribute('aria-pressed',String(on));
-    $('#mineView').title=on?'Return to the valley (B)':'View mine (B)';
-    $('#mineView').setAttribute('aria-label',on?'Return to the valley':'View mine');
   }
   function viewMine(toggle=false){
     stopFollowing();closePanels();
@@ -625,12 +603,10 @@
       if($('#fireworkDay').textContent!==label)$('#fireworkDay').textContent=label;
     }
     const blockage=w.mine.blockage;
-    $('#mineView').classList.toggle('blocked',!!blockage);
     if(blockage&&blockage.t!==lastCollapse){
       lastCollapse=blockage.t;
       note(blockage.name+' died in a mine collapse.',4500);
     }
-    $('#mineView').classList.toggle('working',w.actors.some(a=>a.depth>0));
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason;
     if(stamp!==displayStamp){
@@ -815,7 +791,6 @@
     }catch{note('Full screen isn’t available in this browser.')}
   }
   document.onfullscreenchange=()=>setButton($('#full'),document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit full screen':'Full screen','F');
-  $('#mineView').onclick=()=>viewMine(true);
   $('#journal').onclick=()=>toggle('diary','journal');
   $('#life').onclick=()=>showStory(following);
   $('#settings').onclick=()=>toggle('options','settings');

@@ -43,7 +43,7 @@ The file stays on your device. These controls are available in the standalone an
 | Drag or left/right arrows | Pan toward the forests and outlying cottages. Drag upward to see below ground |
 | Wheel or − and + | Zoom out or in. The last step out fits the whole valley |
 | Fit or V | Switch between the whole valley and the village. Fit stays centered as the window changes size |
-| Mine or B | Watch the shaft and tunnels. A gold dot on the pickaxe means someone is underground. Press again to return |
+| B | Watch the shaft and tunnels. Press again to return |
 | Click the zoom percentage or press 0 | Return to the village |
 | Select a person or creature | Follow them and see their current activity |
 | Hover over a house, tree or crop | Inspect its condition |
@@ -108,6 +108,8 @@ Monsters also eat crops and attack the village. An exclamation mark appears over
 
 The chances of nighttime raids and roaming monsters depend on the cottages. Each fully intact cottage contributes one sixth of the original spawn chance. Three give half the original chance and six restore it. Damage reduces a cottage’s contribution in proportion to its remaining health. Burning, breached, ruined and unfinished cottages contribute nothing. If the last safe cottage falls, new arrivals stop. Monsters already in the valley stay. Check **Journal → Village** to see the current percentage.
 
+Between jobs, the ranger patrols from the western woods to the eastern woods and back. After an interruption, the ranger remembers which side to visit next.
+
 The ranger sprints toward a monster until it comes within 120 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 
 When hit, a monster turns on whoever hurt it, even if it intercepted a shot meant for someone else. It prioritizes the attacker over nearby prey and cottages until the attacker falls, hides or gets away underground.
@@ -168,11 +170,11 @@ For long-running worlds, Glenmoss keeps 48 entries per life, including the openi
 
 ## Follow a mining shift
 
-Select the pickaxe or the timber frame just west of the bridge. Villagers take turns extending a ladder shaft and cutting five branching tunnels across three levels. A miner walks to the exposed rock, breaks out iron ore and brings it up the ladder. If a monster is close to the entrance, the miner waits below ground until it moves away.
+Press **B**, select the timber frame just west of the bridge, or choose **Journal → Village → Iron mine**. Villagers take turns extending a ladder shaft and cutting five branching tunnels across three levels. A miner walks to the exposed rock, breaks out iron ore and brings it up the ladder. If a monster is close to the entrance, the miner waits below ground until it moves away.
 
 Each trip up the ladder with ore has a 5% chance of a cave-in. Falling rock kills the miner and buries the load. Stored ore is safe. The family records the loss in **Journal → Families**, and a surviving spouse mourns.
 
-A red sign at the entrance and a red dot on the mine button mark a blocked shaft. The next miner clears the rubble in ten pickaxe strikes before resuming work. Check **Journal → Village** for progress. The mine keeps its tunnels and any clearing work through a save and reload.
+A red sign at the entrance marks a blocked shaft. The next miner clears the rubble in ten pickaxe strikes before resuming work. Check **Journal → Village** for progress. The mine keeps its tunnels and any clearing work through a save and reload.
 
 The village gains the iron once the miner delivers it to a safe cottage or, if no cottage is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. The seams keep yielding ore after the tunnels reach their full length. Open **Journal → Village** to check ore in storage and see who is working. Select the miner’s name to follow them.
 

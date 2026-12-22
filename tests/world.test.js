@@ -52,8 +52,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
   assert.ok(dry.snow>0);
 });
 
-test('ecosystem remains active through a full seasonal cycle',()=>{
-  // This valley sees injuries, successful raids and multiple cave-ins.
+test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   const w=v.create(59), seasons=new Set(), weather=new Set(), kinds=new Set();
   w.mine.seed=433; // Two late cave-ins, independent of the weather and wildlife.
   let peakResidents=0,collapses=0;
@@ -76,12 +75,20 @@ test('ecosystem remains active through a full seasonal cycle',()=>{
   }
   assert.equal(seasons.size,4);
   assert.equal(weather.size,6);
-  assert.ok([...v.animals,...v.monsters].every(k=>kinds.has(k)));
   assert.ok(w.stats.built>=2&&w.stats.repairs>0&&w.stats.harvests>0);
-  assert.ok(w.stats.losses>0&&w.stats.injuries>0&&w.stats.breaches>0&&w.stats.hunts>5);
+  assert.ok(w.stats.losses>0&&w.stats.breaches>0&&w.stats.hunts>5);
   assert.ok(collapses>=2&&w.stats.deaths>=collapses);
   assert.ok(peakResidents>3);
   assert.ok(w.actors.some(p=>p.role&&p.age>=18));
+  // With the ranger intercepting raids in the woods this valley's first
+  // injury and last rare monster now occur in the following two years.
+  const allSeen=()=>[...v.animals,...v.monsters].every(k=>kinds.has(k));
+  for(let i=0;i<2*26500&&(!w.stats.injuries||!allSeen());i+=50){
+    run(w,50);
+    for(const a of w.actors)kinds.add(a.kind);
+  }
+  assert.ok(w.stats.injuries>0);
+  assert.ok(allSeen());
 });
 
 test('only the last rebuilding strike opens a fourth home for a sixth resident',()=>{
@@ -106,6 +113,12 @@ test('standalone bundle has no external assets or connection requirement',()=>{
   assert.doesNotMatch(html,/<script src=|<link rel="stylesheet"|data-connected="yes"/);
   assert.match(html,/data:font\/ttf;base64/);
   assert.match(bundle(true),/data-connected="yes"/);
+});
+
+test('the viewer keeps mine access without a dedicated toolbar button',()=>{
+  const html=bundle();
+  assert.doesNotMatch(html,/mineView|id="pick"/);
+  assert.match(html,/B for the mine/);
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{

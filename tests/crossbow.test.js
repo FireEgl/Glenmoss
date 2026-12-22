@@ -14,6 +14,50 @@ function scene(kind,x){
   return {w,guard,target};
 }
 
+test('the ranger leaves the old watch post and alternates between both ends of the valley',()=>{
+  const w=v.create(34),guard=w.actors.find(a=>a.role==='Ranger');
+  w.actors=[guard];
+  // A quiet day without other jobs. Give the ranger an older save's watch order.
+  w.forecast=w.nextHunt=w.nextFish=10000;
+  w.food=0;
+  v.setClockMode(w,'local',new Date('2026-03-01T12:00:00'));
+  guard.x=20;
+  guard.task={job:'watch',x:20,work:12,label:'Keeping watch'};
+  const ends=[];
+  for(let i=0;i<1900&&ends.length<3;i++){
+    const before=guard.x;
+    v.tick(w);
+    assert.ok(Math.abs(guard.x-before)<=2.11);
+    if(guard.task){
+      assert.equal(guard.task.job,'patrol');
+      assert.equal(guard.action,guard.x>before?'Patrolling east':'Patrolling west');
+      assert.ok(guard.move);
+    }else{
+      assert.ok(Math.abs(guard.x)>560&&Math.abs(guard.x)<=610);
+      ends.push(Math.sign(guard.x));
+    }
+  }
+  assert.deepEqual(ends,[-1,1,-1]);
+});
+
+test('an alarm behind the ranger interrupts patrol without losing the destination on reload',()=>{
+  const {w,guard,target}=scene('Stone brute',-400);
+  v.tick(w);
+  const post=guard.task.x;
+  assert.ok(post>560&&guard.move);
+  target.warned=w.tick+80;
+  v.tick(w);
+  assert.equal(guard.action,'Running into range');
+  assert.equal(guard.dir,-1);
+  const restored=v.restore(JSON.parse(JSON.stringify(w)));
+  restored.actors=restored.actors.filter(a=>a.id!==target.id);
+  const ranger=restored.actors[0];
+  v.tick(restored);
+  assert.equal(ranger.action,'Patrolling east');
+  assert.equal(ranger.goal,post);
+  assert.equal(ranger.dir,1);
+});
+
 test('the ranger fires in either direction at 120 pixels and reloads between shots',()=>{
   for(const side of [-1,1]){
     const {w,guard,target}=scene('Stone brute',120*side);

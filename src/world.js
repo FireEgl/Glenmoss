@@ -1439,7 +1439,11 @@ const Glenmoss = (() => {
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
         a.task={job:'fish',x:4,label:'Fishing for trout'};return;
       }
-      a.task={job:'watch',x:20,label:'Keeping watch'};return;
+      // Keep the destination separate from facing and the current job. A fight,
+      // meal or lantern round can send the ranger in the opposite direction.
+      a.patrolSide??=a.x>0?-1:1;
+      a.task={job:'patrol',x:a.patrolSide*(edge-22),label:a.patrolSide>0?'Patrolling east':'Patrolling west'};
+      return;
     }
     const ruin=w.houses.find(h=>h.burnedAt!==undefined&&open(h));
     const site=ruin||w.houses.find(h=>h.build<10);
@@ -1960,7 +1964,8 @@ const Glenmoss = (() => {
     if(w.court&&attendWedding(w,a))return;
     if(a.wait>0){a.move=false;return}
     if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
-    if(!a.task)choose(w,a);
+    // In older saves the ranger may still be assigned to the central watch post.
+    if(!a.task||guard&&a.task.job==='watch')choose(w,a);
     const t=a.task;
     a.action=t.label;
     if(t.job==='mine'){mineWork(w,a);return}
@@ -1978,6 +1983,11 @@ const Glenmoss = (() => {
       if(['sow','reap','tend','water'].includes(t.job))a.action='Heading to the fields';
       if(t.job==='fell')a.action='Looking for timber';
       if(t.job==='repair'||t.job==='build')a.action='Heading to the worksite';
+      return;
+    }
+    if(t.job==='patrol'){
+      a.patrolSide=-a.patrolSide;
+      a.task=null;
       return;
     }
     a.dir=Math.sign(t.x-a.x)||a.dir;
