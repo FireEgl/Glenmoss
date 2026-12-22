@@ -190,6 +190,36 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.ok(delivered.villager.delivered.food>0);
 });
 
+test('a sleep order without shelter reports the outdoor activity even while paused',async t=>{
+  const w=v.create(12),home=w.houses[0];
+  w.actors=[];w.forecast=w.nextAttack=1e6;w.paused=true;home.build=9;
+  const server=http.createServer(endpoint(()=>w,{token}));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections()});
+  const {call}=await connect(t,'http://127.0.0.1:'+server.address().port);
+  await call('login',{name:'Nim'});
+  const a=w.actors[0];
+  a.x=home.x;delete a.travel;
+  await call('select_duty',{duty:'guard'});
+  const order=await call('select_duty',{duty:'sleep'});
+  assert.equal(order.villager.activity,'Looking for a reading spot');
+  assert.equal(order.assignment.description,order.villager.activity);
+  w.paused=false;
+  for(let i=0;i<90;i++)v.tick(w);
+  const reading=await call('get_status');
+  assert.equal(reading.villager.activity,'Reading under a tree');
+  assert.ok(reading.villager.idle&&!reading.villager.sleeping);
+  assert.equal(reading.assignment.description,reading.villager.activity);
+  assert.equal(reading.assignment.context.safeCottages,0);
+  assert.equal(reading.villager.task,null);
+  home.build=10;
+  for(let i=0;i<90;i++)v.tick(w);
+  const indoors=await call('get_status');
+  assert.equal(indoors.villager.state,'indoors');
+  assert.ok(indoors.villager.idle&&indoors.villager.sleeping);
+});
+
 test('a client can observe incidents without waking, then choose rescue and firefighting',async t=>{
   const w=v.create(31);
   w.actors=[];w.forecast=w.nextAttack=1e6;

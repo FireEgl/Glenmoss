@@ -1080,6 +1080,13 @@ const Paint=(()=>{
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
       line(12,14,15,7,'#669b48',2);rect(15,9,3,2,'#99c662');
       rect(13,7,5,2,'#fff7d2');rect(14,5,2,6,'#fffcf0');rect(14,7,2,2,'#ffa845');
+    }else if(a.agent&&a.resting){
+      // A little leather-bound book, with a page turning every few seconds.
+      sprite(['.####...####.','#wwww###wwww#','#woowwbwwoow#',
+        '#wwwwwbwwwww#','#booooboooob#','.####bbb####.','.....###.....'],pal,10,9);
+      const turn=(t+a.id)%5;
+      if(turn<.6)line(16,12,16+R(5*C(PI*turn/.6)),10-R(4*S(PI*turn/.6)),pal.w,2);
+      rect(11,14,3,2,ink);rect(11,14,2,1,pal.S);
     }else if(armed){
       crossbow(a,t,pal);
     }else if(job==='rescue'){
@@ -1616,7 +1623,7 @@ const Paint=(()=>{
 
   function heldTorch(a,t,night){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
-    const busy=a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
+    const busy=a.resting||a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
     const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
@@ -1933,7 +1940,7 @@ const Paint=(()=>{
       ctx.translate(0,-4);grave({x:0});
     }else if(a.group==='fire'){
       flame(1,-2,.5,26,4);flame(-5,-1,1,16,2);flame(6,-1,0,17,2);
-    }else if(a.group==='person')person({...a,move:false,task:null},0);
+    }else if(a.group==='person')person({...a,move:false,task:null,resting:false},0);
     else if(a.group==='monster'){
       ctx.translate(0,R((monsters.heights[a.kind]-26)/2));
       monster({...a,move:false,id:0},0,true);

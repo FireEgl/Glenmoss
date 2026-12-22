@@ -250,19 +250,28 @@ test('an idle visitor walks to one safe door and stays asleep through full rest'
   assert.deepEqual(a.completedCycles,{sleep:1});
 });
 
-test('daytime sleep waits for shelter, moves out of a ruined home and can be cancelled',()=>{
+test('idle visitors read outside only while no cottage is safe and return as soon as one opens',()=>{
   const {w,a}=workshop(),[home,other]=w.houses;
   home.build=0;a.x=home.x;a.rest=0;
+  assert.ok(v.selectDuty(w,a,'guard'));
   assert.ok(v.selectDuty(w,a,'sleep'));
+  assert.equal(a.action,'Looking for a reading spot');
   assert.equal(duties(w,a,'sleep')[0].state,'waiting');
-  run(w,15);
+  run(w,60);
   assert.ok(!a.inside);
   assert.equal(a.task,null);
-  assert.equal(a.action,'Waiting for shelter');
-  assert.equal(a.x,home.x);
+  assert.equal(a.action,'Reading under a tree');
+  assert.ok(a.resting&&!a.move);
+  assert.equal(a.x,a.bed.x);
+  assert.equal(a.duty,'sleep');
+  assert.deepEqual(a.completedCycles,{});
   assert.equal(a.rest,0);
   home.build=10;
-  run(w,25);
+  v.tick(w);
+  assert.ok(!a.resting&&!a.bed);
+  assert.equal(a.task.job,'sleep');
+  assert.equal(a.action,'Heading to cottage 1 to sleep');
+  run(w,40);
   assert.ok(a.inside&&a.rest>0);
   assert.match(a.action,/Sleeping/);
   const before=a.rest;
@@ -273,6 +282,34 @@ test('daytime sleep waits for shelter, moves out of a ruined home and can be can
   v.selectDuty(w,a,'guard');
   assert.equal(a.resumeDuty,undefined);
   assert.equal(a.completedCycles.sleep,undefined);
+});
+
+test('a reader leaves a burning tree, avoids danger and puts the book away for a new order',()=>{
+  const {w,a}=workshop();
+  const home=w.houses[0];
+  home.health=5;a.x=home.x;
+  run(w,60);
+  assert.equal(a.action,'Reading under a tree');
+  const tree=w.trees.find(t=>t.id===a.bed.tree);
+  tree.fire=30;
+  for(const t of w.trees)t.size=0;
+  v.tick(w);
+  assert.ok(!a.resting&&a.move);
+  assert.ok(Math.abs(a.bed.x-tree.x)>=25);
+  run(w,65);
+  assert.equal(a.action,'Reading in the grass');
+  const foe=monster(w);
+  foe.x=a.x+50;w.actors.push(foe);
+  v.tick(w);
+  assert.ok(a.fear&&!a.resting&&!a.bed);
+  assert.equal(a.duty,'sleep');
+  w.actors=[a];
+  run(w,130);
+  assert.ok(a.resting);
+  assert.ok(v.selectDuty(w,a,'guard'));
+  assert.ok(!a.bed&&!a.resting);
+  v.tick(w);
+  assert.equal(a.task.job,'patrol');
 });
 
 test('a funeral ends on the same tick with absent, present or late visitors',()=>{

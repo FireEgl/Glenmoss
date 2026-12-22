@@ -515,7 +515,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.31.1</footer>
+    <footer id="version">Glenmoss v1.31.2</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1617,6 +1617,7 @@ const Glenmoss = (() => {
     }
     if(a.group==='person'){
       a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
+      if(a.bed)leaveBed(a);
       delete a.autoAfterTrip;
       if(attacker.group==='monster')a.woundedBy=attacker.id;
       a.fear=null;
@@ -1990,6 +1991,7 @@ const Glenmoss = (() => {
       if(score<cost){
         best={x,alt,label};
         if(tree)best.tree=tree.id;
+        if(a.agent&&tree)best.dir=Math.sign(x-tree.x);
         cost=score;
       }
     }
@@ -2008,16 +2010,16 @@ const Glenmoss = (() => {
       for(const t of w.trees)if(soundTree(t))for(const side of [-1,1]){
         const x=t.x+side*12;
         if(bird)offer(x,roostHeight(t)+ground(x)-ground(t.x),'Roosting on a branch',0,t);
-        else offer(x,0,'Sleeping under a tree',0,t);
+        else offer(x,0,a.agent?'Reading under a tree':'Sleeping under a tree',0,t);
       }
     }
     // A nearby hedge provides cover even when the forest has burned.
-    for(const x of hedges)offer(x,0,'Sleeping in the grass',k==='Bluebird'?240:95);
+    for(const x of hedges)offer(x,0,a.agent?'Reading in the grass':'Sleeping in the grass',k==='Bluebird'?240:95);
     return best;
   }
   function leaveBed(a){
     delete a.bed;delete a.resting;
-    a.goal=a.home;a.wait=0;
+    a.goal=a.agent?a.x:a.home;a.wait=0;
   }
   function settle(w,a,v,fly){
     let bed=a.bed;
@@ -2039,10 +2041,11 @@ const Glenmoss = (() => {
       const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
       a.alt+=clamp(alt-a.alt,-1.6,1.6);
       if(!arrived||a.alt!==bed.alt){
-        a.action=fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
+        a.action=a.agent?standby.sleep:fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
         return true;
       }
       a.resting=true;
+      if(bed.dir)a.dir=bed.dir;
       if(fish){delete a.leap;a.cd=9}
     }
     a.alt=bed.alt;a.move=false;a.action=bed.label;
@@ -2272,7 +2275,8 @@ const Glenmoss = (() => {
   const dutyJobs={auto:null,guard:'patrol',harvest:'reap',pick_apples:'pick',plant:'sow',
     water:'water',weed:'tend',chop_wood:'fell',mine:'mine',repair:'repair',rebuild:'build',build:'build',sleep:'sleep',
     fight_fire:'douse',rescue:'rescue',attend_funeral:'funeral'};
-  const standby={fight_fire:'Watching for fires',rescue:'Standing by to help the wounded',attend_funeral:'Waiting for a funeral'};
+  const standby={sleep:'Looking for a reading spot',fight_fire:'Watching for fires',
+    rescue:'Standing by to help the wounded',attend_funeral:'Waiting for a funeral'};
   const responds=(a,duty)=>!a.agent||a.duty===duty||a.duty==='auto'&&!a.fireTarget;
   const workTicks={build:25,fell:40,eat:14,reap:28,water:24,tend:32,pick:26,sow:19,deliver:7};
   const restMax=16*hour/step,minNap=hour/step;
@@ -2294,13 +2298,15 @@ const Glenmoss = (() => {
   }
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
   function sleepVisitor(w,a,home){
-    // Keep walking to the same door unless it becomes unsafe. No shelter
-    // means waiting in place, without reserving a job or starting a patrol.
+    // Recheck shelter every tick. A reading spot never reserves a job,
+    // earns sleep credit or delays the walk back to a safe cottage.
     a.wait=0;
     if(!home){
-      a.task=null;a.action='Waiting for shelter';a.move=false;
+      a.task=null;
+      if(!settle(w,a,15,0)){a.action='Watching the sky';a.move=false}
       return;
     }
+    if(a.bed)leaveBed(a);
     if(a.task?.job!=='sleep')a.task=sleepTask(home);
     else if(a.task.x!==home.x){
       const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
@@ -2350,6 +2356,7 @@ const Glenmoss = (() => {
   function selectDuty(w,a,duty){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
     if(a.duty===duty)return true;
+    if(a.bed)leaveBed(a);
     delete a.rested;
     delete a.vigil;
     delete a.autoAfterTrip;
@@ -2523,6 +2530,7 @@ const Glenmoss = (() => {
       return false;
     }
     if(a.task?.job!=='collect')a.task=null;
+    if(a.bed)leaveBed(a);
     a.wait=0;
     // In a side view every monster between a villager and a door blocks that route.
     // Already inside a sound cottage, stay put even if a monster reaches the door.
@@ -4854,6 +4862,13 @@ const Paint=(()=>{
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
       line(12,14,15,7,'#669b48',2);rect(15,9,3,2,'#99c662');
       rect(13,7,5,2,'#fff7d2');rect(14,5,2,6,'#fffcf0');rect(14,7,2,2,'#ffa845');
+    }else if(a.agent&&a.resting){
+      // A little leather-bound book, with a page turning every few seconds.
+      sprite(['.####...####.','#wwww###wwww#','#woowwbwwoow#',
+        '#wwwwwbwwwww#','#booooboooob#','.####bbb####.','.....###.....'],pal,10,9);
+      const turn=(t+a.id)%5;
+      if(turn<.6)line(16,12,16+R(5*C(PI*turn/.6)),10-R(4*S(PI*turn/.6)),pal.w,2);
+      rect(11,14,3,2,ink);rect(11,14,2,1,pal.S);
     }else if(armed){
       crossbow(a,t,pal);
     }else if(job==='rescue'){
@@ -5390,7 +5405,7 @@ const Paint=(()=>{
 
   function heldTorch(a,t,night){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
-    const busy=a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
+    const busy=a.resting||a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
     const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
@@ -5707,7 +5722,7 @@ const Paint=(()=>{
       ctx.translate(0,-4);grave({x:0});
     }else if(a.group==='fire'){
       flame(1,-2,.5,26,4);flame(-5,-1,1,16,2);flame(6,-1,0,17,2);
-    }else if(a.group==='person')person({...a,move:false,task:null},0);
+    }else if(a.group==='person')person({...a,move:false,task:null,resting:false},0);
     else if(a.group==='monster'){
       ctx.translate(0,R((monsters.heights[a.kind]-26)/2));
       monster({...a,move:false,id:0},0,true);

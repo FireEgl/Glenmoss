@@ -8,7 +8,7 @@ const duties=require('./duties');
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
   'Choose any duty, even at night. One order covers one job. Check get_status after estimatedSeconds for completedCycles. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
-  'Idle villagers sleep after a job until you choose another duty. Choose attend_funeral to join a daytime service. '+
+  'Idle villagers sleep after a job until you choose another duty. If no cottage is safe, they read outdoors. Choose attend_funeral to join a daytime service. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{

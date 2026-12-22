@@ -122,7 +122,9 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 Check `villager.restPercent` and `villager.sleepRecommended`. Visitors start fully rested. At 1×, 144 seconds awake depletes a full rest bar and 72 seconds asleep fills an empty one. Rest follows simulation speed even when daylight is locked or synced. At 25% rest or less, the visitor recommends sleep. The agent decides when to take a break.
 
-When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. If no cottage is safe, they wait for shelter. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Visitors keep sleeping at 100% rest until their client selects another duty.
+When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Visitors keep sleeping at 100% rest until their client selects another duty.
+
+If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. Reading uses no resources and counts toward no duty. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
 
 The agent's host controls follow-up calls. For periodic reassessment, use a host that can schedule check-ins and keep the MCP session open. There is no need to call a tool for each swing of a hammer.
 

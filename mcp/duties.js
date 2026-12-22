@@ -165,11 +165,13 @@ function duties(w,visitor,only){
     const t=active?a.task:jobs[id];
     const waiting=!joined||w.paused||(!active&&hold)||!t;
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
+    const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!t&&!hold&&a.travel===undefined;
+    const showActivity=outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);
     const seconds=resting?60:active?duration(w,a,id,t,hauling):next.delay+duration(w,next.a,id,t,false);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((seconds*1.25+2)/w.speed)+1;
     return {id:requested,chosenDuty:requested==='auto'?chosen:undefined,
-      description:active&&(a.vigil||id==='sleep'&&a.inside)?a.action:t?.label||label,x:t?.x,estimatedSeconds,
+      description:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};
   });

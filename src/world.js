@@ -1076,6 +1076,7 @@ const Glenmoss = (() => {
     }
     if(a.group==='person'){
       a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
+      if(a.bed)leaveBed(a);
       delete a.autoAfterTrip;
       if(attacker.group==='monster')a.woundedBy=attacker.id;
       a.fear=null;
@@ -1449,6 +1450,7 @@ const Glenmoss = (() => {
       if(score<cost){
         best={x,alt,label};
         if(tree)best.tree=tree.id;
+        if(a.agent&&tree)best.dir=Math.sign(x-tree.x);
         cost=score;
       }
     }
@@ -1467,16 +1469,16 @@ const Glenmoss = (() => {
       for(const t of w.trees)if(soundTree(t))for(const side of [-1,1]){
         const x=t.x+side*12;
         if(bird)offer(x,roostHeight(t)+ground(x)-ground(t.x),'Roosting on a branch',0,t);
-        else offer(x,0,'Sleeping under a tree',0,t);
+        else offer(x,0,a.agent?'Reading under a tree':'Sleeping under a tree',0,t);
       }
     }
     // A nearby hedge provides cover even when the forest has burned.
-    for(const x of hedges)offer(x,0,'Sleeping in the grass',k==='Bluebird'?240:95);
+    for(const x of hedges)offer(x,0,a.agent?'Reading in the grass':'Sleeping in the grass',k==='Bluebird'?240:95);
     return best;
   }
   function leaveBed(a){
     delete a.bed;delete a.resting;
-    a.goal=a.home;a.wait=0;
+    a.goal=a.agent?a.x:a.home;a.wait=0;
   }
   function settle(w,a,v,fly){
     let bed=a.bed;
@@ -1498,10 +1500,11 @@ const Glenmoss = (() => {
       const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
       a.alt+=clamp(alt-a.alt,-1.6,1.6);
       if(!arrived||a.alt!==bed.alt){
-        a.action=fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
+        a.action=a.agent?standby.sleep:fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
         return true;
       }
       a.resting=true;
+      if(bed.dir)a.dir=bed.dir;
       if(fish){delete a.leap;a.cd=9}
     }
     a.alt=bed.alt;a.move=false;a.action=bed.label;
@@ -1731,7 +1734,8 @@ const Glenmoss = (() => {
   const dutyJobs={auto:null,guard:'patrol',harvest:'reap',pick_apples:'pick',plant:'sow',
     water:'water',weed:'tend',chop_wood:'fell',mine:'mine',repair:'repair',rebuild:'build',build:'build',sleep:'sleep',
     fight_fire:'douse',rescue:'rescue',attend_funeral:'funeral'};
-  const standby={fight_fire:'Watching for fires',rescue:'Standing by to help the wounded',attend_funeral:'Waiting for a funeral'};
+  const standby={sleep:'Looking for a reading spot',fight_fire:'Watching for fires',
+    rescue:'Standing by to help the wounded',attend_funeral:'Waiting for a funeral'};
   const responds=(a,duty)=>!a.agent||a.duty===duty||a.duty==='auto'&&!a.fireTarget;
   const workTicks={build:25,fell:40,eat:14,reap:28,water:24,tend:32,pick:26,sow:19,deliver:7};
   const restMax=16*hour/step,minNap=hour/step;
@@ -1753,13 +1757,15 @@ const Glenmoss = (() => {
   }
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
   function sleepVisitor(w,a,home){
-    // Keep walking to the same door unless it becomes unsafe. No shelter
-    // means waiting in place, without reserving a job or starting a patrol.
+    // Recheck shelter every tick. A reading spot never reserves a job,
+    // earns sleep credit or delays the walk back to a safe cottage.
     a.wait=0;
     if(!home){
-      a.task=null;a.action='Waiting for shelter';a.move=false;
+      a.task=null;
+      if(!settle(w,a,15,0)){a.action='Watching the sky';a.move=false}
       return;
     }
+    if(a.bed)leaveBed(a);
     if(a.task?.job!=='sleep')a.task=sleepTask(home);
     else if(a.task.x!==home.x){
       const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
@@ -1809,6 +1815,7 @@ const Glenmoss = (() => {
   function selectDuty(w,a,duty){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
     if(a.duty===duty)return true;
+    if(a.bed)leaveBed(a);
     delete a.rested;
     delete a.vigil;
     delete a.autoAfterTrip;
@@ -1982,6 +1989,7 @@ const Glenmoss = (() => {
       return false;
     }
     if(a.task?.job!=='collect')a.task=null;
+    if(a.bed)leaveBed(a);
     a.wait=0;
     // In a side view every monster between a villager and a door blocks that route.
     // Already inside a sound cottage, stay put even if a monster reaches the door.
