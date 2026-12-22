@@ -3,7 +3,7 @@ const GlenmossBackup=(()=>{
   const maxBytes=2*1024*1024;
   function preferences(settings){
     const result={};
-    for(const name of ['volume','waterfall','effects','wildlife']){
+    for(const name of ['volume','waterfall','effects','wildlife','footsteps']){
       const n=settings?.[name];
       if(Number.isFinite(n)&&n>=0&&n<=1)result[name]=n;
     }

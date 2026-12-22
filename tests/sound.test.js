@@ -265,6 +265,13 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   frog.onended();
   assert.equal(playing().length,0);
   assert.ok(!urls.has(frog.src));
+  ctx.resume=()=>{ctx.state='running'};
+  audio.setVolumes(0,0,0,0,.15);
+  await audio.resume();
+  assert.equal(ctx.state,'running');
+  audio.setVolumes(0,0,0,.6,0);
+  await audio.resume();
+  assert.equal(ctx.state,'suspended');
   audio.setBuffered(false);
   assert.equal(playing().length,0);
   assert.equal(urls.size,0);
@@ -371,6 +378,47 @@ test('footsteps, ladder rungs, ore and doors follow movement without replaying g
   assert.equal(panners.length,5);
   advance({});
   assert.equal(panners.length,5);
+});
+
+test('the footsteps slider controls ground movement separately from actions and wildlife',()=>{
+  const {audio,ctx,panners}=recorder();
+  const actors=[
+    {id:1,group:'person',x:0},
+    {id:2,group:'animal',kind:'Deer',x:30},
+    {id:3,group:'monster',kind:'Dire wolf',x:60}
+  ];
+  const w={tick:0,speed:1,fx:[],actors};
+  function advance(){
+    ctx.currentTime+=.1;w.tick++;
+    for(const a of actors){a.x+=4;a.move=true}
+    audio.step(w,0,200);
+  }
+  audio.setVolumes(0,0,0,0,.15);
+  advance();advance();advance();
+  const feet=panners[0].output;
+  assert.equal(feet.gain.targets.at(-1),.15);
+  // The person and the deer stepped together. Leave room for the wolf's stride.
+  actors.splice(0,2);
+  advance();advance();
+  assert.equal(panners.length,3);
+  assert.ok(panners.every(p=>p.output===feet));
+  audio.setVolumes(0,.8,0,.6,0);
+  assert.equal(feet.gain.targets.at(-1),0);
+  advance();advance();
+  assert.equal(panners.length,3);
+  // A wall hit uses the same wooden sound as the bridge. A frog call still
+  // belongs to Wildlife even though its hops belong to Footsteps.
+  w.fx=[{t:w.tick+1,x:0,sound:'plank'},{t:w.tick+1,x:0,sound:'Frog'}];
+  advance();
+  const actions=panners[3].output,wildlife=panners[4].output;
+  assert.equal(actions.gain.targets.at(-1),.8);
+  assert.equal(wildlife.gain.targets.at(-1),.6);
+  audio.setVolumes(0,.8,0,.6,.35);
+  advance();
+  assert.equal(panners.at(-1).output,feet);
+  assert.equal(feet.gain.targets.at(-1),.35);
+  assert.equal(actions.gain.targets.at(-1),.8);
+  assert.equal(wildlife.gain.targets.at(-1),.6);
 });
 
 test('the action channel carries nearby fire, lantern, rescue and life events without wildlife',()=>{

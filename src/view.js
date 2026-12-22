@@ -889,10 +889,15 @@
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
   let audio=null,muted=true;
-  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife')];
-  // Preserve explicit levels (including zero) and migrate the original combined slider.
-  const volumes=sliders.map(s=>viewSettings[s.id]??
-    (s.id!=='effects'?viewSettings.volume:undefined)??Number(s.defaultValue)/100);
+  const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife'),$('#footsteps')];
+  const volumes=sliders.map(s=>{
+    if(viewSettings[s.id]!==undefined)return viewSettings[s.id];
+    const initial=Number(s.defaultValue)/100;
+    // Older saves shared footsteps with actions. Respect quieter levels and mutes.
+    if(s.id==='footsteps')return Math.min(initial,viewSettings.effects??initial);
+    if(s.id==='waterfall'||s.id==='wildlife')return viewSettings.volume??initial;
+    return initial;
+  });
   const buffered=$('#buffered');
   buffered.checked=viewSettings.buffered??(/Firefox\//.test(navigator.userAgent)&&/Linux/.test(navigator.platform));
   buffered.onchange=()=>{
@@ -915,9 +920,9 @@
         audio.setBuffered(buffered.checked);
       }catch{note('Web Audio is unavailable in this browser');return}
       if(!volumes.some(Boolean)){
-        // If every slider is at zero, leave the two continuous layers off.
-        for(const i of [1,3])volumes[i]=viewSettings[sliders[i].id]=Number(sliders[i].defaultValue)/100;
-        initSliders();
+        // Restore just Action sounds and Wildlife when every slider is at zero.
+        for(const i of [1,3])volumes[i]=Number(sliders[i].defaultValue)/100;
+        saveVolumes();initSliders();
       }
     }
     muted=!on;viewSettings.sound=on;
@@ -930,11 +935,14 @@
   function initSliders(){
     sliders.forEach((s,i)=>s.value=volumes[i]*100);
   }
+  function saveVolumes(){
+    sliders.forEach((s,i)=>viewSettings[s.id]=volumes[i]);
+  }
   initSliders();
   $('#sound').onclick=toggleSound;
   sliders.forEach((s,i)=>s.oninput=()=>{
     volumes[i]=Number(s.value)/100;
-    [viewSettings.volume,viewSettings.effects,viewSettings.waterfall,viewSettings.wildlife]=volumes;
+    saveVolumes();
     setSound(volumes.some(Boolean));
   });
   if(viewSettings.sound){

@@ -86,20 +86,21 @@ At midnight starting Day 100, Day 200 and every hundredth day after that, villag
 
 The fireworks leave a record in **Journal → Events**. Use **Action sounds** to adjust their volume. Turning off **Lightning and firework flashes** keeps the colored trails and removes the extra light from each burst.
 
-Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All four channels go quiet when you pause or switch tabs.
+Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All five channels go quiet when you pause or switch tabs.
 
 | Settings slider | What you can hear |
 | --- | --- |
 | Waterfall | A continuous rush of water at the same level across the valley |
 | Weather | Wind, rustling leaves, rainfall and thunder |
-| Wildlife | Frog calls, birdsong, buzzing bees, bleats, clucks, hooves, grazing and trout splashes |
-| Action sounds | Footsteps on different surfaces, doors, voices, tools, ore, the mill, lanterns, fire, firefighting, monster calls, combat and celebrations |
+| Wildlife | Frog calls, birdsong, buzzing bees, bleats, clucks, wingbeats, grazing and trout splashes |
+| Action sounds | Doors, voices, tools, ore, the mill, lanterns, fire, firefighting, monster calls, combat and celebrations |
+| Footsteps | Villagers and monsters walking or running, ladder rungs, animal paws, hooves and hops |
 
-Try following a villager across the bridge and down the mine. Listen for the change from wooden planks to ladder rungs to stone, then the clink of iron on the way home.
+**Footsteps** starts at 15%. If you previously set Action sounds below 15%, footsteps start at that lower level. Turn Footsteps down to zero to silence movement while keeping tools, doors and animal calls audible.
 
 For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife and action sounds still work. If every slider is at zero, pressing M brings back only Wildlife and Action sounds. New installations start with Waterfall at 18% and Weather at 22%. Saved levels are preserved.
 
-**Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting Action sounds to zero in buffered mode also suspends real-time Web Audio.
+**Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting both Action sounds and Footsteps to zero in buffered mode also suspends real-time Web Audio.
 
 ### Village life
 

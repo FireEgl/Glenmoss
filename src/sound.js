@@ -85,14 +85,16 @@ function createGlenmossAudio(onFallback=()=>{}){
   const ctx=new AudioContext({latencyHint:.04}), now=()=>ctx.currentTime;
   const lead=Glenmoss.clamp((ctx.baseLatency||0)+.025,.05,.1);
   const mix=ctx.createGain(), ambience=ctx.createGain(), effects=ctx.createGain();
-  const wildlife=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
+  const wildlife=ctx.createGain(),footsteps=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
   limiter.threshold.value=-13;limiter.knee.value=8;limiter.ratio.value=5;
   limiter.attack.value=.004;limiter.release.value=.23;
   // Keep the falls outside the compressor so loud events cannot duck them.
   const waterfall=ctx.createGain(),water=waterfallBuffer(ctx);
-  mix.gain.value=waterfall.gain.value=ambience.gain.value=effects.gain.value=0;
-  wildlife.gain.value=0;wildlife.connect(limiter);ambience.connect(limiter);effects.connect(limiter);limiter.connect(mix);
-  waterfall.connect(mix);mix.connect(ctx.destination);
+  mix.gain.value=waterfall.gain.value=0;
+  for(const bus of [ambience,wildlife,effects,footsteps]){
+    bus.gain.value=0;bus.connect(limiter);
+  }
+  limiter.connect(mix);waterfall.connect(mix);mix.connect(ctx.destination);
   let flow,player,buffered,media;
   function setBuffered(useMedia){
     if(buffered===useMedia)return;
@@ -260,7 +262,7 @@ function createGlenmossAudio(onFallback=()=>{}){
   }
 
   // All background sound uses native media in buffered mode. The real-time
-  // audio context can sleep when the action slider is down, even in a storm.
+  // audio context can sleep when actions and footsteps are muted, even in a storm.
   function bufferedAmbience(fallback){
     const loops=new Map(),shots=new Set();
     let closed=false;
@@ -691,7 +693,7 @@ function createGlenmossAudio(onFallback=()=>{}){
   // Motion tracking is local to this listener. Looking around, replaying a
   // snapshot or muting a channel must never consume the world's random seed.
   const motion=new Map(),due=new Map();
-  const shortClips={plip:.22,scurry:.22,Rabbit:.21,hooves:.28,wings:.43,
+  const shortClips={plip:.22,Rabbit:.21,wings:.43,
     Butterfly:.43,catch:.13,Trout:.39,crunch:.38,Fox:.32,Bluebird:.58,osprey:.55};
   let millPhase;
   const clock=()=>media?performance.now()/1000:now();
@@ -702,7 +704,8 @@ function createGlenmossAudio(onFallback=()=>{}){
   }
   function cue(key,x,cam,width,speed,at,bus,amount=1){
     const wild=bus===wildlife;
-    if(!(wild?wildlifeVolume:actionVolume)||(!(wild&&media)&&ctx.state!=='running'))return;
+    const volume=wild?wildlifeVolume:bus===footsteps?footVolume:actionVolume;
+    if(!volume||(!(wild&&media)&&ctx.state!=='running'))return;
     const pan=2*(x-cam)/width,d=Math.abs(pan);
     if(d>1.32)return;
     const weight=amount*(1-.54*d)/Math.max(1,Math.sqrt(speed*.67));
@@ -710,7 +713,8 @@ function createGlenmossAudio(onFallback=()=>{}){
       media.phrase(wildlife,pan,shortClips[key]||1,s=>compose(key,speed,s),weight);
     }else compose(key,speed,voices(bus,pan,weight,at));
   }
-  function movement(w,a,prev,t,emit,wild,cam,width){
+  function movement(w,a,t,emit,wild,foot,cam,width){
+    const prev=motion.get(a.id);
     const person=a.group==='person',animal=a.group==='animal';
     const depth=a.depth||0;
     // A new snapshot supplies a position, not a pile of missed footsteps.
@@ -740,9 +744,9 @@ function createGlenmossAudio(onFallback=()=>{}){
       }else if(k==='Frog'||k==='Rabbit'){
         const landing=Math.floor((w.tick*.6+a.id)/Math.PI);
         if(landing!==Math.floor(((w.tick-1)*.6+a.id)/Math.PI)&&ready('hop',t,.69))
-          wild(k==='Frog'?'plip':'Rabbit',a.x,.58);
+          foot(k==='Frog'?'plip':'Rabbit',a.x,.58);
       }else if(travelled>=stride&&ready('paws',t,a.flight?.21:.53)){
-        wild(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
+        foot(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
       }
       return;
     }
@@ -754,7 +758,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     const ground=ladder?'ladder':depth?'stone':a.x>=-18&&a.x<=50?'plank':
       w.snow>.12?'snow':Glenmoss.wet(w)?'mud':'boots';
     const weight=person?(a.age<13?.54:a.fear?1:.76):a.kind==='Stone brute'?1.65:.97;
-    emit(a.kind==='Moss blob'?'plip':ground,a.x,weight);
+    foot(a.kind==='Moss blob'?'plip':ground,a.x,weight);
     if(a.load==='ore'&&ready('ore',t,1.5))emit('ore',a.x,.42);
   }
   function step(w,cam,width,lag=0){
@@ -766,6 +770,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     if(!running){lastTick=w.tick;lastSpeed=0}
     const emit=(k,x,level)=>cue(k,x,cam,width,w.speed,at,effects,level);
     const wild=(k,x,level)=>cue(k,x,cam,width,w.speed,at,wildlife,level);
+    const foot=(k,x,level)=>cue(k,x,cam,width,w.speed,at,footsteps,level);
     if(weatherVolume&&w.tick===w.lightning){
       const pan=Glenmoss.clamp(2*((w.strikeX??cam)-cam)/width,-.8,.8);
       if(media)media.phrase(ambience,pan,3.8,thunder);
@@ -794,7 +799,7 @@ function createGlenmossAudio(onFallback=()=>{}){
           if(job&&job!=='water')emit(job,a.x);
         }else if(a.group==='monster')emit(a.kind,a.x);
       }
-      if(a.id!==undefined)movement(w,a,motion.get(a.id),t,emit,wild,cam,width);
+      if(a.id!==undefined)movement(w,a,t,emit,wild,foot,cam,width);
     }
     if(motion.size>w.actors.length){
       const live=new Set(w.actors.map(a=>a.id));
@@ -905,11 +910,11 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(Math.random()>.38)call(f*.95,f*1.32,f*1.26,.27,.015,.38);
     }
   }
-  let weatherVolume,actionVolume,waterVolume,wildlifeVolume,enabled;
+  let weatherVolume,actionVolume,waterVolume,wildlifeVolume,footVolume,enabled;
   return {
-    resume:()=>buffered&&!actionVolume?ctx.suspend():ctx.resume(),
+    resume:()=>buffered&&!actionVolume&&!footVolume?ctx.suspend():ctx.resume(),
     setBuffered,
-    setVolumes(a,b,water=a,wild=a){
+    setVolumes(a,b,water=a,wild=a,feet=Math.min(.15,b)){
       if(buffered===undefined)setBuffered(false);
       const changed=a!==weatherVolume||wild!==wildlifeVolume;
       if(wild!==wildlifeVolume){level(wildlife,wild);wildlifeVolume=wild}
@@ -919,6 +924,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       }
       if(changed)media?.update();
       if(b!==actionVolume){level(effects,b);actionVolume=b}
+      if(feet!==footVolume){level(footsteps,feet);footVolume=feet}
       if(water!==waterVolume){
         level(waterfall,water,.08);waterVolume=water;
         player?.volume(enabled?water*.78:0);
