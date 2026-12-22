@@ -83,6 +83,7 @@ input[type=checkbox]:after{content:"";display:block;width:16px;height:16px;backg
 input:checked[type=checkbox]{background:var(--gold)}
 input:checked[type=checkbox]:after{transform:translateX(15px);background:#1d2438}
 input[type=range]{width:105px;accent-color:var(--gold);cursor:pointer}
+.master{color:var(--gold);font-weight:650;border-bottom:1px solid #ffffff24;padding-bottom:5px;margin-bottom:4px}
 .rule{height:1px;background:#ffffff24;margin:12px 0 16px}
 .help{display:flex;gap:6px 17px;flex-wrap:wrap;font-size:13px;color:#b8c8db;margin-bottom:14px}
 .option{justify-content:flex-start;font-size:14px;width:100%;padding:0 7px}

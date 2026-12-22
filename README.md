@@ -50,13 +50,15 @@ The file stays on your device. These controls are available in the standalone an
 | Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
 | Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
 | J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
-| Settings | Turn on the roaming camera, show names and activities, adjust the four volume levels, or disable lightning flashes |
+| Settings | Turn on the roaming camera, show names and activities, adjust master volume and five sound channels, or disable lightning flashes |
 | Hide UI or H | Hide all controls, names, notices and the pointer. Press H or Escape, or click or tap anywhere to bring them back |
 | Space | Pause or resume |
 | 1×, 2×, 5×, 10× | Set the pace and resume |
 | Speaker or M | Turn sound on or off |
 | F | Toggle full screen |
 | Escape | Close a panel or stop following |
+
+Your browser remembers the zoom level you choose, including **Fit**, across refreshes. Fit adjusts to the current window size. A temporary trip to the mine leaves your preferred zoom alone. Press **0** to reset the saved zoom to 100%.
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
@@ -88,6 +90,8 @@ The fireworks leave a record in **Journal → Events**. Use **Action sounds** to
 
 Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All five channels go quiet when you pause or switch tabs.
 
+**Master volume** adjusts all five channels together, including buffered sounds. It starts at 100% and remembers your setting. Set it to zero for silence, then raise it to hear the same mix again.
+
 | Settings slider | What you can hear |
 | --- | --- |
 | Waterfall | A continuous rush of water at the same level across the valley |
@@ -96,9 +100,9 @@ Sound starts muted. Choose the speaker or press M to listen. Nearby sounds follo
 | Action sounds | Doors, voices, tools, ore, the mill, lanterns, fire, firefighting, monster calls, combat and celebrations |
 | Footsteps | Villagers and monsters walking or running, ladder rungs, animal paws, hooves and hops |
 
-**Footsteps** starts at 15%. If you previously set Action sounds below 15%, footsteps start at that lower level. Turn Footsteps down to zero to silence movement while keeping tools, doors and animal calls audible.
+**Footsteps** starts at 15%. If you previously set Action sounds below 15%, footsteps start at that lower level. Listen for soft scuffs that change as villagers cross grass, wood, mud, stone and snow. Turn Footsteps down to zero to silence footfalls while keeping tools, doors and animal calls audible.
 
-For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife and action sounds still work. If every slider is at zero, pressing M brings back only Wildlife and Action sounds. New installations start with Waterfall at 18% and Weather at 22%. Saved levels are preserved.
+For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife and action sounds still work. If all five channels are at zero and Master volume is up, pressing M brings back only Wildlife and Action sounds. New installations start with Waterfall at 18% and Weather at 22%. Saved levels are preserved.
 
 **Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting both Action sounds and Footsteps to zero in buffered mode also suspends real-time Web Audio.
 

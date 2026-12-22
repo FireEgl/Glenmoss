@@ -102,7 +102,9 @@
     if(!connected)store('world',w);
   }else w=Glenmoss.create();
   let lastCollapse=w.mine.blockage?.t;
-  let cam=0,target=0,roamClock=0,zoom=1,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
+  const viewSettings=saved('settings',{});
+  let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
+  let cam=0,target=0,roamClock=0,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
@@ -353,7 +355,6 @@
     if(moved||changed){dirty=true;update()}
     if(changed)persist();
   }
-  const viewSettings=saved('settings',{});
   if(!connected){
     const file=$('#backupFile'),undo=$('#undoImport');
     $('#transfer').hidden=false;
@@ -428,23 +429,30 @@
     $('#fit').setAttribute('aria-label',$('#fit').title.slice(0,-4));
     world.classList.toggle('fitted',fitted());
   }
+  function chooseZoom(value){
+    zoom=value;
+    resize();
+    // Save only explicit zoom choices. Window resizing and a temporary trip
+    // to the mine should leave the preferred zoom alone.
+    viewSettings.zoom=zoom;
+    store('settings',viewSettings);
+  }
   function magnify(by,x=innerWidth/2){
     if((by<0&&fitted())||(by>0&&zoom>=2.25))return;
     const point=toWorld(x);
-    zoom=zoom?zoom+by:(Math.floor(fitZoom*4)+1)/4;
-    resize();
+    chooseZoom(zoom?zoom+by:(Math.floor(fitZoom*4)+1)/4);
     if(!following)target=cam=bounds(cam+point-toWorld(x));
   }
   function fit(){
     if(fitted()){home();return}
-    zoom=0;resize();
+    chooseZoom(0);
   }
   function stopFollowing(stopRoam=true){
     if(stopRoam)manual();
     following=null;target=cam;$('#focus').hidden=true;dirty=true;
   }
   function home(){
-    stopFollowing();mineMode(false);zoom=1;resize();target=0;
+    stopFollowing();mineMode(false);chooseZoom(1);target=0;
   }
   function identity(a){
     if(a.group==='monster')return a.kind+' · '+a.life+' HP';
@@ -889,6 +897,8 @@
   });
   // Unlock audio from a gesture. A saved opt-in resumes on the next interaction.
   let audio=null,muted=true;
+  const master=$('#master');
+  master.value=(viewSettings.master??1)*100;
   const sliders=[$('#volume'),$('#effects'),$('#waterfall'),$('#wildlife'),$('#footsteps')];
   const volumes=sliders.map(s=>{
     if(viewSettings[s.id]!==undefined)return viewSettings[s.id];
@@ -907,7 +917,7 @@
   };
   function mixAudio(){
     audio?.setVolumes(...volumes);
-    audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready);
+    audio?.active(!muted&&!document.hidden&&!popout&&!w.paused&&ready,master.valueAsNumber/100);
   }
   function setSound(on){
     if(on){
@@ -931,7 +941,10 @@
     setButton($('#sound'),muted?'mute':'sound',muted?'Turn sound on':'Mute','M');
     $('#sound').setAttribute('aria-pressed',String(on));
   }
-  function toggleSound(){setSound(muted)}
+  function toggleSound(){
+    if(muted&&!master.valueAsNumber){note('Raise Master volume in Settings to hear the valley.');return}
+    setSound(muted);
+  }
   function initSliders(){
     sliders.forEach((s,i)=>s.value=volumes[i]*100);
   }
@@ -940,10 +953,14 @@
   }
   initSliders();
   $('#sound').onclick=toggleSound;
+  master.oninput=()=>{
+    viewSettings.master=master.valueAsNumber/100;
+    setSound(viewSettings.master>0&&volumes.some(Boolean));
+  };
   sliders.forEach((s,i)=>s.oninput=()=>{
     volumes[i]=Number(s.value)/100;
     saveVolumes();
-    setSound(volumes.some(Boolean));
+    setSound(master.valueAsNumber>0&&volumes.some(Boolean));
   });
   if(viewSettings.sound){
     document.addEventListener('pointerdown',e=>{

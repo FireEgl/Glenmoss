@@ -1,9 +1,12 @@
 // Browser backups travel between origins as files. Nothing is sent to a server.
 const GlenmossBackup=(()=>{
   const maxBytes=2*1024*1024;
+  // Zero is Fit. Manual zoom levels are quarter steps up to 225%.
+  const validZoom=n=>Number.isFinite(n)&&n>=0&&n<=2.25&&Number.isInteger(n*4);
   function preferences(settings){
     const result={};
-    for(const name of ['volume','waterfall','effects','wildlife','footsteps']){
+    if(validZoom(settings?.zoom))result.zoom=settings.zoom;
+    for(const name of ['master','volume','waterfall','effects','wildlife','footsteps']){
       const n=settings?.[name];
       if(Number.isFinite(n)&&n>=0&&n<=1)result[name]=n;
     }
@@ -43,6 +46,6 @@ const GlenmossBackup=(()=>{
     simulation.tick(JSON.parse(JSON.stringify(world)));
     return {world,settings:preferences(data.settings)};
   }
-  return {maxBytes,write,read};
+  return {maxBytes,validZoom,write,read};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossBackup;

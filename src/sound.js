@@ -95,7 +95,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     bus.gain.value=0;bus.connect(limiter);
   }
   limiter.connect(mix);waterfall.connect(mix);mix.connect(ctx.destination);
-  let flow,player,buffered,media;
+  let flow,player,buffered,media,output=0;
   function setBuffered(useMedia){
     if(buffered===useMedia)return;
     buffered=useMedia;
@@ -111,7 +111,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       };
       try{
         player=bufferedTrack(water,fallback);
-        player.volume(enabled?waterVolume*.78:0);
+        player.volume(output*waterVolume);
         media=bufferedAmbience(fallback);
       }catch{fallback()}
     }else{
@@ -266,7 +266,7 @@ function createGlenmossAudio(onFallback=()=>{}){
   function bufferedAmbience(fallback){
     const loops=new Map(),shots=new Set();
     let closed=false;
-    const volume=bus=>enabled?(bus===wildlife?wildlifeVolume:weatherVolume)*.78:0;
+    const volume=bus=>output*(bus===wildlife?wildlifeVolume:weatherVolume);
     const failed=()=>{if(!closed)fallback()};
     function weather(layer,amount){
       if(!loops.has(layer)){
@@ -338,29 +338,55 @@ function createGlenmossAudio(onFallback=()=>{}){
     lastAt=at;lastTick=tick;lastSpeed=speed;
     return at;
   }
+  // A soft transfer of weight followed by a lighter scrape. Both are shaped
+  // noise, so even on wood there is no pitched click on each stride.
+  function footfall(surface,{rush}){
+    const tone=.86+Math.random()*.28,pressure=.8+Math.random()*.32;
+    const roll=.036+Math.random()*.026;
+    const brush=(hz,end,len,gain,delay=0,q=.85)=>{
+      rush(hz*tone,end*tone,len,gain*pressure,delay,'bandpass',len*.13,q);
+    };
+    switch(surface){
+      case 'hooves':
+        brush(435,252,.16,.174,0,1.45);
+        brush(364,221,.15,.115,roll*2,1.4);
+        break;
+      case 'scurry':
+        brush(1460,870,.14,.055);
+        brush(1080,640,.13,.041,roll*1.7);
+        break;
+      case 'hop':
+        brush(470,212,.18,.145);
+        brush(970,530,.14,.065,roll);
+        break;
+      case 'plank':case 'ladder':
+        brush(surface==='ladder'?436:298,203,.22,.19,0,1.65);
+        brush(860,476,.15,.062,roll);
+        break;
+      case 'stone':
+        brush(375,241,.16,.142);
+        brush(1360,644,.17,.067,roll);
+        break;
+      case 'snow':
+        brush(646,304,.27,.097);
+        brush(1750,826,.28,.069,roll);
+        break;
+      case 'mud':
+        brush(316,181,.25,.178);
+        brush(495,965,.21,.072,roll*1.4);
+        break;
+      case 'boots':
+        brush(320,194,.21,.165);
+        brush(1050,532,.2,.071,roll);
+        break;
+    }
+  }
   function compose(key,speed,{note,rush,call,reed}){
     const v=vary();
     switch(key){
-      // Footfalls pick up the surface under the actor.
-      case 'boots':
-      case 'stone':
-      case 'snow':
-      case 'mud':
-        note(133*v,52,.14,.103);
-        if(key==='stone'){
-          rush(1810,370,.083,.16);
-          note(352*v,261,.086,.031);
-        }else if(key==='snow'){
-          rush(2140,710,.24,.156,0,'bandpass',.037,1.45);
-          rush(4640,1430,.19,.087,.043);
-        }else if(key==='mud'){
-          rush(1730,280,.17,.154);
-          note(204*v,381*v,.095,.039,.043);
-        }else rush(2310,572,.15,.145,.012);
-        break;
-      case 'plank':case 'ladder':
+      case 'plank':
         note(176*v,96,.18,.096);
-        note((key==='ladder'?645:358)*v,246,.118,.048);
+        note(358*v,246,.118,.048);
         rush(2860,511,.092,.064);
         break;
       case 'door':
@@ -609,15 +635,6 @@ function createGlenmossAudio(onFallback=()=>{}){
         rush(2200,530,.063,.187);
         note(943,327,.069,.093,.016);
         break;
-      case 'hooves':
-        for(const d of [0,.105]){
-          note(176*v,71,.123,.118,d);
-          rush(1500,360,.15,.133,d);
-        }
-        break;
-      case 'scurry':
-        for(const d of [0,.084])rush(3300,900,.105,.191,d);
-        break;
       // Monster signatures, also used at a lower level when one is nearby.
       case 'Moss blob':
         for(const d of [0,.075,.16])note(83*v+d*324,351*v,.19,.105,d,'triangle');
@@ -709,6 +726,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     const pan=2*(x-cam)/width,d=Math.abs(pan);
     if(d>1.32)return;
     const weight=amount*(1-.54*d)/Math.max(1,Math.sqrt(speed*.67));
+    if(bus===footsteps)return footfall(key,voices(bus,pan,weight,at));
     if(wild&&media){
       media.phrase(wildlife,pan,shortClips[key]||1,s=>compose(key,speed,s),weight);
     }else compose(key,speed,voices(bus,pan,weight,at));
@@ -744,7 +762,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       }else if(k==='Frog'||k==='Rabbit'){
         const landing=Math.floor((w.tick*.6+a.id)/Math.PI);
         if(landing!==Math.floor(((w.tick-1)*.6+a.id)/Math.PI)&&ready('hop',t,.69))
-          foot(k==='Frog'?'plip':'Rabbit',a.x,.58);
+          foot(k==='Frog'?'mud':'hop',a.x,.58);
       }else if(travelled>=stride&&ready('paws',t,a.flight?.21:.53)){
         foot(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
       }
@@ -754,11 +772,11 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(a.kind==='Nightwing'&&ready('nightwing',t,.55))emit('wings',a.x,1.25);
       return;
     }
-    if(travelled<stride||!ready('foot',t,.075))return;
+    if(travelled<stride||!ready('foot',t,.14))return;
     const ground=ladder?'ladder':depth?'stone':a.x>=-18&&a.x<=50?'plank':
       w.snow>.12?'snow':Glenmoss.wet(w)?'mud':'boots';
     const weight=person?(a.age<13?.54:a.fear?1:.76):a.kind==='Stone brute'?1.65:.97;
-    foot(a.kind==='Moss blob'?'plip':ground,a.x,weight);
+    foot(a.kind==='Moss blob'?'mud':ground,a.x,weight);
     if(a.load==='ore'&&ready('ore',t,1.5))emit('ore',a.x,.42);
   }
   function step(w,cam,width,lag=0){
@@ -910,7 +928,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(Math.random()>.38)call(f*.95,f*1.32,f*1.26,.27,.015,.38);
     }
   }
-  let weatherVolume,actionVolume,waterVolume,wildlifeVolume,footVolume,enabled;
+  let weatherVolume,actionVolume,waterVolume=0,wildlifeVolume,footVolume,enabled;
   return {
     resume:()=>buffered&&!actionVolume&&!footVolume?ctx.suspend():ctx.resume(),
     setBuffered,
@@ -927,14 +945,21 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(feet!==footVolume){level(footsteps,feet);footVolume=feet}
       if(water!==waterVolume){
         level(waterfall,water,.08);waterVolume=water;
-        player?.volume(enabled?water*.78:0);
+        player?.volume(output*water);
       }
     },
-    active(on){
-      if(enabled===on)return;
-      enabled=on;lastSpeed=0;level(mix,on?.78:0,.03);
-      if(!on){motion.clear();millPhase=undefined}
-      player?.volume(on?waterVolume*.78:0);media?.update();
+    active(on,master=1){
+      // The buffered HTML players bypass Web Audio. Give them the same
+      // final gain as the real-time mix without rescheduling any sources.
+      on=on&&master>0;
+      const gain=on ? .78*master : 0;
+      if(enabled===on&&gain===output)return;
+      if(enabled!==on){
+        enabled=on;lastSpeed=0;
+        if(!on){motion.clear();millPhase=undefined}
+      }
+      output=gain;level(mix,output,.03);
+      player?.volume(output*waterVolume);media?.update();
     },
     step,scene
   };

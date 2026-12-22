@@ -38,6 +38,26 @@ function recorder(overrides={}){
   return {ctx,audio,times,sources,curves,panners};
 }
 
+test('master gain scales the complete output without restarting sources or changing channel levels',()=>{
+  const {audio,sources,panners}=recorder();
+  const water=sources[0].output,mix=water.output;
+  audio.step({tick:5,speed:1,actors:[],fx:[{t:5,x:0,sound:'Frog'},{t:5,x:8,type:'hit'}]},0,548);
+  assert.equal(panners.length,2);
+  const channels=[water,...panners.map(p=>p.output)];
+  for(const bus of channels.slice(1))assert.equal(bus.output.output,mix);
+  const levels=channels.map(c=>c.gain.targets.slice());
+  const count=sources.length;
+  audio.active(true,.25);
+  audio.active(true,.25);
+  audio.active(false,.25);
+  audio.active(true,.25);
+  audio.active(true,0);
+  assert.deepEqual(mix.gain.targets,[.78,.195,0,.195,0]);
+  assert.deepEqual(channels.map(c=>c.gain.targets),levels);
+  assert.equal(sources.length,count);
+  assert.ok(sources.slice(0,4).every(s=>s.started&&!s.stopped));
+});
+
 test('ambient layers stay running independently across changes of weather and camera',()=>{
   const {ctx,audio,sources}=recorder();
   assert.equal(sources.length,4);
@@ -246,6 +266,16 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   await new Promise(resolve=>setImmediate(resolve));
   const playing=()=>tracks.filter(t=>!t.paused);
   assert.equal(playing().length,3);
+  audio.setVolumes(.55,0,.7,0);
+  const before=tracks.map(t=>t.volume);
+  assert.equal(playing().length,4);
+  audio.active(true,.25);
+  tracks.forEach((track,i)=>assert.ok(Math.abs(track.volume-before[i]*.25)<1e-10));
+  audio.active(true,0);
+  assert.equal(playing().length,0);
+  audio.active(true);
+  tracks.forEach((track,i)=>assert.ok(Math.abs(track.volume-before[i])<1e-10));
+  audio.setVolumes(.55,0,0,0);
   audio.scene({weather:'Clear',tick:50});
   assert.equal(playing().length,2);
   audio.active(false);
@@ -262,6 +292,9 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   assert.equal(playing().length,1);
   const frog=playing()[0];
   assert.ok(!frog.loop&&frog.volume>0);
+  const frogLevel=frog.volume;
+  audio.active(true,.5);
+  assert.equal(frog.volume,frogLevel*.5);
   frog.onended();
   assert.equal(playing().length,0);
   assert.ok(!urls.has(frog.src));
@@ -378,6 +411,31 @@ test('footsteps, ladder rungs, ore and doors follow movement without replaying g
   assert.equal(panners.length,5);
   advance({});
   assert.equal(panners.length,5);
+});
+
+test('steps on different surfaces use soft noise while wall strikes keep their impact',()=>{
+  const {audio,ctx,sources,times}=recorder();
+  const a={id:1,group:'person',move:true,x:0};
+  const w={tick:0,speed:1,actors:[a],fx:[]};
+  for(const [x,depth,weather] of [[0,0,'Clear'],[80,0,'Clear'],[80,0,'Rain'],[80,0,'Snow'],
+      [70,22,'Clear'],[Glenmoss.pitX,10,'Clear']]){
+    a.x=x;a.depth=depth;w.weather=weather;w.snow=weather==='Snow'?1:0;
+    const start=sources.length;
+    times.length=0;
+    w.tick+=3;
+    for(let i=0;i<3;i++){
+      if(i){if(x===Glenmoss.pitX)a.depth+=4;else a.x+=4}
+      ctx.currentTime+=.2;w.tick++;
+      audio.step(w,0,548);
+    }
+    assert.ok(times.length>0);
+    assert.equal(sources.length-start,times.length,'no pitched oscillators on footsteps');
+    assert.ok(sources.slice(start).every(s=>s.output.type==='bandpass'));
+  }
+  const before=sources.length;
+  times.length=0;
+  w.fx=[{t:++w.tick,x:0,sound:'plank'}];audio.step(w,0,548);
+  assert.ok(times.length>sources.length-before);
 });
 
 test('the footsteps slider controls ground movement separately from actions and wildlife',()=>{
