@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const Vale=require('../src/world');
+const Glenmoss=require('../src/world');
 const sound=fs.readFileSync(require.resolve('../src/sound'),'utf8');
 
 // Capture Web Audio scheduling requests without requiring an output device.
@@ -28,8 +28,8 @@ function recorder(overrides={}){
     createBiquadFilter:node,
     createDynamicsCompressor:()=>({...node(),threshold:{},knee:{},ratio:{},attack:{},release:{}})
   };
-  const audio=vm.runInNewContext(sound+'\ncreateValeAudio()',{
-    Vale,AudioContext:function(){return ctx},...overrides
+  const audio=vm.runInNewContext(sound+'\ncreateGlenmossAudio()',{
+    Glenmoss,AudioContext:function(){return ctx},...overrides
   });
   audio.setVolumes(.54,.62,.54);
   audio.active(true);
@@ -92,14 +92,14 @@ test('wildlife calls fade smoothly from and to silence',()=>{
 test('all four ore strikes are evenly spaced at each speed despite uneven frame times',()=>{
   for(const speed of [1,2,5,10]){
     const {ctx,audio,times}=recorder();
-    const w=Vale.create(12345);
+    const w=Glenmoss.create(12345);
     // Arrival travel times affect when the first miner reaches the ore.
-    while(w.tick<2000&&!w.actors.some(a=>a.task?.phase==='extract'))Vale.tick(w);
+    while(w.tick<2000&&!w.actors.some(a=>a.task?.phase==='extract'))Glenmoss.tick(w);
     w.actors=w.actors.filter(a=>a.task?.job==='mine');
     w.speed=speed;
     for(let i=0;i<22;i++){
-      ctx.currentTime=i*Vale.step/speed+(i%3)*.007;
-      Vale.tick(w);audio.step(w,-98,548);
+      ctx.currentTime=i*Glenmoss.step/speed+(i%3)*.007;
+      Glenmoss.tick(w);audio.step(w,-98,548);
     }
     const strikes=[...new Set(times)];
     assert.equal(strikes.length,4);
@@ -125,11 +125,11 @@ test('two villagers can swing the same tool together, and replaying a tick stays
 
 test('the last axe blow still sounds when the worker starts hauling wood on that tick',()=>{
   const {audio,times}=recorder();
-  const w=Vale.create(123),p=w.actors.find(a=>a.role==='Carpenter');
+  const w=Glenmoss.create(123),p=w.actors.find(a=>a.role==='Carpenter');
   const tree=w.trees.find(b=>!b.protected);
   w.actors=[p];p.x=tree.x;
   p.task={job:'fell',id:tree.id,x:tree.x,work:39};
-  Vale.tick(w);
+  Glenmoss.tick(w);
   assert.equal(p.load,'wood');
   audio.step(w,p.x,548);
   assert.ok(times.length>0);

@@ -11,5 +11,5 @@ function bundle(connected=false) {
    .replace('<body>',connected?'<body data-connected="yes">':'<body>')
    .replace(/<script src="([^"]+)"><\/script>/g,(_,name)=>'<script>\n'+read(name)+'\n</script>');
 }
-if(require.main===module)fs.writeFileSync(path.join(__dirname,'Mossvale.html'),bundle());
+if(require.main===module)fs.writeFileSync(path.join(__dirname,'Glenmoss.html'),bundle());
 module.exports=bundle;

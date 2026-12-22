@@ -1,10 +1,10 @@
-# Mossvale
+# Glenmoss
 
-Mossvale is a pixel-art life simulator for Node.js and the browser. Villagers grow food, build cottages, raise families and defend the valley from monsters. Follow one inhabitant, explore the mine or leave the valley running in a small window.
+Glenmoss is a pixel-art life simulator for Node.js and the browser. Villagers grow food, build cottages, raise families and defend the valley from monsters. Follow one inhabitant, explore the mine or leave the valley running in a small window.
 
-![Villagers setting off fireworks above Mossvale on Day 100](docs/mossvale.png)
+![Villagers setting off fireworks above Glenmoss on Day 100](docs/glenmoss.png)
 
-Open [Mossvale.html](Mossvale.html) locally to watch offline. Use the Node.js edition if you want time to keep passing while the browser is closed.
+Open [Glenmoss.html](Glenmoss.html) locally to watch offline. Use the Node.js edition if you want time to keep passing while the browser is closed.
 
 ## Start the Node.js edition
 
@@ -18,11 +18,23 @@ The server saves to `valley.json` every ten seconds and when you stop it with Ct
 
 ## Open the standalone edition
 
-Double-click **Mossvale.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops village activity.
+Double-click **Glenmoss.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops village activity.
 
 ## Continue a previous valley
 
-Quit the old version first. To keep a Node.js world, copy its `valley.json` into the new folder before starting the server. To keep a browser world, open the updated file in the same browser at the same location. Existing worlds retain their terrain, day, stocks, journal and construction. Villagers from older saves start as adults in their existing trades. The mine appears beside the bridge on the first visit. Only saves from version 1.0 undergo the population reduction and get a backup in `valley.json.v1` or the browser storage key `mossvale.world.v1`.
+Quit the old version first. To keep a Node.js world, copy its `valley.json` into the new folder before starting the server. The former save path environment variable still works if `GLENMOSS_SAVE` is unset.
+
+To keep a browser world, open the updated file in the same browser at the same location. Glenmoss reads the previous name’s saves and preferences automatically and leaves the originals in place. Some browsers isolate local saves by filename. If needed, put the new HTML at the exact path and filename you used before, export the world, then import it into **Glenmoss.html**.
+
+Existing worlds retain their terrain, day, stocks, journal and construction. Villagers from older saves start as adults in their existing trades. The mine appears beside the bridge on the first visit. Only saves from version 1.0 undergo the population reduction and get a backup in `valley.json.v1` or the browser storage key `glenmoss.world.v1`.
+
+### Move between browsers, site addresses or offline files
+
+1. In the original browser window, pause the simulation and select **Settings → Export world**. Keep the downloaded `Glenmoss-Day-….json` file.
+2. Open the destination, choose **Settings → Import world**, select your own backup and confirm the day. The page reloads with your world and preferences. Press Play when ready.
+3. To go back, select **Settings → Restore previous world**. The browser keeps one previous world per address.
+
+The file stays on your device. These controls are available in the standalone and public editions. The shared Node.js edition uses its own `valley.json` file.
 
 ## Watch the valley
 
@@ -54,7 +66,7 @@ The journal shows the season, weather and last 90 events. Drawing targets 60 fra
 
 By default a day lasts 3 minutes and 36 seconds at 1×, and a season lasts three valley days. The two calendar switches in Settings work independently and stay with your saved valley.
 
-Turn on **Settings → Sync local time** to match the valley clock to yours. The sun, moon, lighting, wildlife and villagers follow that clock. Mossvale keeps its usual dawn at 5:36 a.m. and nightfall at 6:36 p.m. No location access is needed.
+Turn on **Settings → Sync local time** to match the valley clock to yours. The sun, moon, lighting, wildlife and villagers follow that clock. Glenmoss keeps its usual dawn at 5:36 a.m. and nightfall at 6:36 p.m. No location access is needed.
 
 If your computer uses UTC, turn on **Sync local time** and open **Time zone** just below it. Search for a city that follows your local time, such as Chicago, or enter a current offset like `UTC-5` to narrow the list. Select a city to follow its daylight saving rules. The time and UTC offset appear above your selection.
 
@@ -124,7 +136,7 @@ Select the fire alert to center the camera on a blaze. Open **Journal → Villag
 
 Each path and porch lantern burns for a random 8–10 in-world hours each time it is lit. The timer runs through sunrise and midnight and resumes when you load your save. Hover over a lit lantern to see how long it has been burning. A puff of smoke marks the moment it goes out, and **Journal → Events** records the burn time.
 
-When you open an older save, Mossvale uses the most recent lighting or cottage completion recorded in the journal. If neither is available for an existing lantern, it counts from the start of the world. Lanterns past their lifetime go dark on load.
+When you open an older save, Glenmoss uses the most recent lighting or cottage completion recorded in the journal. If neither is available for an existing lantern, it counts from the start of the world. Lanterns past their lifetime go dark on load.
 
 Lanterns that are out at dawn stay dark through the day. Rounds start at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Nobody leaves shelter to light a lantern. Storms, fires and monsters can interrupt the rounds. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 
@@ -152,7 +164,7 @@ Select a villager and choose **Life story**, click a gravestone, or open **Journ
 
 **Journal → History → Valley chronicle** records the first wedding and birth, major fires, cave-ins, rebuilding, funerals and centennial celebrations. Select an entry to visit its location.
 
-For long-running worlds, Mossvale keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Pending services keep their gravestones until the funeral ends. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
+For long-running worlds, Glenmoss keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Pending services keep their gravestones until the funeral ends. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
 
 ## Follow a mining shift
 
@@ -167,9 +179,10 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 ## Source
 
 - `src/world.js` contains the shared simulation and its seeded random generator.
+- `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
 - `src/sound.js` synthesizes local stereo sound with Web Audio.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
-- `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `MOSSVALE_SAVE` to supply a different save path.
+- `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - Run `npm test` to check the simulation and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
 - Jersey 10 and DM Sans are bundled under their SIL Open Font Licenses in `assets/`.

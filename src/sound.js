@@ -79,11 +79,11 @@ function bufferedTrack(buffer,failed,ended){
   };
 }
 
-function createValeAudio(onFallback=()=>{}){
+function createGlenmossAudio(onFallback=()=>{}){
   // Ask the browser for a larger output buffer. Schedule ahead on the audio
   // clock as well, since the browser may choose a different hardware latency.
   const ctx=new AudioContext({latencyHint:.04}), now=()=>ctx.currentTime;
-  const lead=Vale.clamp((ctx.baseLatency||0)+.025,.05,.1);
+  const lead=Glenmoss.clamp((ctx.baseLatency||0)+.025,.05,.1);
   const mix=ctx.createGain(), ambience=ctx.createGain(), effects=ctx.createGain();
   const wildlife=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
   limiter.threshold.value=-13;limiter.knee.value=8;limiter.ratio.value=5;
@@ -209,7 +209,7 @@ function createValeAudio(onFallback=()=>{}){
   function voices(bus,pan,amount=1,t=now()+lead){
     const engine=bus.context||ctx;
     const panner=engine.createStereoPanner();
-    panner.pan.value=Vale.clamp(pan,-.88,.88);
+    panner.pan.value=Glenmoss.clamp(pan,-.88,.88);
     panner.connect(bus);
     return {
       // A continuous pitch glide with a soft attack and release. A trill
@@ -311,7 +311,7 @@ function createValeAudio(onFallback=()=>{}){
   // Keep consecutive ticks evenly spaced through frame jitter. If a frame
   // really stalls, compress the overdue interval without stacking all the hits.
   function tickTime(tick,speed,lag){
-    const clock=now(),period=Vale.step/speed;
+    const clock=now(),period=Glenmoss.step/speed;
     let at=clock+Math.max(.012,lead-lag);
     if(tick===lastTick+1&&speed===lastSpeed){
       const due=lastAt+period;
@@ -452,7 +452,7 @@ function createValeAudio(onFallback=()=>{}){
     if(!enabled||(!weatherVolume&&!wildlifeVolume)||t<lastAmbience+.18||(!media&&ctx.state!=='running'))return;
     lastAmbience=t;
     const storm=w.weather==='Storm',wet=storm||w.weather==='Rain',breezy=w.weather==='Wind';
-    const night=Vale.dark(w);
+    const night=Glenmoss.dark(w);
     const breeze=breezy?.36:storm?.32:.125,rustle=breezy?.058:night?.009:.022;
     const rainfall=storm?.205:wet?.131:0;
     if(media){

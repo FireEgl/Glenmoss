@@ -16,6 +16,23 @@ function quiet(){
   return w;
 }
 
+test('a renamed village retains its events, founding chapter and living and archived stories',()=>{
+  const w=quiet();
+  w.tick=140;
+  w.events.unshift({t:42,msg:'Dawn broke over Glenmoss.',icon:'sky'});
+  w.family.history.push({...w.events[0]});
+  const story={entries:[{t:30,msg:'Came to Glenmoss as a farmer, aged 26.'}]};
+  w.family.graves.push({id:1001,name:'Hazel',story});
+  w.family.archive.push({id:1002,name:'Ivy',story});
+  const expected=reload(w);
+  const old=JSON.parse(JSON.stringify(w).replaceAll('Glenmoss','Mossvale'));
+  const migrated=v.restore(old);
+  assert.deepEqual(migrated,expected);
+  assert.deepEqual(reload(migrated),expected);
+  run(migrated,30);run(expected,30);
+  assert.deepEqual(migrated,expected);
+});
+
 test('a procession reaches the grave, mourns for seven seconds, leaves flowers and resumes work',()=>{
   const w=quiet(),[p,q,r]=w.actors;
   w.tick=9;p.lifespan=p.age+1;p.birthday=10-p.lifespan*240;
@@ -66,7 +83,7 @@ test('a nearby monster delays a service, then two casualties receive separate fu
   run(w,270);
   assert.ok(!w.funeral);
   assert.equal(w.family.graves.filter(g=>g.flowers).length,2);
-  assert.deepEqual(w.family.chronicle.map(e=>e.name),['Farewell to Pip','Farewell to Rowan','The founding of Mossvale']);
+  assert.deepEqual(w.family.chronicle.map(e=>e.name),['Farewell to Pip','Farewell to Rowan','The founding of Glenmoss']);
   assert.match(messages(r),/Mourned Pip.*Mourned Rowan/);
 });
 

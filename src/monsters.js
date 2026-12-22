@@ -393,7 +393,7 @@ function drawMonsters({sprite,rect,dot,oval,line,glow}){
 
   const artists={'Stone brute':brute,'Moss blob':jelly,Sporeling:spore,Nightwing:nightwing,
     'Marsh wisp':spirit,'Thorn imp':thorn,'Dire wolf':wolf,'Hollow shade':shade};
-  const heights=Vale.monsterHeights;
+  const heights=Glenmoss.monsterHeights;
   function paint(a,t,swing){
     const stride=a.move?sin(t*(a.kind==='Dire wolf'?14:8)+a.id):0;
     const phase=t+(a.id||0)*.13;

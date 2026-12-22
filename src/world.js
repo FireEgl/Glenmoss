@@ -1,5 +1,5 @@
-/* Mossvale — fixed-step ecosystem. All randomness affecting the world is stored in the save. */
-const Vale = (() => {
+/* Glenmoss — fixed-step ecosystem. All randomness affecting the world is stored in the save. */
+const Glenmoss = (() => {
   const step = .1, hour = 9, edge = 610;
   // The camera never sees past these banks, even in whole-valley mode.
   // Leave space beyond them for the widest monster sprite and its glow.
@@ -230,7 +230,7 @@ const Vale = (() => {
       if(p.birthday===undefined)initLife(w,p,[29,26,22,41,30,24][p.style]??28);
       if(p.story)continue;
       if(w.tick)recoverStory(w,p);
-      else beginStory(w,p,'Founded Mossvale as a '+p.role.toLowerCase()+', aged '+p.age+'.');
+      else beginStory(w,p,'Founded Glenmoss as a '+p.role.toLowerCase()+', aged '+p.age+'.');
     }
     for(const g of w.family.graves)if(!g.story)recoverStory(w,g);
     return w;
@@ -810,11 +810,30 @@ const Vale = (() => {
     log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
     log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
     initFamilies(w);
-    chapter(w,'The founding of Mossvale','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    chapter(w,'The founding of Glenmoss','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
     return initLanterns(w);
+  }
+  // The journal stores the rendered text, including in lives no longer on the map.
+  // Update those fields only, without replaying events or touching identities.
+  function renameVillage(w){
+    function update(entries){
+      for(const e of entries??[]){
+        if(e.msg)e.msg=e.msg.replaceAll('Mossvale','Glenmoss');
+      }
+    }
+    update(w.events);
+    update(w.family?.history);
+    update(w.family?.chronicle);
+    for(const e of w.family?.chronicle??[]){
+      if(e.name)e.name=e.name.replaceAll('Mossvale','Glenmoss');
+    }
+    for(const group of [w.actors,w.family?.graves,w.family?.archive]){
+      for(const p of group??[])update(p.story?.entries);
+    }
   }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    renameVillage(w);
     // Old saves stored time until automatic recovery. Give those villagers
     // the full rescue window once, without resetting new saves on reload.
     if(w.stats.rescues===undefined)for(const p of w.actors)if(p.down){
@@ -2109,7 +2128,7 @@ const Vale = (() => {
         const p=enter(w,settler(w,x,style),Math.sign(x),x);
         initLife(w,p,20+((w.seed>>>8)%14));
         if(w.stats.deaths||people.some(q=>q.kind===p.kind))p.kind=nextName(w);
-        beginStory(w,p,'Came to Mossvale as a '+p.role.toLowerCase()+', aged '+p.age+'.');
+        beginStory(w,p,'Came to Glenmoss as a '+p.role.toLowerCase()+', aged '+p.age+'.');
         p.travel=x;
         if(rescue){w.family.nextAid=w.tick+360;w.food+=3}
         else w.food-=4;
@@ -2150,7 +2169,7 @@ const Vale = (() => {
     if(w.food>38&&w.tick%30===0)w.food--;
   }
   function transitionLight(w,night){
-    if(night&&!dark(w))log(w,'Dawn broke over Mossvale.','sky');
+    if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
     if(!night&&dark(w)){
       pauseFuneral(w);
       const out=lanterns(w).filter(l=>!l.lit).length;
@@ -2190,4 +2209,4 @@ const Vale = (() => {
   }
   return {create,restore,setTimeZone,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
-if(typeof module!=='undefined') module.exports=Vale;
+if(typeof module!=='undefined') module.exports=Glenmoss;

@@ -47,6 +47,11 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #zoom svg{width:20px}
 .panel{padding:19px;max-height:calc(100% - 2 * var(--gap) - 82px);overflow:auto;width:min(346px,100vw - 2 * var(--gap));background:#151f35f7;backdrop-filter:blur(10px);z-index:4;scrollbar-width:thin;scrollbar-color:#566076 transparent}
 #options{right:var(--gap);top:calc(var(--gap) + var(--tile) + 12px)}
+#transfer{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px}
+#transfer button{min-height:39px;font-size:14px;gap:6px;border:1px solid #ffffff26;background:#ffffff0b}
+#transfer button:hover{background:#ffffff1a}
+#transfer svg{width:17px;height:17px;color:var(--gold)}
+#transfer #undoImport{grid-column:1/-1;color:#dce5fb;min-height:32px}
 .calendar{background:#ffffff09;border:1px solid #ffffff1c;border-radius:12px;padding:9px 12px;margin-bottom:7px}
 .calendar label{gap:10px;cursor:pointer}
 .calendar canvas{width:26px;height:26px;flex:none}
@@ -123,7 +128,7 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #hint{z-index:1;white-space:nowrap}
 #hint span{color:var(--gold)}
 .name{font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
-#notice{left:50%;top:14%;z-index:6;font-size:14px;white-space:nowrap}
+#notice{left:50%;top:max(14%,90px);z-index:6;font-size:14px;width:max-content;max-width:92vw}
 /* Keyboard users can tab to the restore button without a persistent overlay. */
 #reveal{right:var(--gap);top:var(--gap);height:var(--tile);padding:0 14px}
 #reveal:not(:focus-visible){top:-100px;pointer-events:none}

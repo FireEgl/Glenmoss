@@ -1,7 +1,7 @@
 /* Low-resolution painter. Scenery is cached at world resolution and composited in layers. */
 const Paint=(()=>{
   let ctx,seed=1;
-  const {floor:F,round:R,sin:S,cos:C,PI}=Math, {clamp,ground:G}=Vale;
+  const {floor:F,round:R,sin:S,cos:C,PI}=Math, {clamp,ground:G}=Glenmoss;
   function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
   const int=(a,b)=>a+F(rand()*(b-a+1)), one=a=>a[F(rand()*a.length)];
   function buffer(w,h,fn){
@@ -194,7 +194,7 @@ const Paint=(()=>{
   }
   function sky(w,t,cam,W,H,Y,daylight,dusk){
     const day=['#4094ef','#68bef9','#a0e1ff','#f9f4d2'],night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
-    const h=Vale.time(w);
+    const h=Glenmoss.time(w);
     grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
     if(daylight<.88){
       seed=8417;
@@ -350,15 +350,15 @@ const Paint=(()=>{
         oval(x+7,y-7-size*38,2,1,'#b4e242');
         continue;
       }
-      ctx.drawImage(treeArt(tree,Vale.season(w)),R(x-84*size),R(y-175*size),R(168*size),R(178*size));
-      if(Vale.soundTree(tree)){
-        const b=y-Vale.roostHeight(tree);
+      ctx.drawImage(treeArt(tree,Glenmoss.season(w)),R(x-84*size),R(y-175*size),R(168*size),R(178*size));
+      if(Glenmoss.soundTree(tree)){
+        const b=y-Glenmoss.roostHeight(tree);
         for(const side of [-1,1]){
           line(x+side*3,b+5,x+side*9,b,'#382538',3);
           line(x+side*9,b,x+side*16,b,'#382538',2);
           line(x+side*5,b+3,x+side*9,b,'#af693d');
           line(x+side*9,b,x+side*15,b,'#d38c4c');
-          rect(x+side*16-1,b-2,3,2,Vale.season(w)==='Winter'?'#cbdef5':'#95bb42');
+          rect(x+side*16-1,b-2,3,2,Glenmoss.season(w)==='Winter'?'#cbdef5':'#95bb42');
         }
       }
       if(fruit){
@@ -488,7 +488,7 @@ const Paint=(()=>{
       for(let x of [-582,-357,-241,-188,-49,58,159,254,377,481,568]){
         fungi(x,G(x));fungi(x+6,G(x+6)+2,'#ff7243');
       }
-      for(const x of Vale.wildflowers){
+      for(const x of Glenmoss.wildflowers){
         flower(x,G(x),Math.abs(x)%4,9);
         line(x,G(x)-3,x-3,G(x)-5,'#96c44d');
         line(x,G(x)-4,x+3,G(x)-6,'#6ca640');
@@ -720,7 +720,7 @@ const Paint=(()=>{
     }
   }
   function rubble(y,elapsed,cleared){
-    const x=Vale.pitX;
+    const x=Glenmoss.pitX;
     // Each pair of stones is removed by one pick swing. The lowest fall first.
     for(let i=19;i>=cleared/5;i--){
       const col=i%4,row=F(i/4);
@@ -761,7 +761,7 @@ const Paint=(()=>{
     ctx.restore();
   }
   function mine(m,t){
-    const x=Vale.pitX;
+    const x=Glenmoss.pitX;
     for(const d of m.drives){
       const side=Math.sign(d.offset),y=d.level,vein=x+d.offset+side*14;
       if(d.dug>0){
@@ -991,7 +991,7 @@ const Paint=(()=>{
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
     const swing=effort&&(a.task.job==='repair'||a.task.rebuilding)?
-      (1+C(2*PI*Vale.step*(a.task.work+(t/Vale.step)%1)))*.5:(1-C(t*7))*.5;
+      (1+C(2*PI*Glenmoss.step*(a.task.work+(t/Glenmoss.step)%1)))*.5:(1-C(t*7))*.5;
     if(effort){
       const bend=2*swing;
       ctx.translate(R(bend*.9),R(bend*1.1));
@@ -1210,13 +1210,13 @@ const Paint=(()=>{
       line(x+2,-2,x+2+R(S(t*16)*1.8),0,u);line(2,-2,2-R(S(t*16)*1.8),0,u);
     }
   }
-  const pose=Vale.actorY;
+  const pose=Glenmoss.actorY;
   function haunch(x,y){
     sprite(['..####......','.#pprr#.....','#pprrrr#.#w#','#prrrbr##ww#','#rrrbbwww##.','.#brbb##ww#.','..####..##..'],{'#':ink,p:'#ffb275',r:'#e34834',b:'#9c2b35',w:'#fff2c1'},x,y);
   }
   function missiles(w,t){
     for(const s of w.arrows){
-      const p=Vale.boltFrame(w,s,t*10);
+      const p=Glenmoss.boltFrame(w,s,t*10);
       if(!p)continue;
       ctx.save();ctx.translate(R(p.x),R(p.y));ctx.rotate(p.angle);bolt();ctx.restore();
     }
@@ -1254,7 +1254,7 @@ const Paint=(()=>{
         const color=treated?'#6ae7ad':'#ff5867';
         sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
           {'#':ink,r:color,w:'#fff6dc'},-4,y);
-        rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Vale.woundTicks),1,color);
+        rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Glenmoss.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);
       }
       person(a,t);
@@ -1353,7 +1353,7 @@ const Paint=(()=>{
     }
   }
   function fire(h,t,windy){
-    const {x,y}=Vale.firePoint(h),tree=h.size!==undefined;
+    const {x,y}=Glenmoss.firePoint(h),tree=h.size!==undefined;
     const size=tree?.95*h.size:.45+.55*h.fire/60,drift=windy?33:13;
     ctx.save();
     for(let j=0;j<15;j++){
@@ -1426,15 +1426,15 @@ const Paint=(()=>{
   function weather(w,t,W,H,Y,cam,flash){
     if(Y<=0)return;
     seed=98112;
-    const storm=w.weather==='Storm',wet=Vale.wet(w);
+    const storm=w.weather==='Storm',wet=Glenmoss.wet(w);
     const alpha=clamp((w.tick-w.changed)*.036,0,1);
     if(wet||w.weather==='Mist'){
       // Thin the mist before dawn, then blend back to regular fog around noon.
       // Fade both the sky veil and the overlapping banks near the ground.
-      const h=Vale.time(w),morning=clamp(Math.min(h-4.5,12.5-h),0,1);
+      const h=Glenmoss.time(w),morning=clamp(Math.min(h-4.5,12.5-h),0,1);
       ctx.globalAlpha=alpha*(w.weather==='Mist'?1-.8*morning:1);
       if(w.weather!=='Snow'){
-        const night=Vale.dark(w);
+        const night=Glenmoss.dark(w);
         grad(0,Y,night?['#050b2466','#101c3933','#10213b00']:['#2029516a','#49658c66','#acc7dd33','#aac5ff00'],0,W);
       }
       if(w.weather==='Snow'){
@@ -1444,7 +1444,7 @@ const Paint=(()=>{
           dot(x,y,i%3?'#dae9ffb0':'#f6fbfff2',i%6?1:2);
         }
       }else if(w.weather==='Mist'){
-        for(let j=0;j<15;j++)oval((int(0,W+400)+t*7)%(W+400)-200,int(Y-84,Y-8),int(60,162),int(6,24),Vale.dark(w)?'#55719b18':'#e7fbff2e');
+        for(let j=0;j<15;j++)oval((int(0,W+400)+t*7)%(W+400)-200,int(Y-84,Y-8),int(60,162),int(6,24),Glenmoss.dark(w)?'#55719b18':'#e7fbff2e');
       }else{
         for(let j=0;j<(storm?530:345);j++){
           const x=(int(0,W)-(t*(storm?68:39))%W+W)%W;
@@ -1469,10 +1469,10 @@ const Paint=(()=>{
       }
       ctx.globalAlpha=1;
     }
-    if(Vale.dark(w)&&!wet&&Vale.season(w)!=='Winter'){
+    if(Glenmoss.dark(w)&&!wet&&Glenmoss.season(w)!=='Winter'){
       // Local swarms trace overlapping, non-repeating arcs above the water and hedges.
       // Anchor them to the landscape so panning never pushes them across the screen.
-      const fade=clamp(Math.min((Vale.time(w)+5.4)%24,11-(Vale.time(w)+5.4)%24)*2,0,1);
+      const fade=clamp(Math.min((Glenmoss.time(w)+5.4)%24,11-(Glenmoss.time(w)+5.4)%24)*2,0,1);
       for(const anchor of [-568,-388,-237,-85,-18,55,175,287,421,537]){
         const base=W/2+anchor-cam;
         if(base<-45||base>W+45)continue;
@@ -1537,7 +1537,7 @@ const Paint=(()=>{
       spill(l.x,l.y+20,31,9,warmLight,.22);
     }
     if(w.festival&&flash)for(const s of w.festival.shots){
-      const age=t-s.burst*Vale.step;
+      const age=t-s.burst*Glenmoss.step;
       if(age<0||age>1.6)continue;
       const power=Math.min(1,age*9)*(1-age/1.6)**2;
       spill(s.cx,-65,141,125,sparkColors[s.color][0],power*.63);
@@ -1585,7 +1585,7 @@ const Paint=(()=>{
     const bob=a.move?R(Math.abs(S(t*(running(a)?16:10)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
     if(a.task?.job==='fireworks'&&!a.move&&a.task.igniteAt!==undefined){
-      const reach=clamp(1-Math.abs(t-a.task.igniteAt*Vale.step)*2,0,1);
+      const reach=clamp(1-Math.abs(t-a.task.igniteAt*Glenmoss.step)*2,0,1);
       return {side:1,x:10,y:-21+R(reach*12),power,phase};
     }
     return {side,x:side*11,y:-21-bob,power,phase};
@@ -1666,19 +1666,19 @@ const Paint=(()=>{
   function fireworks(show,t,flash){
     ctx.save();
     for(const site of show.sites){
-      const x=site.x,y=G(x),next=show.shots.find(s=>s.x===x&&s.launch*Vale.step>t);
+      const x=site.x,y=G(x),next=show.shots.find(s=>s.x===x&&s.launch*Glenmoss.step>t);
       rect(x-6,y-5,13,6,ink);rect(x-5,y-4,11,4,wood[2]);
       rect(x-5,y-4,11,1,wood[4]);
       if(!next)continue;
       rect(x-2,y-12,5,9,ink);rect(x-1,y-11,3,7,'#e03f39');
       rect(x-1,y-8,3,2,'#ffebab');dot(x,y-13,'#ffd079');
-      if(next.launch*Vale.step-t<.55){
+      if(next.launch*Glenmoss.step-t<.55){
         glow(x,y-7,15,'#ff9a287f');
         for(let i=0;i<6;i++)dot(x+4*C(i*7+t*21),y-8+4*S(i*11+t*26),'#ffec76');
       }
     }
     for(const s of show.shots){
-      const age=t-s.launch*Vale.step,duration=(s.burst-s.launch)*Vale.step;
+      const age=t-s.launch*Glenmoss.step,duration=(s.burst-s.launch)*Glenmoss.step;
       if(age<0||age>duration+2.8)continue;
       const base=G(s.x)-10;
       if(age<.7){
@@ -1705,7 +1705,7 @@ const Paint=(()=>{
   function render(canvas,w,t,cam,positions,flash=true,baseline=canvas.height*.741){
     ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
     const W=canvas.width,H=canvas.height,Y=R(baseline),left=cam-W/2,right=cam+W/2;
-    const h=Vale.time(w),light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
+    const h=Glenmoss.time(w),light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
     const dusk=Math.max(0,1-Math.abs(Math.abs(h-12.25)-5.9)*.68);
     // Keep the horizon above the treetops in the overview. The foreground stays at
     // one canvas pixel per landscape pixel, including in tall, narrow windows.
@@ -1832,8 +1832,8 @@ const Paint=(()=>{
         }
         if(w.actors.some(a=>a.inside&&Math.abs(x-a.x)<5))glow(x+8,y-14,14,'#ffb52d9a');
       }
-      for(let y=26;y<w.mine.depth;y+=38)glow(Vale.pitX-7,y,16,'#ffaf409f');
-      for(const d of w.mine.drives)for(let i=24;i<d.dug+6;i+=62)glow(Vale.pitX+Math.sign(d.offset)*(i+7),d.level-18,15,'#ff9a4695');
+      for(let y=26;y<w.mine.depth;y+=38)glow(Glenmoss.pitX-7,y,16,'#ffaf409f');
+      for(const d of w.mine.drives)for(let i=24;i<d.dug+6;i+=62)glow(Glenmoss.pitX+Math.sign(d.offset)*(i+7),d.level-18,15,'#ff9a4695');
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
         const x=positions?.get(a.id)?.x??a.x;
@@ -1858,12 +1858,12 @@ const Paint=(()=>{
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
         actor(a,t,positions?.get(a.id),torches.get(a.id));
-        if(a.task?.phase==='collapse')rubble(R(a.depth),t-a.task.fallTick*Vale.step,0);
+        if(a.task?.phase==='collapse')rubble(R(a.depth),t-a.task.fallTick*Glenmoss.step,0);
       }
     }
     ctx.globalAlpha=1;
     const b=w.mine.blockage;
-    if(b)rubble(b.y,t-(b.t-Vale.collapseTicks)*Vale.step,b.cleared);
+    if(b)rubble(b.y,t-(b.t-Glenmoss.collapseTicks)*Glenmoss.step,b.cleared);
     if(w.court?.wed)wedding(w.court,t);
     for(const b of w.ospreys||[]){
       const age=t-b.t*.1,x=b.x+b.dir*36*age;
