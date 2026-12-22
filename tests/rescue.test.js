@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 
@@ -9,7 +10,7 @@ const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 function casualty(){
   const w=v.create(42);
   const [patient,helper,ranger]=w.actors.filter(a=>a.role);
-  const brute=w.actors.find(a=>a.raid);
+  const brute=makeMonster(w);
   w.forecast=w.nextAttack=w.mine.next=10000;
   w.food=0;
   for(const h of w.houses)h.build=0;
@@ -130,11 +131,11 @@ test('raid opportunities scale from zero to the original odds and never retry a 
     let arrivals=0;
     for(let i=0;i<127;i++){
       const w=v.create(i);
-      w.tick=9;w.nextAttack=10;w.actors=[];w.food=0;
+      w.tick=1009;w.nextAttack=1010;w.forecast=10000;w.actors=[];w.food=0;
       w.houses.forEach((h,j)=>h.build=j<homes?10:0);
       w.seed=Math.floor((i+.5)*4294967296/127);
       v.tick(w);
-      if(homes)assert.ok(w.nextAttack>=310);
+      if(homes)assert.ok(w.nextAttack>=1135);
       const raid=w.actors.find(a=>a.raid);
       if(raid){arrivals++;assert.equal(Math.abs(raid.x),v.entry)}
     }
@@ -147,13 +148,13 @@ test('roaming monsters use reduced odds and a smaller population limit until all
     let blobs=0,spores=0;
     for(let i=0;i<127;i++){
       const w=v.create(i);
-      w.tick=99;w.nextAttack=w.forecast=10000;w.food=0;
+      w.tick=1099;w.nextAttack=w.forecast=10000;w.food=0;
       w.actors=w.actors.filter(a=>a.group==='animal');
       w.houses.forEach((h,j)=>h.build=j<homes?10:0);
       w.seed=Math.floor((i+.5)*4294967296/127);
       v.tick(w);
       const arrivals=w.actors.filter(a=>a.group==='monster');
-      assert.ok(arrivals.length<=Math.ceil(3*homes/6));
+      assert.ok(arrivals.length<=Math.ceil(2*homes/6));
       for(const a of arrivals){
         assert.equal(Math.abs(a.x),v.entry);
         if(a.kind==='Moss blob')blobs++;
@@ -167,7 +168,7 @@ test('roaming monsters use reduced odds and a smaller population limit until all
 });
 
 test('losing the last safe cottage stops both roaming monsters and raids without deleting existing threats',()=>{
-  const w=v.create(3),brute=w.actors.find(a=>a.raid);
+  const w=v.create(3),brute=makeMonster(w);
   w.actors=[brute];w.food=0;
   w.houses[0].health=0;w.nextAttack=0;w.forecast=5000;
   run(w,1100);

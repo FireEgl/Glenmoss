@@ -278,7 +278,18 @@ const Vale = (() => {
       archive.length=Math.min(32,archive.length);
     }
   }
+  function pauseFuneral(w){
+    if(!w.funeral)return;
+    // Keep the grave pending. Clear poses immediately, even when the local
+    // clock changes at dusk while the simulation is paused.
+    for(const p of w.actors)if(w.funeral.spots.includes(p.id)&&(p.vigil||p.action==='Going to '+w.funeral.name+'’s funeral')){
+      delete p.vigil;
+      p.move=false;p.action='Leaving the graveside';
+    }
+    delete w.funeral;
+  }
   function funeral(w){
+    if(dark(w)){pauseFuneral(w);return}
     // Deaths can come in quick succession. Keep the oldest unheld service first.
     const g=w.family.graves.findLast(g=>g.pending);
     if(!g||w.tick<g.t+12||w.court)return;
@@ -492,9 +503,9 @@ const Vale = (() => {
     Rabbit:[12,64,0,3], Deer:[10,96,0,2], Hen:[7,40,0,2], Sheep:[7,65,0,1],
     Fox:[14,125,0,1], Squirrel:[13,70,0,1], Boar:[9,100,0,1], Frog:[8,30,0,1],
     Bluebird:[19,126,46,2], Butterfly:[8,55,15,2], Bee:[12,90,18,2], Trout:[9,26,0,2],
-    'Moss blob':[10,70,0,1], 'Sporeling':[10,105,0,1], 'Stone brute':[8,150,0,1],
-    'Nightwing':[21,260,45,3], 'Marsh wisp':[11,150,21,2], 'Thorn imp':[12,165,0,2],
-    'Dire wolf':[18,230,0,2], 'Hollow shade':[10,240,9,2]
+    'Moss blob':[10,680,0,1], 'Sporeling':[10,720,0,1], 'Stone brute':[8,740,0,1],
+    'Nightwing':[21,940,45,3], 'Marsh wisp':[11,750,21,2], 'Thorn imp':[12,760,0,2],
+    'Dire wolf':[18,900,0,2], 'Hollow shade':[10,880,9,2]
   };
   const animals=Object.keys(species).slice(0,12), monsters=Object.keys(species).slice(12);
   const sites=[-143,125,-322,344,-485,534];
@@ -794,14 +805,10 @@ const Vale = (() => {
     w.crops[0].growth=1;
     const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
       Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
-      Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32],'Moss blob':[-459]};
-    for(const [kind,xs] of Object.entries(starts))for(const x of xs){
-      if(monsters.includes(kind))immigrant(w,kind,x);
-      else creature(w,kind,x);
-    }
+      Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32]};
+    for(const [kind,xs] of Object.entries(starts))for(const x of xs)creature(w,kind,x);
     log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
     log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
-    raid(w,'Stone brute',-1);
     initFamilies(w);
     chapter(w,'The founding of Mossvale','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
     return initLanterns(w);
@@ -816,6 +823,11 @@ const Vale = (() => {
     w.mine??=newMine(w.tick);
     if(w.localClock)refreshClock(w,now);
     refreshSeason(w,now);
+    if(dark(w))pauseFuneral(w);
+    // Previous versions sent even lightly wounded monsters off the map.
+    for(const a of w.actors)if(a.group==='monster'&&a.retreat&&a.life>boltDamage){
+      delete a.retreat;a.action='Regrouping';a.move=false;
+    }
     // Older saves can contain a daytime lamp round, even while paused.
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
       a.task=null;a.move=false;a.action=a.inside?'Sheltering':'Ending lantern rounds';
@@ -830,13 +842,12 @@ const Vale = (() => {
         a.task=null;a.load='';a.wait=0;
         return keep.includes(a.style);
       }
-      if(a.group==='monster')return monsters.indexOf(a.kind)<2&&Math.abs(a.x)>290;
+      if(a.group==='monster')return true;
       counts[a.kind]=(counts[a.kind]||0)+1;
       return counts[a.kind]<=species[a.kind][3];
     });
     w.version=2;w.arrows=[];w.nextHunt=w.tick;
     Object.assign(w.stats,{hunts:0,losses:0,breaches:0,injuries:0});
-    if(monsterPressure(w)>0)raid(w,dark(w)?'Dire wolf':'Stone brute',-1);
     return initLanterns(initFamilies(w));
   }
   const villagerRunSpeed=40;
@@ -848,7 +859,7 @@ const Vale = (() => {
     return !a.move;
   }
   function scheduleRaid(w){
-    w.nextAttack=w.tick+(dark(w)||w.weather==='Storm'?125:300)+Math.floor(rand(w)*65);
+    w.nextAttack=w.tick+125+Math.floor(rand(w)*65);
   }
   function raid(w,kind,side){
     const a=enter(w,creature(w,kind,side*440),side,0);
@@ -860,6 +871,7 @@ const Vale = (() => {
     scheduleRaid(w);
     return a;
   }
+  const boltDamage=2,retreatTicks=30/step;
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
   function damage(w,a,hit,attacker,shot){
     const stray=shot&&shot.id!==a.id;
@@ -874,13 +886,17 @@ const Vale = (() => {
     }
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12);
     if(a.life>0){
-      if(a.group==='monster'&&!a.retreat){
-        // Commit to one escape route, even if another bolt lands on the way.
-        a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
-        a.dir=a.retreat;a.goal=a.retreat*entry;a.move=true;
-        delete a.prey;delete a.lastHouse;delete a.warned;delete a.swing;
-        a.action='Retreating '+(a.retreat<0?'west':'east');
-        log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
+      if(a.group==='monster'){
+        // Remember the source of the actual hit, including intercepted shots.
+        if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
+        delete a.prey;delete a.lastHouse;delete a.patrol;
+        a.wait=0;
+        if(a.life<=boltDamage&&!a.retreat){
+          a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
+          delete a.warned;delete a.swing;
+          a.action='Retreating '+(a.retreat<0?'west':'east');
+          log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
+        }
       }
       return;
     }
@@ -1029,7 +1045,7 @@ const Vale = (() => {
   }
   function strikeBolt(w,shot,contact,archer){
     const a=contact.actor;
-    damage(w,a,a.group==='animal'?3:2,archer,shot);
+    damage(w,a,a.group==='animal'?3:boltDamage,archer,shot);
     if(shot.id!==a.id)w.fx.push({type:'impact',t:w.tick,x:contact.x,y:contact.y});
   }
   function arrows(w){
@@ -1093,28 +1109,54 @@ const Vale = (() => {
     }
     a.lastHouse=h.id;
   }
+  function withdraw(w,a,v){
+    // Pick one destination inside the playable valley. The same actor stays
+    // visible, vulnerable and counted against the population limit throughout.
+    a.refuge??=clamp(a.x+a.retreat*280,-edge,edge);
+    if(a.returnAt===undefined){
+      const speed=a.kind==='Stone brute'?24:Math.max(32,v*2.2);
+      a.action='Retreating '+(a.retreat<0?'west':'east');
+      if(!walk(a,a.refuge,speed,0))return true;
+      a.returnAt=w.tick+retreatTicks;
+    }
+    if(w.tick<a.returnAt){
+      a.move=false;
+      a.action='Lying low · '+Math.ceil((a.returnAt-w.tick)*step)+'s';
+      return true;
+    }
+    delete a.retreat;delete a.refuge;delete a.returnAt;
+    return false;
+  }
+  function roam(w,a,v,range){
+    // Travel in long legs independent of the entry point. A hunt can
+    // temporarily overwrite goal without stranding the monster on the edge.
+    a.action='Roaming';
+    if(a.wait>0){a.move=false;return}
+    if(a.patrol===undefined){
+      const side=Math.abs(a.x)<100?pick(w,[-1,1]):-Math.sign(a.x);
+      const distance=range*(.7+.3*rand(w));
+      a.patrol=clamp(a.x+side*distance,60-edge,edge-60);
+    }
+    if(walk(a,a.patrol,v)){
+      delete a.patrol;a.wait=rand(w)*1.5;
+    }
+  }
   function menace(w,a){
-    const nocturnal=monsters.indexOf(a.kind)>2;
     const [v,range,fly]=species[a.kind];
     const previousAlt=a.alt;
     a.alt=previousAlt+clamp(fly-previousAlt,-5,5);
-    if(a.retreat){
-      // Escape beyond the visible edge. The normal walk helper clamps to land.
-      const speed=a.kind==='Stone brute'?19:Math.max(32,v*2.2);
-      a.x+=a.retreat*speed*step;
-      if(a.x*a.retreat>=entry)a.dead=true;
-      return;
-    }
-    if(nocturnal&&!dark(w)&&w.weather!=='Storm'){
-      a.dead=true;effect(w,a,'poof',8);return;
-    }
+    if(a.retreat&&withdraw(w,a,v))return;
+    const attacker=a.attacker===undefined?null:w.actors.find(b=>b.id===a.attacker&&
+      !b.dead&&!b.down&&!b.hidden&&!b.inside&&!b.depth);
+    if(!attacker)delete a.attacker;
     const h=nearest(w.houses,a.x,standing);
     const person=nearest(w.actors,a.x,b=>b.group==='person'&&!b.dead&&!b.depth&&!b.inside&&!b.down&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
-    if(person)a.prey=null;
-    const prey=person||huntAnimal(w,a);
+    if(attacker||person)a.prey=null;
+    const prey=attacker||person||huntAnimal(w,a);
     if(prey){
-      a.action=person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
-      const pace=person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
+      a.action=attacker?'Fighting back against '+attacker.kind:
+        person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
+      const pace=attacker?Math.max(32,v*2):person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
       const close=walk(a,prey.x,pace,12);
       a.dir=Math.sign(prey.x-a.x)||a.dir;
       if(fly){
@@ -1150,7 +1192,7 @@ const Vale = (() => {
         if(fly)a.alt=Math.min(10,fly);
         if(a.cd<=0)attackWall(w,a,h,side);
       }
-    }else wander(w,a,v,range,'Roaming');
+    }else roam(w,a,v,range);
   }
 
   function wander(w,a,v,range,label){
@@ -1200,7 +1242,7 @@ const Vale = (() => {
       for(const b of w.actors){
         if(a===b||b.dead)continue;
         if(b.bed&&Math.abs(b.bed.alt-alt)<8&&Math.abs(b.bed.x-x)<13)score+=160;
-        if(k!=='Trout'&&b.group==='monster'&&Math.abs(b.x-x)<52)score+=200;
+        if(k!=='Trout'&&hostile(b)&&Math.abs(b.x-x)<52)score+=200;
       }
       if(score<cost){
         best={x,alt,label};
@@ -1310,7 +1352,7 @@ const Vale = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const foe=nearest(w.actors,a.x,b=>!b.dead&&(b.group==='monster'||
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
     if(a.flight||foe)return flee(w,a,foe,v,fly);
     // Migrants reach the visible valley, then bed down before finishing
@@ -2073,7 +2115,7 @@ const Vale = (() => {
         else w.food-=4;
       }
       const roamLimit=Math.ceil(pressure*(species['Moss blob'][3]+species.Sporeling[3]));
-      for(const k of [...animals,...monsters.slice(0,2)]){
+      for(const k of dark(w)?[...animals,...monsters.slice(0,2)]:animals){
         const roaming=monsters.includes(k);
         if(roaming&&w.actors.filter(a=>a.group==='monster'&&!a.raid&&!a.dead).length>=roamLimit)continue;
         // Leave daylight for the osprey to cross both banks.
@@ -2095,13 +2137,12 @@ const Vale = (() => {
         }
       }
     }
-    const danger=dark(w)||w.weather==='Storm';
-    const raidLimit=Math.ceil(pressure*(danger?2:1));
-    if(w.tick>=w.nextAttack&&w.actors.filter(a=>a.raid&&!a.dead).length<raidLimit){
+    const raidLimit=Math.ceil(pressure*2);
+    if(dark(w)&&w.tick>=w.nextAttack&&w.actors.filter(a=>a.raid&&!a.dead).length<raidLimit){
       // A missed opportunity consumes the normal cooldown as well. Never
       // retry once a second or remove monsters already in the valley.
       if(pressure===1||rand(w)<pressure){
-        const kind=pick(w,danger?monsters.slice(3):monsters.slice(0,3));
+        const kind=pick(w,monsters);
         raid(w,kind,pick(w,[-1,1]));
       }else scheduleRaid(w);
     }
@@ -2111,6 +2152,7 @@ const Vale = (() => {
   function transitionLight(w,night){
     if(night&&!dark(w))log(w,'Dawn broke over Mossvale.','sky');
     if(!night&&dark(w)){
+      pauseFuneral(w);
       const out=lanterns(w).filter(l=>!l.lit).length;
       log(w,out?'Night fell with '+out+(out===1?' lantern out.':' lanterns out.'):'The lamps are lit. Night has fallen.','sky');
       w.nextAttack=w.tick;

@@ -2,10 +2,11 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 function scene(kind,x){
   const w=v.create(42);
   const guard=w.actors.find(a=>a.role==='Ranger');
-  const target=w.actors.find(a=>a.kind===kind);
+  const target=v.monsters.includes(kind)?makeMonster(w,kind):w.actors.find(a=>a.kind===kind);
   w.actors=[guard,target];
   guard.x=0;
   target.x=target.home=target.goal=x;
@@ -30,17 +31,17 @@ test('the ranger fires in either direction at 120 pixels and reloads between sho
     assert.equal(target.life,life);
     while(w.tick<shot.hit)v.tick(w);
     assert.equal(target.life,life-2);
-    assert.equal(target.retreat,side);
-    // A retreat can take the target out of range before the next shot.
+    assert.ok(!target.retreat);
+    assert.equal(target.attacker,guard.id);
     while(w.tick<shot.born+14)v.tick(w);
-    assert.equal(w.arrows.length,0);
-    assert.equal(guard.shot,shot.born);
+    assert.equal(w.arrows[0].born,shot.born+14);
   }
 });
 
 test('the ranger reloads and fires again at a retreating monster still in range',()=>{
   for(const side of [-1,1]){
     const {w,target}=scene('Stone brute',80*side);
+    target.life=3;
     v.tick(w);
     const [shot]=w.arrows;
     while(w.tick<shot.born+13)v.tick(w);
@@ -84,9 +85,9 @@ test('a distant alarm makes the ranger sprint in either direction and stop at cr
   }
 });
 
-test('the ranger catches a retreating monster instead of matching its pace just outside range',()=>{
+test('the ranger catches a roaming monster instead of matching its pace just outside range',()=>{
   const {w,guard,target}=scene('Moss blob',v.crossbowRange+5);
-  target.wait=0;target.goal=250;target.warned=80;
+  target.wait=0;target.patrol=250;target.warned=80;
   w.crops=[];
   for(let i=0;i<3;i++)v.tick(w);
   assert.ok(target.x>v.crossbowRange+5);
@@ -145,7 +146,7 @@ test('bolts travel within one pixel of a direct shot, including uphill and at fl
 });
 
 function bystander(w,kind,x){
-  const a=v.create(42).actors.find(p=>p.kind===kind);
+  const a=v.monsters.includes(kind)?makeMonster(w,kind):v.create(42).actors.find(p=>p.kind===kind);
   Object.assign(a,{x,home:x,goal:x,wait:30,id:w.next++});
   w.actors.push(a);
   return a;

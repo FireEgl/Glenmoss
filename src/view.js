@@ -411,6 +411,7 @@
     stopFollowing();mineMode(false);zoom=1;resize();target=0;
   }
   function identity(a){
+    if(a.group==='monster')return a.kind+' · '+a.life+' HP';
     return a.role?a.kind+' · '+a.role+' · '+a.age:a.kind;
   }
   function familyDetail(p){
@@ -530,7 +531,7 @@
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
     const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
-    const target=patient||fire||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&a.prey&&!a.dead);
+    const target=patient||fire||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
     if(+b.dataset.target!==target.id){
@@ -680,7 +681,7 @@
     }else if(tab==='Village'){
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
-      row('Monster arrivals',Math.round(Vale.monsterPressure(w)*100)+'% of the full village rate','shield');
+      row('Nighttime monster arrivals',Math.round(Vale.monsterPressure(w)*100)+'% of the full village rate','shield');
       row('Iron mine · '+w.mine.ore+' iron in stores',mineReport()+'\n1 iron per build, rebuild or repair','mine',viewMine);
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){

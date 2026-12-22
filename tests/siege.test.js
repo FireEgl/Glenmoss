@@ -2,9 +2,10 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 
 function siege(health=100,count=1){
-  const w=v.create(42),house=w.houses[0],raider=w.actors.find(a=>a.raid);
+  const w=v.create(42),house=w.houses[0],raider=makeMonster(w);
   w.actors=Array.from({length:count},(_,i)=>({...raider,id:w.next++,x:house.x+(i%2?31:-31),cd:0}));
   w.forecast=w.nextAttack=10000;
   house.health=health;
@@ -89,7 +90,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
 });
 
 test('gusts and lightning can destroy an unsafe cottage without igniting it',()=>{
-  for(const [weather,seed,ticks] of [['Wind',1,10],['Storm',2,60]]){
+  for(const [weather,seed,ticks] of [['Wind',20,10],['Storm',61,60]]){
     const w=v.create(seed),h=w.houses[0];
     w.weather=weather;w.nextAttack=10000;
     w.actors=w.actors.filter(a=>a.role);

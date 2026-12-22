@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 
 function dusk(){
   const w=v.create(18);
@@ -82,9 +83,9 @@ test('a bird relocates after fire or logging, even when saved mid-flight',()=>{
 test('nearby monsters wake a sleeper, which finds cover again after danger passes',()=>{
   const w=dusk();
   quiet(w,120);
-  const deer=w.actors.find(a=>a.kind==='Deer'),monster=v.create(13).actors.find(a=>a.raid);
+  const deer=w.actors.find(a=>a.kind==='Deer'),monster=makeMonster(w);
   assert.ok(deer.resting);
-  monster.x=deer.x+24;monster.id=w.next++;
+  monster.x=deer.x+24;
   w.actors.push(monster);
   v.tick(w);
   assert.ok(!deer.resting&&!deer.bed);
@@ -108,7 +109,7 @@ test('migrants pause overnight, then resume their journey at dawn',()=>{
 });
 
 function encounter(kind,animal,from=0,distance=30){
-  const w=v.create(18),monster=w.actors.find(a=>a.raid),prey=w.actors.find(a=>a.kind===animal);
+  const w=v.create(18),monster=makeMonster(w),prey=w.actors.find(a=>a.kind===animal);
   w.tick=1050;w.nextAttack=w.forecast=3000;
   Object.assign(monster,{kind,x:from-distance,alt:v.species[kind][2],cd:0});
   prey.x=prey.home=prey.goal=from;

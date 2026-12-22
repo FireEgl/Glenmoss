@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 const people=w=>w.actors.filter(a=>a.role);
@@ -53,8 +54,8 @@ test('a procession reaches the grave, mourns for seven seconds, leaves flowers a
 
 test('a nearby monster delays a service, then two casualties receive separate funerals',()=>{
   const w=quiet(),[p,q,r]=w.actors;
-  const brute=v.create(3).actors.find(a=>a.raid);
-  brute.x=-448;brute.id=w.next++;
+  const brute=makeMonster(w);
+  brute.x=-448;
   w.actors.push(brute);
   for(const a of [p,q]){a.down=1;a.life=0}
   r.x=-270;
@@ -108,33 +109,8 @@ test('a teenager learning from a parent creates a shared memory just once',()=>{
   assert.equal(p.story.entries.filter(e=>e.msg.includes('teaching Pip')).length,1);
 });
 
-test('a crossbow hit ends an attack and injured monsters escape off either edge without counting as kills',()=>{
-  for(const side of [-1,1])for(const kind of v.monsters){
-    const w=v.create(4),r=w.actors.find(a=>a.role==='Ranger'),m=w.actors.find(a=>a.raid);
-    w.actors=[r,m];r.x=0;m.x=side*50;m.kind=kind;m.alt=v.species[kind][2];
-    w.weather='Storm';w.nextAttack=w.forecast=10000;
-    m.prey=123;m.lastHouse=w.houses[0].id;
-    for(let i=0;i<9&&!m.retreat;i++)v.tick(w);
-    assert.equal(m.retreat,side,kind);
-    assert.ok(!m.prey&&!m.lastHouse);
-    assert.equal(r.story.kills,0);
-    w.actors=[m];w.weather='Clear';
-    const copy=reload(w),monster=copy.actors[0];
-    let x=monster.x;
-    for(let i=0;i<400&&!monster.dead;i++){
-      v.tick(copy);
-      assert.ok((monster.x-x)*side>0);
-      assert.match(monster.action,/Retreating/);
-      x=monster.x;
-    }
-    assert.ok(!copy.actors.includes(monster));
-    assert.ok(Math.abs(monster.x)>=v.entry);
-    assert.equal(copy.houses[0].health,100);
-  }
-});
-
 test('a fatal bolt counts as a victory in the ranger’s own history',()=>{
-  const w=v.create(3),r=w.actors.find(a=>a.role==='Ranger'),m=w.actors.find(a=>a.raid);
+  const w=v.create(3),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
   w.actors=[r,m];r.x=0;m.x=45;m.life=1;
   run(w,6);
   assert.equal(r.story.kills,1);
@@ -213,4 +189,33 @@ test('a fire is named in the chronicle and remembered by the affected family',()
   assert.match(messages(p),/Survived the Orchard Lane fire/);
   assert.doesNotMatch(messages(q),/Orchard Lane/);
   assert.ok(!h.ironPaid);
+});
+
+test('a nighttime death waits for daylight, and a service interrupted by dusk reconvenes at dawn',()=>{
+  const w=quiet(),[p,q]=w.actors;
+  w.actors=[p,q];q.x=-464;p.life=0;p.down=1;
+  w.houses.forEach(h=>h.build=0);
+  const at=(hour,minute=0)=>new Date(Date.UTC(2028,0,1,hour,minute));
+  v.setClockMode(w,'local',at(3),'UTC');
+  run(w,30);
+  const grave=w.family.graves[0];
+  assert.ok(grave.pending&&!w.funeral&&!q.vigil);
+  v.refreshClock(w,at(5,36));
+  q.x=-464;
+  run(w,18);
+  assert.equal(q.vigil,p.id);
+  w.paused=true;
+  v.refreshClock(w,at(18,36));
+  assert.ok(v.dark(w)&&!w.funeral&&!q.vigil);
+  assert.doesNotMatch(q.action,/Mourning/);
+  assert.ok(grave.pending&&!grave.flowers);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)),at(19));
+  copy.paused=false;run(copy,90);
+  assert.ok(!copy.funeral&&copy.family.graves[0].pending);
+  v.refreshClock(copy,new Date(Date.UTC(2028,0,2,6)));
+  run(copy,300);
+  assert.ok(copy.family.graves[0].flowers);
+  const farewell=copy.family.chronicle.filter(e=>e.name==='Farewell to Rowan');
+  assert.equal(farewell.length,1);
+  assert.equal(farewell[0].hour,6);
 });

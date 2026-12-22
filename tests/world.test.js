@@ -1,6 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const makeMonster=require('./monster');
 const bundle=require('../bundle');
 const run=(w,ticks)=>{for(let i=0;i<ticks;i++)v.tick(w)};
 
@@ -53,7 +54,8 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle',()=>{
   // This valley sees injuries, successful raids and multiple cave-ins.
-  const w=v.create(15), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(59), seasons=new Set(), weather=new Set(), kinds=new Set();
+  w.mine.seed=433; // Two late cave-ins, independent of the weather and wildlife.
   let peakResidents=0,collapses=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
@@ -107,11 +109,11 @@ test('standalone bundle has no external assets or connection requirement',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(22);
+  const w=v.create(3);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
-  assert.ok(w.actors.some(a=>a.raid&&a.x===-v.entry&&a.dir===1));
+  assert.ok(!w.actors.some(a=>a.group==='monster'));
   run(w,14);
   assert.equal(w.arrows.length,1);
   assert.equal(w.actors.find(a=>a.role==='Farmer').task.job,'reap');
@@ -121,20 +123,14 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.equal(w.crops[0].growth,0);
   assert.equal(w.food,10,'food is still being carried');
   run(w,169);
-  // The first brute travels across the orchard before Ash intercepts it.
-  assert.ok(w.houses[0].health===100);
+  assert.equal(w.houses[0].health,100);
   assert.ok(w.houses[1].build>5);
-  assert.equal(w.actors.find(a=>a.role==='Farmer').action,'Planting wheat');
-  assert.equal(w.actors.find(a=>a.role==='Ranger').action,'Defending the village');
-  const brute=w.actors.find(a=>a.raid),x=brute.x;
   run(w,70);
-  assert.ok(w.events.some(e=>e.msg.includes('wounded stone brute')));
-  assert.ok(brute.x<x&&brute.life>0);
   assert.ok(w.crops[0].growth>0,'field replanted after harvest');
   run(w,330);
   assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
   assert.ok(w.mine.delivered>0);
-  // The longer reach can keep the first waves away from the cottage.
+  // Only the night watch encounters the first wave.
   for(let i=0;i<1000&&w.houses[0].health===100;i++)v.tick(w);
   assert.ok(w.houses[0].health<100);
   // Include interruptions from later raids, weather and nights indoors.
@@ -148,7 +144,7 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
 
 test('a monster interrupts work, triggers flight and keeps a worker in shelter until the alarm passes',()=>{
   const w=v.create(286);
-  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=makeMonster(w);
   w.actors=[p,m];
   run(w,8);
   assert.equal(p.task.job,'reap');
@@ -170,7 +166,7 @@ test('a monster interrupts work, triggers flight and keeps a worker in shelter u
 
 test('workers avoid blocked doors and escape again if their shelter is breached',()=>{
   const w=v.create(42);
-  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=makeMonster(w);
   w.actors=[p,m];p.x=-72;m.x=-105;
   w.houses[1].build=10;
   v.tick(w);
@@ -186,7 +182,7 @@ test('workers avoid blocked doors and escape again if their shelter is breached'
 
 test('a villager holds still when the monster drifts and flees again when it closes in',()=>{
   const w=v.create(31);
-  const p=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  const p=w.actors.find(a=>a.role==='Farmer'),m=makeMonster(w);
   // The brute blocks the only cottage. Hold its position during the initial sprint.
   w.actors=[p,m];p.x=0;
   for(let i=0;i<15;i++){m.x=-76;v.tick(w)}
@@ -208,7 +204,7 @@ test('a villager holds still when the monster drifts and flees again when it clo
 
 test('a trapped villager stays put between moving threats until a route to shelter opens',()=>{
   const w=v.create(75);
-  const p=w.actors.find(a=>a.role==='Farmer'),left=w.actors.find(a=>a.raid),right=w.actors.find(a=>a.kind==='Moss blob');
+  const p=w.actors.find(a=>a.role==='Farmer'),left=makeMonster(w),right=makeMonster(w,'Moss blob');
   w.actors=[p,left,right];p.x=0;
   for(let i=0;i<40;i++){
     const drift=6*Math.sin(i/3);
@@ -225,7 +221,7 @@ test('a trapped villager stays put between moving threats until a route to shelt
 
 test('a wounded ranger withdraws to safety and a miner waits under a guarded entrance',()=>{
   const w=v.create(73);
-  const ranger=w.actors.find(a=>a.role==='Ranger'),miner=w.actors.find(a=>a.role==='Farmer'),m=w.actors.find(a=>a.raid);
+  const ranger=w.actors.find(a=>a.role==='Ranger'),miner=w.actors.find(a=>a.role==='Farmer'),m=makeMonster(w);
   w.actors=[ranger,miner,m];
   ranger.life=2;ranger.x=-95;m.x=v.pitX;miner.x=v.pitX;
   w.mine.depth=42;miner.depth=24;miner.load='ore';miner.cargo={amount:2,grain:0};
@@ -294,12 +290,13 @@ test('previous settlements acquire a mine and can resume in the middle of haulin
   assert.equal(JSON.stringify(copy),JSON.stringify(w));
 });
 
-test('an older save retains the settlement, shrinks both populations and gains an active threat',()=>{
+test('an older save retains the settlement, shrinks both populations and preserves existing threats',()=>{
   const w=v.create(123);
   w.version=1;w.tick=15021;w.houses[2].build=8;w.food=47;
   const person=w.actors.find(a=>a.group==='person');
   for(const style of [2,4,5,6,7,8,9,10,11])w.actors.push({...person,id:w.next++,style});
   for(const a of w.actors.filter(a=>a.group==='animal'))w.actors.push({...a,id:w.next++});
+  const survivor=makeMonster(w);survivor.x=250;w.actors.push(survivor);
   delete w.arrows;
   v.restore(w);
   assert.equal(w.version,2);
@@ -309,7 +306,7 @@ test('an older save retains the settlement, shrinks both populations and gains a
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(w.actors.filter(a=>a.group==='person').length,6);
   assert.equal(w.actors.filter(a=>a.raid).length,1);
-  assert.equal(w.actors.find(a=>a.raid).x,-v.entry);
+  assert.equal(w.actors.find(a=>a.raid),survivor);
   v.restore(w);
   assert.equal(w.actors.filter(a=>a.raid).length,1);
   run(w,1000);
@@ -351,6 +348,7 @@ test('every new arrival starts beyond the widest camera and moves continuously',
       assert.equal(Math.sign(a.x),-a.dir);
       assert.equal(a.enteredAt,w.tick);
       sides.add(Math.sign(a.x));groups.add(a.group);
+      if(a.group==='monster')assert.ok(v.dark(w));
       if(a.raid)raiders.add(Math.sign(a.x));
       if(a.born)young=true;
     }
@@ -362,7 +360,8 @@ test('every new arrival starts beyond the widest camera and moves continuously',
 });
 
 test('a saved approach continues from the same position without respawning',()=>{
-  const w=v.create(42),brute=w.actors.find(a=>a.raid);
+  const w=v.create(42),brute=makeMonster(w);
+  w.actors.push(brute);
   run(w,24);
   assert.ok(brute.x>-v.valleyWidth/2&&brute.x< -550);
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
@@ -431,7 +430,7 @@ test('a storm and reload preserve partial work above the normal repair threshold
 });
 
 test('lightning hits the roof, occupants evacuate, fetch water and repair the fire damage',()=>{
-  const w=cottageWeather(2,'Storm'),h=w.houses[0];
+  const w=cottageWeather(61,'Storm'),h=w.houses[0];
   run(w,60);
   assert.equal(w.lightning,w.tick);
   assert.equal(w.strikeX,h.x-14);
@@ -465,7 +464,7 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
 test('gusts tear off shingles and use one brace to halve damage',()=>{
   for(const armor of [0,3]){
     // This valley gets a gust on the first weather update, before wildlife arrives.
-    const w=cottageWeather(1,'Wind'),h=w.houses[0];
+    const w=cottageWeather(20,'Wind'),h=w.houses[0];
     h.armor=armor;
     run(w,10);
     assert.ok(h.tiles);
@@ -537,7 +536,7 @@ test('embers survive a save, spread via a tree, and leave a stump that regrows',
 });
 
 test('a bucket saves a burning tree and leaves it soaked',()=>{
-  const w=cottageWeather(1,'Clear'),tree=w.trees.find(t=>t.x===-229);
+  const w=cottageWeather(2,'Clear'),tree=w.trees.find(t=>t.x===-229);
   w.actors=w.actors.slice(0,1);
   w.actors[0].x=16;
   tree.fire=30;tree.fruit=0;
