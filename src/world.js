@@ -5,11 +5,76 @@ const Vale = (() => {
   // Leave space beyond them for the widest monster sprite and its glow.
   const valleyWidth=1284,entry=valleyWidth/2+38;
   const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
-  const time = w => (8 + w.tick * step / hour) % 24;
-  const day = w => 1 + Math.floor((8 + w.tick * step / hour)/24);
+  // Jobs, movement and animation always run on w.tick. Only daylight and
+  // calendar events switch clocks. Keep exact seconds when switching back.
+  const daySeconds=86400,secondsPerTick=3600*step/hour;
+  const cycleSeconds=w=>8*3600+w.tick*secondsPerTick;
+  const clockSeconds=w=>w.localClock?.seconds??(cycleSeconds(w)+(w.clockOffset||0));
+  const time=w=>(clockSeconds(w)%daySeconds)/3600;
+  const day=w=>1+Math.floor(clockSeconds(w)/daySeconds);
   const dawn=5.6, nightfall=18.6;
   const dark = w => time(w) >= nightfall || time(w) < dawn;
   const wet = w => ['Rain','Storm','Snow'].includes(w.weather);
+  // Standalone follows the device directly. A shared world follows the
+  // browser that enabled sync, even on a server in another time zone.
+  let cachedZone,formatter;
+  function localReading(now,zone){
+    let y,m,d,h,min,s;
+    if(zone===null){
+      y=now.getFullYear();m=now.getMonth()+1;d=now.getDate();
+      h=now.getHours();min=now.getMinutes();s=now.getSeconds();
+    }else{
+      if(typeof zone!=='string'||!zone||zone.length>100)throw new RangeError('Invalid time zone');
+      if(zone!==cachedZone){
+        formatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+          hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+        cachedZone=zone;
+      }
+      const parts={};
+      for(const p of formatter.formatToParts(now))parts[p.type]=Number(p.value);
+      ({year:y,month:m,day:d,hour:h,minute:min,second:s}=parts);
+    }
+    return {date:Date.UTC(y,m-1,d)/86400000,seconds:h*3600+min*60+s};
+  }
+  function setClockMode(w,mode,now=new Date(),zone=null){
+    if(mode!=='local'&&mode!=='cycle')throw new RangeError('Unknown clock mode');
+    const reading=mode==='local'?localReading(now,zone):null;
+    if(w.localClock)refreshClock(w,now);
+    if(mode==='cycle'){
+      if(!w.localClock)return;
+      w.clockOffset=clockSeconds(w)-cycleSeconds(w);
+      // Preserve the remaining fuel of every wick on the simulation clock.
+      const shift=w.tick-wickTick(w);
+      for(const l of lanterns(w,true))if(l.lit){l.litAt+=shift;l.burnAt+=shift}
+      if(w.festival&&w.festival.t===undefined)delete w.festival;
+      delete w.localClock;
+      return;
+    }
+    const {date,seconds}=reading,night=dark(w);
+    w.localClock={zone,date,utc:Math.floor(now.getTime()/1000),
+      seconds:(day(w)-1)*daySeconds+seconds,burnSeconds:w.localClock?.burnSeconds??w.tick*secondsPerTick};
+    delete w.clockOffset;
+    if(w.festival?.t>w.tick)delete w.festival;
+    localFireworks(w);
+    transitionLight(w,night);
+  }
+  function refreshClock(w,now=new Date()){
+    const c=w.localClock,utc=Math.floor(now.getTime()/1000);
+    if(!c||c.utc===utc)return false;
+    const night=dark(w),before=season(w),{date,seconds}=localReading(now,c.zone);
+    // Count civil midnights, including on 23- and 25-hour days. Lanterns
+    // consume fuel by elapsed time, even across the repeated hour in autumn.
+    const elapsedDays=Math.max(0,date-c.date);
+    c.seconds=(day(w)-1+elapsedDays)*daySeconds+seconds;
+    c.date=Math.max(c.date,date);
+    c.burnSeconds+=Math.max(0,utc-c.utc);
+    c.utc=utc;
+    transitionSeason(w,before,true);
+    burnWicks(w);
+    transitionLight(w,night);
+    localFireworks(w,elapsedDays);
+    return true;
+  }
   const seasons=['Spring','Summer','Autumn','Winter'];
   // Only the owner of the simulation clock reads the calendar. Connected
   // windows use the same saved season even across different time zones.
@@ -66,8 +131,11 @@ const Vale = (() => {
     }
     return -21;
   }
+  function stamp(w){
+    return w.localClock||w.clockOffset?{t:w.tick,day:day(w),hour:time(w)}:{t:w.tick};
+  }
   function log(w,msg,icon='leaf',at=null){
-    w.events.unshift({msg,icon,t:w.tick,x:at?.x??null,id:at?.id??null});
+    w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
     w.events.length=Math.min(w.events.length,90);
   }
   function effect(w,obj,type,h=14) {
@@ -127,7 +195,7 @@ const Vale = (() => {
     p.dead=true;w.stats.deaths++;
     const graves=w.family.graves;
     const x=[-448,-433,-418][(w.stats.deaths-1)%3];
-    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,x,t:w.tick,cause});
+    graves.unshift({id:p.id,name:p.kind,age:p.age,role:p.role,x,...stamp(w),cause});
     graves.length=Math.min(3,graves.length);
     const death=cause==='mine collapse'?' died in a mine collapse at age ':' died of old age at ';
     remember(w,p.kind+death+p.age+'.',graves[0],'memorial');
@@ -462,9 +530,9 @@ const Vale = (() => {
   // Street posts are permanent. A porch lantern belongs to its cottage and
   // goes away with it. Use the actual wick positions for lighting and work.
   const minBurn=Math.round(8*hour/step),maxBurn=Math.round(10*hour/step);
-  function lightWick(w,l,litAt=w.tick){
-    // One independent draw per ignition. Use simulation ticks so even a
-    // late-night relight has its full lifetime across dawn and save/reload.
+  const wickTick=w=>w.localClock?w.localClock.burnSeconds/secondsPerTick:w.tick;
+  function lightWick(w,l,litAt=wickTick(w)){
+    // One independent draw per ignition, preserved across dawn and reloads.
     l.lit=true;
     l.litAt=litAt;
     l.burnAt=litAt+minBurn+Math.floor(rand(w.lighting)*(maxBurn-minBurn+1));
@@ -497,19 +565,20 @@ const Vale = (() => {
         (e.id===l.id&&e.icon==='lantern'&&e.msg.includes(' relit '))||
         (l.house&&e.id===l.house&&e.icon==='home'&&e.msg.includes(' finished ')));
       lightWick(w,l,last?.t??0);
-      if(w.tick>=l.burnAt)l.lit=false;
+      if(wickTick(w)>=l.burnAt)l.lit=false;
     }
     return w;
   }
   function burnDuration(w,l){
-    const minutes=Math.floor((w.tick-l.litAt)*60*step/hour);
+    const minutes=Math.floor((Math.min(wickTick(w),l.burnAt)-l.litAt)*secondsPerTick/60+1e-7);
     return Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
   }
   function burnWicks(w){
-    // Count every tick, even during the day or while a porch is unsafe.
+    // Check even during the day or while a porch is unsafe.
+    const now=wickTick(w);
     for(const h of w.houses)if(h.build===10&&!h.lantern)addPorch(w,h);
     for(const l of lanterns(w,true)){
-      if(!l.lit||w.tick<l.burnAt)continue;
+      if(!l.lit||now<l.burnAt)continue;
       l.lit=false;
       w.fx.push({x:l.x,y:l.y,t:w.tick,type:'smoke'});
       log(w,l.name+' went out after '+burnDuration(w,l)+'.','lantern',l);
@@ -544,7 +613,8 @@ const Vale = (() => {
         !w.actors.some(p=>p.task?.id===l.id));
       if(!l)return false;
       const dir=Math.sign(l.x-a.x)||1,x=l.x-dir*10;
-      if(time(w)<dawn&&Math.abs(x-a.x)/25+1.8>(dawn-time(w))*hour)return false;
+      const workPerHour=w.localClock?3600*w.speed:hour;
+      if(time(w)<dawn&&Math.abs(x-a.x)/25+1.8>(dawn-time(w))*workPerHour)return false;
       t=a.task={job:'relight',id:l.id,label:'Heading to '+l.name.toLowerCase(),x,dir,work:0};
     }
     const l=lamps.find(l=>l.id===t.id);
@@ -592,6 +662,7 @@ const Vale = (() => {
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     w.mine??=newMine(w.tick);
+    if(w.localClock)refreshClock(w,now);
     refreshSeason(w,now);
     // Older saves can contain a daytime lamp round, even while paused.
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
@@ -1424,11 +1495,11 @@ const Vale = (() => {
     }
     a.task=null;a.wait=.32;
   }
-  // Midnight starts the numbered day. At 10 ticks per second, begin setting
-  // up four seconds early. Keep the entire firing sequence in the save.
-  const dayTicks=Math.round(24*hour/step),startOffset=Math.round(8*hour/step);
-  function planFireworks(w,t){
-    const number=day({tick:t}),sites=[];
+  // Midnight starts the numbered day. Racks can be ready before we know
+  // which simulation tick will be the first one after local midnight.
+  const dayTicks=daySeconds/secondsPerTick;
+  function placeRacks(w,number){
+    const sites=[];
     const adults=w.actors.filter(a=>a.group==='person'&&a.age>=18&&!a.dead&&!a.down&&
       !a.depth&&!a.fear&&!a.cargo&&a.travel===undefined&&a.life>=3&&
       !['mine','douse','collect','relight'].includes(a.task?.job));
@@ -1448,6 +1519,10 @@ const Vale = (() => {
     if(!sites.length)sites.push({x:(w.houses.find(safeHome)||w.houses[0]).x+44,dir:1});
     sites.sort((a,b)=>a.x-b.x);
     const x=Math.round((sites[0].x+sites[sites.length-1].x)/2);
+    return {number,sites,x,shots:[]};
+  }
+  function planFireworks(w,t,number){
+    const {sites,x}=w.festival?.number===number?w.festival:placeRacks(w,number);
     const shots=[],rng={seed:(w.seed^Math.imul(number,0x9e3779b9))>>>0};
     // Alternate sides, then finish with a fan of three nearly simultaneous bursts.
     const score=[[0,0],[17,-1],[26,1],[46,0],[62,-1],[66,1],[85,0],
@@ -1459,15 +1534,25 @@ const Vale = (() => {
       shots.push({launch,burst,x:site.x,cx,cy:-(side?113:138)-Math.floor(rand(rng)*14),
         color:(i+number/100-1)%6,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
     }
-    return {t,number,sites,shots,x,end:shots.at(-1).burst+29};
+    w.festival={t,number,sites,shots,x,end:shots.at(-1).burst+29};
+  }
+  function localFireworks(w,elapsedDays=0){
+    if(w.festival?.t!==undefined)return;
+    const number=day(w),seconds=clockSeconds(w)%daySeconds;
+    if(elapsedDays===1&&seconds<5&&number%100===0)planFireworks(w,w.tick+1,number);
+    else if(seconds>=daySeconds-4&&(number+1)%100===0)w.festival??=placeRacks(w,number+1);
+    else if(w.festival)delete w.festival;
   }
   function fireworks(w){
-    // Integer boundaries also cover old saves opened during the setup window.
-    const clock=w.tick+startOffset,midnight=Math.ceil(clock/dayTicks)*dayTicks;
-    if(!w.festival&&midnight-clock<=40&&(1+midnight/dayTicks)%100===0)
-      w.festival=planFireworks(w,midnight-startOffset);
+    if(!w.festival){
+      if(w.localClock)return;
+      const clock=Math.floor(clockSeconds(w)/secondsPerTick),midnight=Math.ceil(clock/dayTicks)*dayTicks;
+      const number=1+midnight/dayTicks;
+      if(midnight-clock>40||number%100!==0)return;
+      planFireworks(w,w.tick+midnight-clock,number);
+    }
     const show=w.festival;
-    if(!show)return;
+    if(show.t===undefined)return;
     if(w.tick===show.t)log(w,'Midnight fireworks lit up the valley for Day '+show.number+'.','fireworks',show);
     if(w.tick>=show.end)delete w.festival;
   }
@@ -1475,7 +1560,7 @@ const Vale = (() => {
     const show=w.festival,site=show.sites.find(s=>s.id===a.id);
     if(!site||a.life<3||a.cargo||a.task?.job==='douse'||a.task?.job==='relight')return false;
     if(a.task?.job!=='fireworks'){
-      if(w.tick>=show.t)return false;
+      if(show.t!==undefined&&w.tick>=show.t)return false;
       a.task={job:'fireworks',x:site.x-11*site.dir};
       a.wait=0;
     }
@@ -1487,7 +1572,7 @@ const Vale = (() => {
     const next=show.shots.find(s=>s.x===site.x&&s.launch>=w.tick-1);
     a.task.igniteAt=next?.launch;
     a.action=next&&next.launch-w.tick<7?'Lighting the fireworks':
-      w.tick<show.t?'Ready for midnight':'Watching the fireworks';
+      show.t===undefined||w.tick<show.t?'Ready for midnight':'Watching the fireworks';
     return true;
   }
   function worker(w,a){
@@ -1745,18 +1830,21 @@ const Vale = (() => {
     // Unpreserved food spoils in a full pantry.
     if(w.food>38&&w.tick%30===0)w.food--;
   }
+  function transitionLight(w,night){
+    if(night&&!dark(w))log(w,'Dawn broke over Mossvale.','sky');
+    if(!night&&dark(w)){
+      const out=lanterns(w).filter(l=>!l.lit).length;
+      log(w,out?'Night fell with '+out+(out===1?' lantern out.':' lanterns out.'):'The lamps are lit. Night has fallen.','sky');
+      w.nextAttack=w.tick;
+    }
+  }
   function tick(w) {
     const night=dark(w),before=season(w);w.tick++;
     transitionSeason(w,before);
     w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
     w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
     burnWicks(w);
-    if(night&&!dark(w))log(w,'Dawn broke over Mossvale.','sky');
-    if(!night&&dark(w)){
-      const out=lanterns(w).filter(l=>!l.lit).length;
-      log(w,out?'Night fell with '+out+(out===1?' lantern out.':' lanterns out.'):'The lamps are lit. Night has fallen.','sky');
-    }
-    if(!night&&dark(w))w.nextAttack=w.tick;
+    transitionLight(w,night);
     if(w.tick%10===0)nature(w);
     fireworks(w);
     arrows(w);
@@ -1777,6 +1865,6 @@ const Vale = (() => {
     w.actors=w.actors.filter(a=>!a.dead);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {create,restore,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
+  return {create,restore,setClockMode,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,tick,time,day,step,hour,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Vale;

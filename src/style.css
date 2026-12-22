@@ -47,15 +47,15 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #zoom svg{width:20px}
 .panel{padding:19px;max-height:calc(100% - 2 * var(--gap) - 82px);overflow:auto;width:min(346px,100vw - 2 * var(--gap));background:#151f35f7;backdrop-filter:blur(10px);z-index:4;scrollbar-width:thin;scrollbar-color:#566076 transparent}
 #options{right:var(--gap);top:calc(var(--gap) + var(--tile) + 12px)}
-#seasonControls{background:#ffffff09;border:1px solid #ffffff1c;border-radius:12px;padding:9px 12px;margin-bottom:7px}
-#seasonControls label{gap:10px;cursor:pointer}
-#seasonIcon{width:26px;height:26px;flex:none}
-#seasonControls label span,#hemisphere span{flex:1}
-#seasonStatus{display:block;color:#c1cee3;font-size:13px;margin-top:3px}
+.calendar{background:#ffffff09;border:1px solid #ffffff1c;border-radius:12px;padding:9px 12px;margin-bottom:7px}
+.calendar label{gap:10px;cursor:pointer}
+.calendar canvas{width:26px;height:26px;flex:none}
+.calendar label span,#hemisphere span{flex:1}
+.calendar small{display:block;color:#c1cee3;font-size:13px;margin-top:3px;overflow-wrap:anywhere}
 #hemisphere{display:flex;gap:4px;align-items:center;margin-top:8px;padding-top:9px;border-top:1px solid #ffffff1c;font-size:14px}
 #hemisphere button{font-size:14px;padding:6px 12px;color:#dce5fb}
 #hemisphere [aria-pressed=true]{background:#ffdb7921;color:var(--gold);font-weight:650}
-@media(max-width:340px){#seasonControls{padding:8px}#hemisphere button{padding:6px 8px}}
+@media(max-width:340px){.calendar{padding:8px}#hemisphere button{padding:6px 8px}}
 .heading{justify-content:space-between;margin-bottom:13px}
 .heading button,#drop{width:32px;height:32px}
 .heading svg,#drop svg{width:19px}

@@ -108,6 +108,7 @@
   let lastCollapse=w.mine.blockage?.t;
   let cam=0,target=0,roamClock=0,zoom=1,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
+  let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
   const people=()=>w.actors.filter(a=>a.group==='person');
   const {valleyWidth}=Vale;
@@ -155,6 +156,11 @@
     try{
       const url='/world'+(command?'?'+new URLSearchParams(command):'');
       const response=await fetch(url,command?{method:'POST',headers:{'X-Mossvale':'watch'}}:{cache:'no-store'});
+      if(response.status===400&&command?.clockMode){
+        clockLock.checked=!!w.localClock;
+        note('The server couldn’t use this time zone.',4200);
+        return;
+      }
       if(!response.ok)throw new Error('Connection error');
       const fresh=await response.json();
       if(id!==requestId)return;
@@ -170,6 +176,7 @@
         audio.step(fresh,cam,world.width);
       }
       if(!ready)lastCollapse=fresh.mine.blockage?.t;
+      if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
       w=fresh;ready=true;dirty=true;
       if(command||!displayStamp)fraction=0;
       if(hasError)note('Reconnected to Mossvale');
@@ -183,6 +190,22 @@
     Object.assign(w,settings);update();dirty=true;
     if(connected)sync(settings);else persist();
   }
+  const clockLock=$('#clockLock');
+  pixels($('#clockIcon'),[
+    '....yyyyy....','..yywwwwwyy..','.ywwwwbwwwwy.','.ywwwbwwwwwy.',
+    'ywwwwbwwwwwwo','ywwwwwbwwwwwo','ywbwwwbbbbwbo','ywwwwwwwwwwwo',
+    'ywwwwwwwwwwwo','.owwwwwwwwwo.','.owwwwbwwwwo.','..oowwwwwoo..','....ooooo....'
+  ],{y:'#ffdb79',o:'#e49639',w:'#fff3c9',b:'#283753'});
+  clockLock.onchange=()=>{
+    const clockMode=clockLock.checked?'local':'cycle';
+    if(connected){
+      const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      sync(clockLock.checked?{clockMode,timeZone}:{clockMode});
+      return;
+    }
+    Vale.setClockMode(w,clockMode);
+    dirty=true;update();persist();
+  };
   const seasonArt={
     Spring:['Mar–May','Sep–Nov',[
       '.....ppp.....','..pp.pwwp.pp.','..pwpwwwwppw.','..ppwywywppp.','...wwyyyww...',
@@ -224,9 +247,13 @@
   seasonLock.onchange=()=>chooseSeasonMode(seasonLock.checked?(w.hemisphere||'north'):'cycle');
   for(const button of hemispheres)button.onclick=()=>chooseSeasonMode(button.dataset.hemisphere);
   function checkCalendar(){
-    if(!popout&&Vale.refreshSeason(w)){
-      dirty=true;update();persist();
-    }
+    if(popout||!ready)return;
+    // Interpolate shared snapshots from the server's clock. A viewer's own
+    // clock or time zone must never move the shared valley between polls.
+    const moved=w.localClock&&Vale.refreshClock(w,connected?new Date(serverEpoch+performance.now()):new Date());
+    const changed=!connected&&Vale.refreshSeason(w);
+    if(moved||changed){dirty=true;update()}
+    if(changed)persist();
   }
   const viewSettings=saved('settings',{});
   for(let id of ['roam','labels','flash']){
@@ -328,7 +355,7 @@
     return miner?miner.kind+' · '+miner.action:w.mine.delivered+' ore delivered · '+w.mine.used+' used for braces';
   }
   function graveDetail(g){
-    return 'Age '+g.age+' · Day '+Vale.day({tick:g.t})+(g.cause==='mine collapse'?' · Mine collapse':'');
+    return 'Age '+g.age+' · Day '+(g.day??Vale.day({tick:g.t}))+(g.cause==='mine collapse'?' · Mine collapse':'');
   }
   function inspect(x,y) {
     let best=null,dist=19;
@@ -382,9 +409,13 @@
       b.className='name';b.textContent=a.kind+' · '+a.action;b.style.left=sx(a.x)+'px';b.style.top=sy(Paint.pose(a,t)-(a.fear?45:28))+'px';
     });
   }
-  function clock(state){
-    const minutes=Math.floor(Vale.time(state)*60+.00001),h=Math.floor(minutes/60);
+  function clock(hour){
+    const minutes=Math.floor(hour*60+.00001),h=Math.floor(minutes/60);
     return (h%12||12)+':'+String(minutes%60).padStart(2,'0')+(h>=12?' PM':' AM');
+  }
+  function eventTime(e){
+    const old={tick:e.t};
+    return 'Day '+(e.day??Vale.day(old))+' · '+clock(e.hour??Vale.time(old));
   }
   function updateThreat(){
     const b=$('#threat');
@@ -428,10 +459,16 @@
       note(blockage.name+' died in a mine collapse.',4500);
     }
     $('#mineView').classList.toggle('working',w.actors.some(a=>a.depth>0));
-    const stamp=clock(w)+' '+w.weather+w.speed+w.paused+Vale.season(w);
+    const current=clock(Vale.time(w)),zone=w.localClock?.zone;
+    const stamp=current+' '+Vale.day(w)+w.weather+w.speed+w.paused+Vale.season(w)+!!w.localClock+zone;
     if(stamp!==displayStamp){
       displayStamp=stamp;
-      $('#day').textContent='Day '+Vale.day(w);$('#time').textContent=clock(w);weatherIcon();
+      $('#day').textContent='Day '+Vale.day(w);$('#time').textContent=current;weatherIcon();
+      clockLock.checked=!!w.localClock;
+      const source=zone?zone.split('/').at(-1).replaceAll('_',' '):'Device clock';
+      $('#clockStatus').textContent=w.localClock?current+' · '+source:'3m 36s per day at 1×';
+      $('#time').title=w.localClock?(zone||'Local time'):'Valley time';
+      if(w.paused&&!$('#diary').hidden)journal();
       setButton($('#pause'),w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));
     }
@@ -473,7 +510,7 @@
     };
     if(tab==='Events'){
       title(Vale.season(w)+' · Day '+Vale.day(w)+' · '+w.weather);
-      for(const e of w.events)row(e.msg,'Day '+Vale.day({tick:e.t})+' · '+clock({tick:e.t}),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
+      for(const e of w.events)row(e.msg,eventTime(e),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
     }else if(tab==='Village'){
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
@@ -507,7 +544,7 @@
       }
       title('Family history');
       if(!w.family.history.length)row('A new beginning','Courtships, weddings and births will appear here.','heart');
-      for(const e of w.family.history)row(e.msg,'Day '+Vale.day({tick:e.t})+' · '+clock({tick:e.t}),e.icon,e.x===null?null:()=>pointAt(e.x));
+      for(const e of w.family.history)row(e.msg,eventTime(e),e.icon,e.x===null?null:()=>pointAt(e.x));
     }else{
       for(let group of ['monster','animal']){
         const all=w.actors.filter(a=>a.group===group);
@@ -760,9 +797,9 @@
     if(audio&&!muted&&ready&&!w.paused)audio.scene(w);
   }
   resize();update();
+  setInterval(checkCalendar,1000);
   if(connected){sync();setInterval(()=>sync(),4000)}
   else {
-    setInterval(checkCalendar,1000);
     setInterval(persist,5000);addEventListener('pagehide',persist);
   }
   addEventListener('visibilitychange',()=>{

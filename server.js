@@ -20,6 +20,7 @@ function persist(){
 }
 function advance(){
   const now=performance.now();
+  if(w.localClock)Vale.refreshClock(w);
   Vale.refreshSeason(w);
   if(!w.paused) fraction+=Math.min(3000,now-last)*w.speed;
   last=now;
@@ -51,11 +52,19 @@ const server=http.createServer((req,res)=>{
     try{
       startWorld();advance();
       if(req.method==='POST'){
-        if(url.searchParams.has('seasonMode')){
-          const mode=url.searchParams.get('seasonMode');
-          if(!['cycle','north','south'].includes(mode))return send(400,'text/plain','Invalid season mode');
-          Vale.setSeasonMode(w,mode);
+        const seasonMode=url.searchParams.get('seasonMode'),clockMode=url.searchParams.get('clockMode');
+        if(seasonMode!==null&&!['cycle','north','south'].includes(seasonMode))
+          return send(400,'text/plain','Invalid season mode');
+        if(clockMode!==null){
+          const zone=url.searchParams.get('timeZone');
+          if(clockMode==='local'&&!zone)return send(400,'text/plain','Missing time zone');
+          try{Vale.setClockMode(w,clockMode,new Date(),zone)}
+          catch(err){
+            if(err instanceof RangeError)return send(400,'text/plain','Invalid clock mode or time zone');
+            throw err;
+          }
         }
+        if(seasonMode!==null)Vale.setSeasonMode(w,seasonMode);
         const rate=Number(url.searchParams.get('speed'));
         if([1,2,5,10].includes(rate))w.speed=rate;
         if(url.searchParams.has('paused'))w.paused=url.searchParams.get('paused')==='true';

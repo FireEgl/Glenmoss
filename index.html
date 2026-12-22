@@ -45,7 +45,14 @@
   </div>
   <section class="panel surface" id="options" hidden>
     <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
-    <div id="seasonControls">
+    <div class="calendar">
+      <label>
+        <canvas class="pixel" id="clockIcon" width="13" height="13" aria-hidden="true"></canvas>
+        <span>Sync local time<small id="clockStatus"></small></span>
+        <input type="checkbox" id="clockLock" aria-label="Sync local time" aria-describedby="clockStatus">
+      </label>
+    </div>
+    <div class="calendar" id="seasonControls">
       <label>
         <canvas class="pixel" id="seasonIcon" width="13" height="13" aria-hidden="true"></canvas>
         <span>Real-world seasons<small id="seasonStatus" aria-live="polite"></small></span>

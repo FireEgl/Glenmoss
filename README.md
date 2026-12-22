@@ -12,13 +12,13 @@ Open [Mossvale.html](Mossvale.html) locally to watch offline. Use the Node.js ed
 2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
 3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
 
-The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause and season settings. Changes in one window may take up to four seconds to appear in the others.
+The first visit starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
 
-The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Time stands still when the server or computer is off. The server listens on the local computer by default.
+The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
 
 ## Open the standalone edition
 
-Double-click **Mossvale.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops time.
+Double-click **Mossvale.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops village activity.
 
 ## Continue a previous valley
 
@@ -47,11 +47,23 @@ Quit the old version first. To keep a Node.js world, copy its `valley.json` into
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
-At normal speed a day lasts 3 minutes and 36 seconds. By default, each season lasts three valley days. The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+
+### Daylight and seasons
+
+By default a day lasts 3 minutes and 36 seconds at 1×, and a season lasts three valley days. The two calendar switches in Settings work independently and stay with your saved valley.
+
+Turn on **Settings → Sync local time** to match the valley clock to yours. The sun, moon, lighting, wildlife and villagers follow that clock. Mossvale keeps its usual dawn at 5:36 a.m. and nightfall at 6:36 p.m. No location access is needed.
+
+The standalone edition follows your device clock. In Node.js, the browser that turns on sync sets the time zone for the whole valley. The server keeps time in that zone, including daylight saving changes. To change zones, switch sync off and back on in the new zone.
+
+Speed controls still affect movement, work, weather and aging. The synced clock keeps going through pauses and catches up when you reopen the valley. Each local midnight advances the day number, and lanterns use 8–10 real hours of fuel. Switching sync off resumes the short cycle from the displayed day and time.
 
 Turn on **Settings → Real-world seasons** to follow the calendar. Choose **North** (the default) or **South** for your hemisphere. In the north, spring starts March 1, summer June 1, autumn September 1 and winter December 1. The southern seasons are six months apart from the northern ones.
 
-The standalone edition uses your device’s local date. The Node.js edition uses the server’s local date. The setting stays with the valley and updates at the start of each real season, even when paused or reopened. It affects trees, crops, wildlife and weather. The valley clock, day length and simulation speed stay the same. Switch it off to return to the season for the current valley day.
+For seasons, the standalone edition uses your device’s local date and Node.js uses the server’s local date. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
+
+### Fireworks and sound
 
 At midnight starting Day 100, Day 200 and every hundredth day after that, villagers launch twelve fireworks. Adults set up the racks just before midnight. Timed fuses keep the show going if they have to take shelter. The last sparks fade after about 18 seconds at normal speed. Select the fireworks button below the clock to center the view. The roaming camera follows the celebration automatically.
 
@@ -60,6 +72,8 @@ The fireworks leave a record in **Journal → Events**. Use **Action sounds** to
 Sound starts muted. Choose the speaker or press M to listen. Settings has separate sliders for **Waterfall**, **Weather**, **Wildlife** and **Action sounds**. The waterfall plays continuously at the same level across the valley. Action sounds include tools, crossbow shots, alarms and monster attacks. All four channels go quiet when you pause or switch tabs.
 
 **Buffered ambience** uses the browser’s media player for the waterfall, wind, leaves, rain, thunder and wildlife calls. Firefox on Linux defaults to this mode. Your previous buffering choice is preserved. The old combined slider sets the initial levels of both Weather and Wildlife. You can adjust them independently. Setting Action sounds to zero in buffered mode also suspends real-time Web Audio.
+
+### Village life
 
 The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 

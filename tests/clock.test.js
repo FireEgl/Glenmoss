@@ -1,0 +1,158 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const v=require('../src/world');
+const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
+const reload=(w,now)=>v.restore(JSON.parse(JSON.stringify(w)),now);
+const local=(h,m=0,s=0,d=1)=>new Date(2028,5,d,h,m,s);
+const seconds=w=>Math.round(v.time(w)*3600);
+const shows=w=>w.events.filter(e=>e.icon==='fireworks');
+
+test('sync is opt-in and speed changes only advance work while it is on',()=>{
+  const w=reload(v.create(45),local(19));
+  assert.equal(v.time(w),8);
+  assert.equal(v.refreshClock(w,local(19)),false);
+  run(w,90);
+  assert.equal(v.time(w),9);
+  const prior=w.events[0];
+  w.speed=10;
+  v.setClockMode(w,'local',local(15,34,58));
+  run(w,2160);
+  assert.equal(w.tick,2250);
+  assert.equal(seconds(w),15*3600+34*60+58);
+  assert.equal(v.day(w),1);
+  assert.equal(prior.hour,undefined);
+  v.setClockMode(w,'cycle',local(15,35,2));
+  assert.equal(seconds(w),15*3600+35*60+2);
+  assert.equal(w.speed,10);
+  run(w,90);
+  assert.equal(seconds(w),16*3600+35*60+2);
+  assert.equal(v.time(reload(w,local(1))),v.time(w));
+});
+
+test('dusk, shelter, lantern rounds and morning use the same clock',()=>{
+  const w=v.create(71);
+  const person=w.actors.find(a=>a.role==='Farmer'),bird=w.actors.find(a=>a.kind==='Bluebird');
+  w.actors=[person,bird];
+  w.nextAttack=w.forecast=10000;
+  v.setClockMode(w,'local',local(17,35,59));
+  assert.equal(v.lampTime(w),false);
+  v.refreshClock(w,local(17,36));
+  assert.equal(v.lampTime(w),true);
+  v.refreshClock(w,local(18,35,59));
+  assert.equal(v.dark(w),false);
+  v.refreshClock(w,local(18,36));
+  assert.ok(v.dark(w));
+  assert.equal(w.nextAttack,w.tick);
+  const dusk=w.events[0];
+  assert.equal(dusk.hour,18.6);
+  assert.equal(dusk.day,1);
+  w.nextAttack=10000;
+  run(w,140);
+  assert.equal(person.action,'Sleeping');
+  assert.ok(bird.bed);
+  v.refreshClock(w,local(5,35,59,2));
+  assert.ok(v.dark(w));
+  v.refreshClock(w,local(5,36,0,2));
+  assert.equal(v.dark(w),false);
+  assert.equal(v.lampTime(w),false);
+  assert.equal(w.events[0].day,2);
+  assert.equal(w.events[0].hour,5.6);
+  assert.equal(v.refreshClock(w,local(5,36,0,2)),false);
+  run(w,2);
+  assert.ok(!person.inside&&!bird.bed);
+  assert.equal(w.events.filter(e=>e.icon==='sky').length,2);
+  assert.equal(dusk.day,1);
+});
+
+test('paused saves advance by local midnights without replaying work or rewriting history',()=>{
+  const w=v.create(8);
+  w.paused=true;
+  v.setClockMode(w,'local',local(23,59,59));
+  const night=w.events[0];
+  const next=reload(w,local(0,0,0,2));
+  assert.equal(v.time(next),0);
+  assert.equal(v.day(next),2);
+  assert.equal(next.tick,0);
+  assert.equal(next.paused,true);
+  const later=reload(next,local(12,0,0,5));
+  assert.equal(v.day(later),5);
+  assert.equal(v.season(later),'Summer');
+  assert.equal(later.tick,0);
+  assert.deepEqual(later.actors,w.actors);
+  assert.deepEqual(later.events.find(e=>e.msg===night.msg),night);
+  v.setSeasonMode(later,'south',local(12,0,0,5));
+  assert.equal(v.season(later),'Winter');
+  assert.equal(v.time(later),12);
+  v.setClockMode(later,'cycle',local(12,0,0,5));
+  assert.equal(v.season(later),'Winter');
+  assert.equal(v.day(later),5);
+});
+
+test('shared clocks handle fractional time zones, spring forward and repeated hours',()=>{
+  const w=v.create(9);
+  assert.throws(()=>v.setClockMode(w,'unknown'),RangeError);
+  assert.throws(()=>v.setClockMode(w,'local',new Date(),'Invalid/Zone'),RangeError);
+  assert.ok(!w.localClock);
+  v.setClockMode(w,'local',new Date('2028-03-12T06:59:59Z'),'America/New_York');
+  assert.equal(seconds(w),2*3600-1);
+  v.refreshClock(w,new Date('2028-03-12T07:00:00Z'));
+  assert.equal(v.time(w),3);
+  assert.equal(v.day(w),1);
+  const other=v.create(10);
+  v.setClockMode(other,'local',new Date('2028-11-05T05:59:59Z'),'America/New_York');
+  const next=reload(other,new Date('2028-11-05T06:00:00Z'));
+  assert.equal(v.time(next),1);
+  assert.equal(v.day(next),1);
+  assert.equal(next.localClock.burnSeconds,1);
+  v.refreshClock(next,new Date('2028-11-06T05:00:00Z'));
+  assert.equal(v.day(next),2);
+  assert.equal(v.time(next),0);
+  v.setClockMode(next,'local',new Date('2028-11-06T05:00:00Z'),'Asia/Kathmandu');
+  assert.equal(v.time(next),10.75);
+});
+
+test('lanterns keep the same fuel through speed changes, clock switches and reload',()=>{
+  const w=v.create(12);
+  const l=w.lighting.posts[0],duration=l.burnAt;
+  run(w,90);
+  v.setClockMode(w,'local',local(20));
+  w.speed=10;
+  run(w,1000);
+  assert.equal(v.burnDuration(w,l),'1h 00m');
+  const later=reload(w,local(3,0,0,2));
+  const post=later.lighting.posts[0];
+  assert.equal(v.burnDuration(later,post),'8h 00m');
+  v.setClockMode(later,'cycle',local(3,0,0,2));
+  assert.equal(post.burnAt-later.tick,duration-720);
+  run(later,duration-720);
+  assert.equal(post.lit,false);
+  const morning=reload(w,local(7,0,0,2));
+  assert.ok(morning.lighting.posts.every(p=>!p.lit));
+});
+
+test('a hundredth day starts one show at local midnight or after resuming the short cycle',()=>{
+  for(const synced of [true,false]){
+    const w=v.create(10);
+    w.tick=98*2160;
+    v.setClockMode(w,'local',local(23,59,59));
+    w.speed=10;
+    run(w,300);
+    assert.equal(v.day(w),99);
+    assert.equal(w.festival.shots.length,0);
+    assert.equal(shows(w).length,0);
+    const sites=w.festival.sites;
+    w.speed=1;
+    if(synced)v.refreshClock(w,local(0,0,0,2));
+    else v.setClockMode(w,'cycle',local(23,59,59));
+    v.tick(w);
+    if(synced)assert.deepEqual(w.festival.sites,sites);
+    assert.equal(v.day(w),100);
+    assert.equal(w.festival.shots[0].launch,w.tick);
+    assert.equal(shows(w).length,1);
+    assert.equal(shows(w)[0].day,100);
+    run(w,200);
+    assert.equal(w.festival,undefined);
+    assert.equal(shows(w).length,1);
+  }
+});
