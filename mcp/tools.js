@@ -14,6 +14,8 @@ const instructions='You are a visiting villager in Glenmoss. Call login once, th
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'restPercent is energy remaining (100 fully rested, 0 exhausted). Hunger grows even during sleep. At 0 rest or 100 hunger, someone else must rescue you. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
+  'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
+  'Use get_daily_summary for individual results. A short optional reason on select_duty is visible to viewers. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
@@ -29,10 +31,23 @@ const tools={
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'Check get_status before repeating an order. Returns outcome, completedDuty and current status. '+
       'Auto chooses one job. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
-    input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.')}
+    input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
+      reason:z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u)
+        .optional().describe('A short public message explaining this choice, displayed above the visitor. No private information.')}
   },
   get_resources:{
-    description:'Inspect stores, fields, trees, mine access, lanterns, threats, active funeral and projects. Each lit lantern cuts nighttime spawn chances by 5% of the cottage-based rate. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
+    description:'Inspect stores, fields, mine queue, site claims, threats, losses, active funeral and projects. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
+    readOnly:true
+  },
+  get_events:{
+    description:'Read recent village events in time order. Use after with the previous nextAfter to read only new events. The last 90 are retained. Deaths can precede discovery and a funeral.',
+    input:{after:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(20).optional(),
+      category:z.enum(['all','people','lanterns','claims']).optional()},
+    readOnly:true
+  },
+  get_daily_summary:{
+    description:'See all villagers or one by name for today or the last recorded day. Delivered goods, HP lost, completed cycles, midnights survived and average actual minus estimated seconds for completed visitor orders. Positive values mean slower than estimated.',
+    input:{day:z.enum(['today','previous']).optional(),name:z.string().trim().min(1).max(20).optional()},
     readOnly:true
   },
   get_status:{
@@ -62,13 +77,34 @@ function serverFor(call){
 }
 
 function reply(data){
-  return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,...(data.error?{isError:true}:{})};
+  return {content:[{type:'text',text:JSON.stringify(data)}],...(data.error?{isError:true}:{})};
 }
-function status(a,speed){
+function hhmm(hour){
+  const m=Math.floor(hour*60+.00001);
+  return [Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
+function events(w,{after,limit=6,category='all'}={}){
+  const last=w.eventSerial??w.events.length;
+  const kept=[];
+  for(let i=0;i<w.events.length;i++){
+    const e=w.events[i],id=last-i;
+    if(id<=after)break;
+    if(category==='lanterns'&&e.icon!=='lantern'||category==='claims'&&!e.conflict||
+       category==='people'&&!e.person&&e.icon!=='memorial'&&e.icon!=='heart')continue;
+    const old={tick:e.t};
+    kept.push({id,tick:e.t,day:e.day??v.day(old),time:hhmm(e.hour??v.time(old)),text:e.msg});
+    if(after===undefined&&kept.length===limit)break;
+  }
+  const page=kept.reverse().slice(0,limit);
+  return {events:page,nextAfter:kept.length>limit?page.at(-1).id:last,
+    ...(after!==undefined&&after<last-w.events.length?{truncated:true}:{})};
+}
+function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind};
   return {name:a.kind,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
-    ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/speed)}:{}),
+    ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/w.speed)}:{}),
+    lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
     restPercent:Math.ceil(100*a.rest/v.restMax),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
@@ -92,14 +128,20 @@ function villageSession(getWorld){
     const w=getWorld();
     // Capture the clock and visitor together at reply time, including after a long wait.
     const result=extra=>{
-      const minutes=Math.floor(v.time(w)*60+.00001);
-      const time=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':');
-      const clock={tick:w.tick,day:v.day(w),time,dark:v.dark(w),weather:w.weather,
+      const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:w.weather,
+        lastEventId:w.eventSerial??w.events.length,
         season:v.season(w),paused:w.paused,speed:w.speed,locked:!!w.timeLock};
-      return reply({clock,villager:status(visitor,w.speed),...extra});
+      return reply({clock,villager:status(visitor,w),...extra});
     };
     pending?.check();
-    if(name==='get_resources')return result(v.resources(w));
+    if(name==='get_events')return reply(events(w,args));
+    if(name==='get_daily_summary'){
+      const report=v.dailySummary(w,args.day==='previous');
+      if(!report)return reply({day:null,villagers:[]});
+      if(args.name)report.villagers=report.villagers.filter(p=>p.name.toLowerCase()===args.name.normalize('NFC').toLowerCase());
+      return reply(report);
+    }
+    if(name==='get_resources')return result({...v.resources(w),recentEvents:events(w,{category:'people',limit:3}).events});
     const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
     if(name==='get_status')return result({assignment:assignment()});
     if(name==='list_duties')return result({duties:duties(w,visitor)});
@@ -122,7 +164,12 @@ function villageSession(getWorld){
       return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
     pending?.finish('reassigned');
     v.selectDuty(w,visitor,args.duty);
-    if(args.wait===false)return result({assignment:assignment()});
+    const selected=assignment();
+    if(!visitor.rested||visitor.rest<v.restMax){
+      visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
+      visitor.order.reason=args.reason;
+    }
+    if(args.wait===false)return result({assignment:selected});
     return new Promise(resolve=>{
       pending=watchDuty(w,visitor,request,report=>{
         pending=null;

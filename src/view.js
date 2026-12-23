@@ -233,7 +233,9 @@
         const who=joined.length===1?joined[0].kind:joined.length+' AI villagers';
         note(who+' joined · Follow in Journal → Village',4500);
       }
-      if(joined.length||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&a.action===p.action)))
+      const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
+      if(ready&&conflict)note(conflict.msg,4200);
+      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&a.action===p.action&&a.order?.reason===p.order?.reason)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -602,7 +604,7 @@
     return Glenmoss.dark(w)?'Out · Waiting for a passerby':'Out · Needs relighting';
   }
   function mineReport(){
-    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.load==='ore'||a.depth);
+    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.depth);
     if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
     return miner?miner.kind+' · '+miner.action:w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
   }
@@ -657,14 +659,37 @@
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   function updateNames(){
-    const layer=$('#names');
-    if(!$('#labels').checked||$('#hud').hidden){layer.replaceChildren();return}
-    const visible=people().filter(a=>!a.inside);
+    const layer=$('#names'),labels=$('#labels').checked;
+    const speaking=a=>a.agent&&!a.down&&a.order?.reason;
+    if($('#hud').hidden||(!labels&&!visitorPlayback)){if(layer.childElementCount)layer.replaceChildren();return}
+    const visible=people().filter(a=>!a.inside&&(labels||speaking(a)));
+    const boxes=[];
     while(layer.children.length>visible.length)layer.lastChild.remove();
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
-      b.className=a.agent?'name visitor':'name';b.textContent=a.kind+' · '+a.action;
-      b.style.left=sx(drawnX(a))+'px';b.style.top=sy(drawnY(a)-(a.fear?45:a.agent?39:28))+'px';
+      const reason=speaking(a),name=labels?a.kind+' · '+a.action:a.kind;
+      const x=sx(drawnX(a)),y=sy(drawnY(a)-(a.fear?45:a.agent?39:28));
+      b.hidden=x<0||x>innerWidth;
+      if(b.hidden)return;
+      if(b.label!==name||b.reason!==reason){
+        b.label=name;b.reason=reason;
+        b.className=a.agent?'name visitor'+(reason?' speech':''):'name';
+        b.textContent=name;
+        if(reason){
+          const line=document.createElement('span');
+          line.textContent=reason;b.append(line);
+        }
+      }
+      let left=x,top=y;
+      if(reason){
+        const half=b.offsetWidth/2,h=b.offsetHeight;
+        left=clamp(x,half+8,innerWidth-half-8);
+        for(const box of boxes)if(Math.abs(left-box.left)<half+box.half+5&&top-h<box.top+5)
+          top=Math.min(top,box.top-box.h-6);
+        boxes.push({left,half,h,top});
+        b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      }
+      b.style.left=left+'px';b.style.top=top+'px';
     });
   }
   function clock(hour){
@@ -761,7 +786,29 @@
     updateNames();
   }
 
-  let storyId=null;
+  let storyId=null,reportDay=null;
+  function reportControl(list,label,value){
+    const b=document.createElement('button');
+    b.className='reportLink';b.textContent=label;
+    b.onclick=()=>{reportDay=value;list.scrollTop=0;journal()};
+    list.append(b);
+  }
+  function reportPage(list,row,title){
+    reportControl(list,'Back to village',null);
+    if(w.daily?.previous)reportControl(list,reportDay==='today'?'Previous day':'Today',reportDay==='today'?'previous':'today');
+    const report=Glenmoss.dailySummary(w,reportDay==='previous')||Glenmoss.dailySummary(w);
+    title('Day '+report.day+' · '+(report.day===Glenmoss.day(w)?'So far':'Final totals'));
+    for(const r of report.villagers.sort((a,b)=>b.completedCycles-a.completedCycles)){
+      const p=people().find(a=>a.id===r.id),goods=Object.entries(r.delivered).filter(([,n])=>n);
+      const lines=[goods.length?'Delivered '+goods.map(([k,n])=>n+' '+k).join(' · '):'No deliveries',
+        r.healthLost+' HP lost · '+r.midnightsSurvived+' midnight'+(r.midnightsSurvived===1?'':'s')+' survived'];
+      const error=r.estimateErrorSeconds;
+      if(error!==null)lines.push('Average finish · '+(error===0?'On time':Math.abs(error)+'s '+(error<0?'early':'late')));
+      const name=r.name+(r.outcome?' ('+r.outcome+')':'');
+      row(name+' · '+r.completedCycles+(r.completedCycles===1?' cycle':' cycles'),lines.join('\n'),
+        p||(r.outcome==='died'?'memorial':'home'),p?()=>follow(p):null);
+    }
+  }
   function showStory(id){
     storyId=id;tab='History';
     for(const b of $$('[data-tab]'))b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
@@ -833,11 +880,16 @@
     }else if(tab==='Events'){
       title(Glenmoss.season(w)+' · Day '+Glenmoss.day(w)+' · '+w.weather);
       for(const e of w.events)row(e.msg,eventTime(e),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
+    }else if(tab==='Village'&&reportDay){
+      reportPage(list,row,title);
     }else if(tab==='Village'){
+      reportControl(list,'Daily report','today');
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
-      const activity=p=>p.action+'\nRest '+Math.ceil(100*p.rest/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%';
+      const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
+        p.conflict&&p.conflict.site+' claimed by '+p.conflict.owner,
+        'Rest '+Math.ceil(100*p.rest/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
       if(guests.length){
         for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
         title('Village');
@@ -948,7 +1000,7 @@
   $$('[data-close]').forEach(b=>b.onclick=closePanels);
   $$('[data-rate]').forEach(b=>b.onclick=()=>change({speed:+b.dataset.rate,paused:false}));
   $$('[data-tab]').forEach(b=>b.onclick=()=>{
-    storyId=null;tab=b.dataset.tab;$$('[data-tab]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
+    storyId=null;reportDay=null;tab=b.dataset.tab;$$('[data-tab]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)));
     $('#list').scrollTop=0;journal();
   });
   world.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?.25:-.25,e.clientX)};

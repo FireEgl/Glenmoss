@@ -137,7 +137,7 @@ function context(w,a,id){
   if(id==='eat_supper')return {food:w.food,portionsPerMeal:1};
   if(id==='light_lantern'){
     const lamps=v.lanterns(w);
-    return {lit:lamps.filter(l=>l.lit).length,monsterSpawnReductionPercent:v.lanternReduction(w),
+    return {...v.lampReport(w),
       unlit:lamps.filter(l=>!l.lit).map(l=>({name:l.name,x:l.x,worker:owner(l),reachable:v.reachableLamp(w,l)}))};
   }
   if(id==='fight_fire')return {fires:[...w.houses,...w.trees].filter(b=>b.fire).map(b=>({
@@ -184,6 +184,7 @@ function duties(w,visitor,only){
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((seconds*1.25+2)/w.speed)+1;
     return {id:requested,chosenDuty:requested==='auto'?chosen:undefined,
+      claim:active?v.workClaim(w,a):undefined,conflict:requested===a.duty?a.conflict:undefined,
       description:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};

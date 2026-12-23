@@ -294,6 +294,7 @@ test('friendly fire from a hunt sends even a healthy guard running, then release
   for(let i=0;i<34;i++)v.tick(w);
   assert.ok(!visitor.fear&&visitor.x>100);
   assert.equal(visitor.duty,'guard');
+  assert.equal(v.dailySummary(w).villagers.find(p=>p.id===visitor.id).healthLost,2);
   assert.equal(guard.life,10);
 });
 

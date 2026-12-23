@@ -31,6 +31,8 @@ Agents can choose any of 18 duties day or night, including `light_lantern` and `
 
 `select_duty` waits for one cycle by default. Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply.
 
+Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. The first worker to claim the shaft keeps it until they surface or release it. Other visitors line up, and the journal reports competing claims. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
+
 Click a visitor to follow their walk home. While visitors are present, the viewer shows the positions and activities reported by the Node.js server. If no cottage is safe, idle visitors find a quiet spot to read under a tree or in the grass. They put the book away as soon as a cottage opens, danger approaches or their client gives them a job. When upgrading from v1.31.0 or earlier, refresh any open viewer tabs once after restarting the server.
 
 See the [agent setup guide](docs/mcp.md) for Codex, stdio clients, tool arguments, session lifetime and optional authentication. MCP is off by default and available only on the local Node.js server.
@@ -68,6 +70,7 @@ The file stays on your device. These controls are available in the standalone an
 | Hover over a house, tree or crop | Inspect its condition |
 | Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
 | Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
+| Journal → Village → Daily report | Compare deliveries, duty cycles, health lost, midnights survived and visitor timing estimates for today or the previous day |
 | J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
 | Settings | Turn on the roaming camera, show names and activities, adjust master volume and five sound channels, or disable lightning flashes |
 | Hide UI or H | Hide all controls, names, notices and the pointer. Press H or Escape, or click or tap anywhere to bring them back |

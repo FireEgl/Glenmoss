@@ -46,7 +46,7 @@ function watchDuty(w,a,{requestId,signal,notify},reply){
     const seconds=Math.round(elapsed()/1000),active=job.state==='active'&&!a.fear;
     const state=w.paused?'paused':a.fear?'taking cover':job.state;
     const duty=job.chosenDuty?requestedDuty+' / '+job.chosenDuty:requestedDuty;
-    const message=[duty,state,a.action,seconds+'s elapsed',
+    const message=[duty,state,a.action,...(a.conflict?[a.conflict.site+' claimed by '+a.conflict.owner]:[]),seconds+'s elapsed',
       ...(active?['~'+job.estimatedSeconds+'s remaining']:[]),
       Math.ceil(100*a.rest/v.restMax)+'% rest',Math.floor(a.hunger)+'% hunger'].join(' · ');
     try{

@@ -48,8 +48,12 @@ async function connect(t,url,stdio=false){
   const call=async(name,args={},error=false)=>{
     const r=await client.callTool({name,arguments:args});
     assert.equal(!!r.isError,error,r.content[0].text);
-    if(!error)assert.deepEqual(r.structuredContent,JSON.parse(r.content[0].text));
-    return r.structuredContent;
+    assert.equal(r.structuredContent,undefined);
+    assert.equal(r.content.length,1);
+    if(error)return;
+    const payload=JSON.parse(r.content[0].text);
+    assert.equal(r.content[0].text,JSON.stringify(payload));
+    return payload;
   };
   return {call,client,transport,close};
 }
@@ -74,7 +78,7 @@ test('MCP is opt-in, checks origin and optional bearer token, and rejects unknow
 test('HTTP and stdio visitors share one valley, never one identity or job reservation',async t=>{
   const {url,snapshot,save}=await valley(t);
   const a=await connect(t,url),b=await connect(t,url,true);
-  const expected=['get_resources','get_status','list_duties','login','logout','select_duty'];
+  const expected=['get_daily_summary','get_events','get_resources','get_status','list_duties','login','logout','select_duty'];
   for(const {client} of [a,b]){
     assert.deepEqual((await client.listTools()).tools.map(o=>o.name).sort(),expected);
   }
@@ -493,7 +497,7 @@ for(const stdio of [false,true]){
     assert.equal(updates[2].progress,60);
     run(60);
     advance(100);
-    const done=(await order).structuredContent;
+    const done=JSON.parse((await order).content[0].text);
     assert.equal(done.outcome,'completed');
     assert.equal(done.completedDuty,'harvest');
     assert.equal(done.elapsedSeconds,60);
@@ -523,3 +527,184 @@ for(const stdio of [false,true]){
     assert.equal(done.villager.idle,true);
   });
 }
+
+test('mine leases are exclusive, ordered by request time, and handed on without a second selection',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Thyme 8'),last=await join('Sky'),next=await join('Nova',true);
+  const claim=c=>c.call('select_duty',{duty:'mine',wait:false,reason:'Iron for the mill'});
+  const {assignment,villager}=await claim(first);
+  assert.equal(villager.reason,'Iron for the mill');
+  assert.deepEqual(assignment.claim,{site:'mine',duty:'mine',owner:'Thyme 8',sinceTick:0});
+  const start=(await next.call('get_events')).nextAfter;
+  const second=await claim(next);
+  assert.deepEqual(second.assignment.conflict,assignment.claim);
+  await claim(last);await claim(next);
+  run(10);
+  const resources=await first.call('get_resources');
+  assert.equal(resources.claims.filter(c=>c.site==='mine').length,1);
+  assert.deepEqual(resources.mine.queue,['Nova','Sky']);
+  const {events}=await last.call('get_events',{after:start,category:'claims'});
+  assert.equal(events.length,2);
+  assert.match(events[0].text,/Nova.*mine.*Thyme 8/);
+  assert.equal(w.events.filter(e=>e.conflict).length,2);
+  await first.call('logout');
+  assert.equal(next.a.task.job,'mine');
+  assert.equal((await next.call('get_status')).assignment.conflict,undefined);
+  assert.equal((await last.call('get_status')).assignment.conflict.owner,'Nova');
+  await next.call('select_duty',{duty:'guard',wait:false});
+  assert.equal(last.a.task.job,'mine');
+  assert.equal(next.a.order.reason,undefined);
+  assert.equal(w.actors.filter(a=>a.task?.job==='mine').length,1);
+  await last.call('logout');
+  assert.equal((await next.call('get_resources')).mine.occupied,false);
+});
+
+test('worksite ownership, optional public reasons and estimate errors follow one order through delivery',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const one=await join('Reed'),two=await join('Nova');
+  const reason='We need flour for supper.';
+  for(const bad of [' ','x'.repeat(121),'two\nlines',123]){
+    await one.call('select_duty',{duty:'harvest',wait:false,reason:bad},true);
+    assert.equal(one.a.duty,'sleep');
+  }
+  const start=await one.call('select_duty',{duty:'harvest',reason,wait:false});
+  assert.match(start.assignment.claim.site,/plot/);
+  assert.equal((await two.call('select_duty',{duty:'harvest',wait:false})).assignment.conflict.owner,'Reed');
+  assert.equal(one.a.order.reason,reason);
+  run(28);
+  assert.equal(one.a.task.job,'deliver');
+  assert.equal(one.a.order.reason,reason);
+  assert.ok(!(await two.call('get_resources')).claims.some(c=>c.owner==='Reed'));
+  w.speed=2;
+  for(let i=0;i<160&&one.a.cargo;i++)run(1);
+  const actual=2.8+(w.tick-28)*.05;
+  const done=await one.call('get_status');
+  assert.equal(done.villager.reason,undefined);
+  assert.equal(one.a.order,undefined);
+  const report=await two.call('get_daily_summary',{name:'reed'});
+  assert.equal(report.villagers.length,1);
+  const row=report.villagers[0];
+  assert.equal(row.completedCycles,1);
+  assert.deepEqual(row.delivered,{food:1,wheat:1,iron:0,timber:0});
+  assert.equal(row.estimates,1);
+  assert.equal(row.estimateErrorSeconds,Math.round((actual-start.assignment.estimatedSeconds)*10)/10);
+  assert.deepEqual((await one.call('get_daily_summary',{day:'previous'})).villagers,[]);
+});
+
+test('MCP ties a completed relight to its own wick and explains changing village totals',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Elara');
+  v.setTimeLock(w,false);
+  const lamps=v.lanterns(w),l=lamps[0];
+  for(const lamp of lamps)lamp.lit=false;
+  a.x=l.x-10;
+  const {clock}=await call('get_status');
+  await call('select_duty',{duty:'light_lantern',wait:false});
+  run(20);
+  const status=await call('get_status');
+  assert.equal(status.villager.lastLantern.name,l.name);
+  assert.equal(status.villager.lastLantern.state,'lit');
+  const lights=(await call('get_resources')).lanterns;
+  assert.equal(lights.lit,1);
+  assert.equal(lights.total,9);
+  assert.equal(lights.nextBurnout.secondsRemaining,status.villager.lastLantern.secondsRemaining);
+  assert.ok(lights.nextBurnout.secondsRemaining>=72&&lights.nextBurnout.secondsRemaining<=90);
+  w.speed=10;
+  const preview=(await call('list_duties')).duties.find(d=>d.id==='light_lantern').context;
+  assert.ok(preview.nextBurnout.secondsRemaining<=9);
+  assert.equal(preview.lit,lights.lit);
+  v.setTimeLock(w,true);run(25);
+  assert.equal((await call('get_status')).villager.lastLantern.secondsRemaining,null);
+  v.setTimeLock(w,false);
+  run(l.burnAt-w.tick);
+  assert.equal((await call('get_resources')).lanterns.lit,0);
+  assert.equal((await call('get_status')).villager.lastLantern.state,'out');
+  const changes=await call('get_events',{category:'lanterns',after:clock.lastEventId});
+  assert.equal(changes.events.length,2);
+  assert.match(changes.events[0].text,/Elara relit path lantern 1/);
+  assert.match(changes.events[1].text,/Path lantern 1 went out after/);
+  assert.equal((await call('get_events',{after:changes.nextAfter})).events.length,0);
+});
+
+test('MCP records a collapse and outdoor death before discovery or a funeral and paginates each event once',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call,a}=await join('Elara');
+  const p=v.create(3).actors[0];
+  p.kind='Thyme';p.x=560;p.rest=0;
+  a.x=-100;w.actors.push(p);
+  const before=await call('get_resources');
+  assert.equal(before.residents,1);
+  run(1);assert.equal(p.downCause,'exhaustion');
+  p.down=1;run(1);
+  const after=await call('get_resources');
+  assert.equal(after.residents,0);
+  assert.equal(after.undiscoveredBodies,1);
+  assert.equal(after.funeral,null);
+  assert.ok(after.recentEvents.some(e=>e.text.includes('Thyme died of exhaustion')));
+  const first=await call('get_events',{category:'people',after:before.clock.lastEventId,limit:1});
+  assert.match(first.events[0].text,/Thyme collapsed.*0 rest/);
+  const second=await call('get_events',{category:'people',after:first.nextAfter,limit:1});
+  assert.match(second.events[0].text,/Thyme died of exhaustion/);
+  assert.ok(second.nextAfter>first.nextAfter);
+  const {villagers}=await call('get_daily_summary',{name:'Thyme'});
+  assert.equal(villagers[0].healthLost,10);
+  assert.equal(villagers[0].outcome,'died');
+});
+
+test('midnight closes the daily report, keeps departed visitors and resets work without losing survival counts',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call}=await join('Mica'),guest=await join('Thorn');
+  const p=v.create(9).actors[1];
+  w.actors.push(p);
+  p.x=w.houses[0].x;p.load='ore';p.cargo={amount:2,grain:0};
+  p.task={job:'deliver',x:p.x,label:'Delivering ore',work:v.workTicks.deliver-1};
+  run(1);
+  await guest.call('logout');
+  const today=await call('get_daily_summary');
+  const row=today.villagers.find(r=>r.id===p.id);
+  assert.equal(row.delivered.iron,2);
+  assert.equal(row.completedCycles,1);
+  assert.equal(row.estimateErrorSeconds,null);
+  assert.equal(today.villagers.find(r=>r.name==='Thorn').outcome,'left');
+  v.setTimeLock(w,false);
+  v.setClockMode(w,'local',new Date('2026-03-01T23:59:59Z'),'UTC');
+  const midnight=new Date('2026-03-02T00:00:00Z');
+  v.refreshClock(w,midnight);
+  const yesterday=await call('get_daily_summary',{day:'previous'});
+  const restored=v.restore(JSON.parse(JSON.stringify(w)),midnight);
+  assert.deepEqual(v.dailySummary(restored,true),yesterday);
+  assert.equal(yesterday.day,1);
+  assert.equal(yesterday.villagers.find(r=>r.id===p.id).delivered.iron,2);
+  assert.equal(yesterday.villagers.find(r=>r.name==='Thorn').midnightsSurvived,0);
+  assert.equal(yesterday.villagers.find(r=>r.name==='Mica').midnightsSurvived,1);
+  const fresh=await call('get_daily_summary');
+  assert.equal(fresh.day,2);
+  assert.ok(fresh.villagers.every(r=>r.completedCycles===0&&r.midnightsSurvived===1&&r.delivered.iron===0));
+  assert.equal(fresh.villagers.length,2);
+});
+
+test('accelerated days roll up once while a locked sky holds the same report open',()=>{
+  const w=v.create(42);
+  w.tick=16*v.hour/v.step-1;
+  v.tick(w);
+  assert.equal(v.dailySummary(w,true).day,1);
+  assert.equal(v.dailySummary(w).day,2);
+  v.setTimeLock(w,true);
+  for(let i=0;i<24*v.hour/v.step;i++)v.tick(w);
+  assert.equal(v.dailySummary(w,true).day,1);
+  assert.equal(v.dailySummary(w).day,2);
+});
+
+test('a delayed MCP reader can detect journal rollover without replaying entries',async t=>{
+  const {w,join}=await manualValley(t);
+  const {call}=await join('Moss');
+  const old=(await call('get_events')).nextAfter;
+  for(let i=0;i<50;i++)v.leaveVillage(w,v.joinVillage(w,'Guest '+i));
+  const {events,truncated,nextAfter}=await call('get_events',{after:old,limit:3});
+  assert.ok(truncated);
+  assert.equal(events.length,3);
+  assert.equal(nextAfter,old+13);
+  const second=await call('get_events',{after:nextAfter});
+  assert.equal(second.events[0].id,nextAfter+1);
+  assert.equal(second.truncated,undefined);
+});

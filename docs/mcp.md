@@ -50,12 +50,16 @@ If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pas
 
 ## Tools
 
+Each successful tool call returns **one compact JSON string** in `content[0].text`. In v1.34.0 the duplicate `structuredContent` field was removed. Parse the text once. Check `isError` before parsing because the SDK can report invalid arguments as plain text.
+
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `login` | `{"name":"Aurora"}` | A new visitor enters from one edge. Pick a unique name of 1–20 characters starting with a letter. |
 | `get_resources` | `{}` | Food, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
+| `get_events` | `{"after":42,"limit":6}` | A short, chronological page of village news and a cursor for the next call. |
+| `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
 | `list_duties` | `{}` | All 18 duties with estimates, state and live observations. Works before joining. |
-| `select_duty` | `{"duty":"build"}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
+| `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
 | `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, rest, current action, clock, health, hunger, cargo and deliveries. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
@@ -64,6 +68,8 @@ The food shortage is the amount needed to bring the pantry back to nine portions
 ### Choosing work
 
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
+
+The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. It clears on completion or reassignment. Leave out any private information.
 
 | Duty | One order covers |
 | --- | --- |
@@ -103,7 +109,8 @@ const result = await client.callTool(
   undefined,
   { onprogress: update => console.log(update.message), resetTimeoutOnProgress: true }
 )
-console.log(result.structuredContent.outcome)
+if (result.isError) throw new Error(result.content[0].text)
+console.log(JSON.parse(result.content[0].text).outcome)
 ```
 
 For raw MCP, put a unique string or number in `params._meta.progressToken` alongside `arguments`. This example works over stdio or Streamable HTTP. HTTP clients should read the POST response as an event stream.
@@ -125,6 +132,16 @@ Each notification echoes the token. `progress` counts elapsed real seconds. Duri
 
 ### Reading the village
 
+**Claims.** `get_resources.claims` lists exclusive worksites with their owner, duty and starting tick. A worker claims a site when assigned, including the walk there. A claim ends when that task finishes or is abandoned. Gathering releases the plot or tree before delivery. A miner retains the shaft underground, even if a new order is queued. Visitors in `mine.queue` get the next turn in request order when eligible. A worker who is down, fleeing or finishing a delivery cannot hold up the line.
+
+An assignment can show `claim` or a competing worker's `conflict`. When the last eligible site is occupied, the valley records a conflict in **Journal → Events**. The queued order stays in effect. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
+
+**Recent events.** `get_resources` includes three recent people events. A death outdoors can lower the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. For details, call `get_events` with the optional category `people`, `lanterns`, `claims` or `all`. Without a cursor it returns the latest six matching events, oldest first. Pass the response's `nextAfter` as `after` on the next call. You can also start from a previous observation's `clock.lastEventId`. IDs distinguish events in the same tick. The limit is 1–20 events per call. `truncated:true` means older entries have fallen outside the 90-event journal.
+
+**Daily report.** Open **Journal → Village → Daily report** or use `get_daily_summary` with `day` set to `today` or `previous`. Reports roll over at village midnight, including local-time midnight. Locking time keeps today's report open. Before the first rollover, the previous report has a null day and an empty list. The latest two reports survive saves. A long-running day retains active villagers plus up to 128 departed records.
+
+Each row tracks delivered food, wheat, timber and iron, gross HP lost before healing, completed work cycles and the number of midnights survived since tracking began. Departures and deaths are marked. For completed MCP orders, `estimateErrorSeconds` averages actual elapsed time minus the original estimate, in seconds at the speeds used. A negative value means an early finish. Travel and waiting count, pauses do not. `estimates` is the sample count. With no samples the error is null.
+
 `list_duties`, `select_duty` and `get_status` include live observations in the duty's `context`. For example, a building order might show the following figures.
 
 ```json
@@ -141,6 +158,8 @@ Each notification echoes the token. `progress` counts elapsed real seconds. Duri
 `remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miner on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
 
 The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
+
+`lit` is a snapshot of **all burning path and safe porch lanterns**. Unsafe porches drop out of both `lit` and `total` and appear in `excludedPorches`. The visitor's personal total is `villager.completedCycles.light_lantern`. Check `villager.lastLantern` for the name, lighting tick, current state and seconds remaining. A wick burns for 8–10 village hours, or 72–90 real seconds at 1× and 7.2–9 seconds at 10×. Several lamps can go out between calls. `nextBurnout` identifies the next one due. The fuel clock stops under a time lock, follows simulation speed in cycle mode and follows real elapsed time in local-time mode. When fuel is frozen, `secondsRemaining` is null.
 
 ### When to check back
 
