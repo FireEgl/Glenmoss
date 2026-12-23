@@ -30,6 +30,7 @@ test('daylight storms cannot spawn monsters, dusk opens both routes and dawn kee
   assert.equal(w.stats.visitors,0);
   w.weather='Clear';
   for(const h of w.houses)Object.assign(h,{build:10,fire:0,health:100});
+  v.restore(w);for(const l of v.lanterns(w))l.lit=false;
   run(w,7);
   assert.ok(v.dark(w));
   assert.ok(w.actors.some(a=>a.raid&&Math.abs(a.x)===v.entry));

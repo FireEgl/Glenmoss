@@ -118,6 +118,7 @@ test('a distant helper cannot revive someone remotely and old saves get one fres
 
 test('only habitable cottages contribute, in proportion to their remaining integrity',()=>{
   const w=v.create(4);
+  for(const l of v.lanterns(w))l.lit=false;
   assert.equal(v.monsterPressure(w),1/6);
   for(const h of w.houses)h.build=10;
   assert.equal(v.monsterPressure(w),1);
@@ -134,6 +135,7 @@ test('raid opportunities scale from zero to the original odds and never retry a 
       const w=v.create(i);
       w.tick=1009;w.nextAttack=1010;w.forecast=10000;w.actors=[];w.food=0;
       w.houses.forEach((h,j)=>h.build=j<homes?10:0);
+      v.restore(w);for(const l of v.lanterns(w))l.lit=false;
       w.seed=Math.floor((i+.5)*4294967296/127);
       v.tick(w);
       if(homes)assert.ok(w.nextAttack>=1135);
@@ -152,6 +154,7 @@ test('roaming monsters use reduced odds and a smaller population limit until all
       w.tick=1099;w.nextAttack=w.forecast=10000;w.food=0;
       w.actors=w.actors.filter(a=>a.group==='animal');
       w.houses.forEach((h,j)=>h.build=j<homes?10:0);
+      v.restore(w);for(const l of v.lanterns(w))l.lit=false;
       w.seed=Math.floor((i+.5)*4294967296/127);
       v.tick(w);
       const arrivals=w.actors.filter(a=>a.group==='monster');

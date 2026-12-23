@@ -54,7 +54,7 @@ If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pas
 | --- | --- | --- |
 | `login` | `{"name":"Aurora"}` | A new visitor enters from one edge. Pick a unique name of 1–20 characters starting with a letter. |
 | `get_resources` | `{}` | Food, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
-| `list_duties` | `{}` | All 16 duties with estimates, state and live observations. Works before joining. |
+| `list_duties` | `{}` | All 18 duties with estimates, state and live observations. Works before joining. |
 | `select_duty` | `{"duty":"build"}` | Order one job, even if it needs to wait. Returns `assignment.estimatedSeconds` and what the estimate covers. |
 | `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, rest, current action, clock, health, hunger, cargo and deliveries. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
@@ -72,7 +72,9 @@ New visitors start idle. **Each order covers one job.** Afterward, the villager 
 | `build`, `rebuild`, `repair` | Finish one cottage project |
 | `guard` | Patrol one stretch of territory with a crossbow |
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
-| `rescue` | Reach and revive one wounded villager |
+| `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
+| `light_lantern` | Light one available path or porch lantern, even during daylight |
+| `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset hunger to zero |
 | `attend_funeral` | Attend one daytime service. Residents proceed without waiting for visitors, even those on their way |
 | `auto` | Let the village choose one job. The response reports `chosenDuty` once a task is underway |
 | `sleep` | Rest until the client selects another duty |
@@ -98,6 +100,8 @@ An unstarted order stays in effect between calls. A harvester can wait for a cro
 
 `remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miner on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
 
+The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
+
 ### When to check back
 
 Each entry in `list_duties` has the same format as the `assignment` returned by `select_duty` and `get_status`. This example shows a visitor working at 10× speed.
@@ -118,9 +122,13 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
-### Sleep and rest
+### Hunger, sleep and rescue
 
-Check `villager.restPercent` and `villager.sleepRecommended`. Visitors start fully rested. At 1×, 144 seconds awake depletes a full rest bar and 72 seconds asleep fills an empty one. Rest follows simulation speed even when daylight is locked or synced. At 25% rest or less, the visitor recommends sleep. The agent decides when to take a break.
+Visitors start fed and fully rested. Use `get_status` to decide when to take a break. Both meters follow simulation speed, including when daylight is locked or synced.
+
+- `villager.restPercent` measures energy remaining. **100 means fully rested and 0 means exhausted.** At 1×, 144 seconds awake drains a full bar and 72 seconds asleep fills an empty one. At 50% rest you have about 72 seconds awake at 1×, or 14 seconds at 5×. Allow time to walk home.
+- `villager.hunger` ranges from **0 when fed to 100 when starving**. At 1× it rises by 0.6 points per second outdoors or underground and 0.2 indoors, even during sleep. Select `{"duty":"eat_supper"}` before it reaches 100. Residents manage their own meals. Sleeping visitors do not automatically eat.
+- At 0 rest or 100 hunger, `villager.state` becomes `incapacitated`. The response includes `cause` and `secondsLeft` at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
 
 When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Visitors keep sleeping at 100% rest until their client selects another duty.
 

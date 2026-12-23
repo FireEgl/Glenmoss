@@ -26,6 +26,8 @@ test('the ranger varies pace, stops and doubles back while still visiting both w
   const ends=[],paces=new Set(),pauses=new Set();
   let detours=0;
   for(let i=0;i<3400&&ends.length<3;i++){
+    // Isolate the route from meal and sleep breaks.
+    guard.rest=v.restMax;guard.hunger=0;
     const before=guard.x,side=guard.patrolSide;
     v.tick(w);
     assert.ok(Math.abs(guard.x-before)<=2.11);
@@ -65,7 +67,7 @@ test('old straight patrols acquire waypoints and a resting ranger responds immed
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
   for(const world of [w,copy]){
     const [r,m]=world.actors;
-    m.x=r.x-135;m.warned=world.tick+80;
+    m.x=r.x-v.crossbowRange-15;m.warned=world.tick+80;
     v.tick(world);
     assert.equal(r.action,'Running into range');
     assert.equal(r.wait,0);
@@ -118,6 +120,27 @@ test('the ranger fires in either direction at 120 pixels and reloads between sho
   }
 });
 
+test('the ranger fires at 150 pixels and the bolt can catch a target beyond its original aim',()=>{
+  assert.equal(v.crossbowRange,150);
+  for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',150*side);
+    target.raid=false;
+    v.tick(w);
+    const shot=w.arrows[0];
+    assert.equal(guard.x,0);
+    assert.equal(shot.endX,150*side);
+    target.x=165*side;
+    while(w.tick<shot.hit)v.tick(w);
+    assert.equal(target.life,8);
+    assert.ok(w.arrows.includes(shot));
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    v.tick(w);v.tick(copy);
+    assert.equal(target.life,6);
+    assert.equal(w.arrows.length,0);
+    assert.deepEqual(copy,w);
+  }
+});
+
 test('the ranger reloads and fires again at a retreating monster still in range',()=>{
   for(const side of [-1,1]){
     const {w,target}=scene('Stone brute',80*side);
@@ -134,7 +157,7 @@ test('the ranger reloads and fires again at a retreating monster still in range'
 
 test('the ranger closes the distance before firing, including near the valley edge',()=>{
   for(const x of [0,500]){
-    const {w,guard}=scene('Stone brute',x+125);
+    const {w,guard}=scene('Stone brute',x+v.crossbowRange+5);
     guard.x=x;
     v.tick(w);
     assert.equal(w.arrows.length,0);
@@ -246,6 +269,9 @@ test('a bolt stops at the first villager in either direction, regardless of list
     assert.deepEqual(copy,w);
     assert.equal(w.arrows.length,0);
     assert.equal(near.hurt,w.tick);
+    assert.ok(near.fear.friendly&&near.move);
+    assert.equal(near.action,'Fleeing friendly fire');
+    assert.ok(near.x*side<27,'clear the shooting lane without running into the monster');
     assert.ok(near.life>=8&&near.life<8.01);
     assert.equal(far.life,10);
     assert.equal(guard.life,10);
@@ -253,6 +279,22 @@ test('a bolt stops at the first villager in either direction, regardless of list
     assert.ok(w.events.some(e=>e.msg.includes('Friendly fire')&&e.id===near.id));
     assert.ok(w.fx.some(f=>f.type==='impact'&&Math.round(f.x*side)===22));
   }
+});
+
+test('friendly fire from a hunt sends even a healthy guard running, then releases them',()=>{
+  const {w,guard}=scene('Deer',120);
+  for(let i=0;i<14;i++)v.tick(w);
+  const visitor=v.joinVillage(w,'Violet');
+  visitor.x=30;delete visitor.travel;
+  v.selectDuty(w,visitor,'guard');
+  v.tick(w);
+  assert.equal(visitor.action,'Fleeing friendly fire');
+  assert.ok(visitor.fear.friendly&&visitor.x>30);
+  w.actors=[visitor];w.arrows=[];
+  for(let i=0;i<34;i++)v.tick(w);
+  assert.ok(!visitor.fear&&visitor.x>100);
+  assert.equal(visitor.duty,'guard');
+  assert.equal(guard.life,10);
 });
 
 test('the rail can hit a nearby villager but spares people behind the shooter',()=>{
@@ -316,7 +358,7 @@ test('shots can miss and saves predating fixed trajectories can still resolve hi
   delete old.arrows[0].endX;delete old.arrows[0].endY;
   delete old.arrows[0].rise;
   target.x=210;
-  for(let i=0;i<5;i++){v.tick(w);v.tick(old)}
+  for(let i=0;i<9;i++){v.tick(w);v.tick(old)}
   assert.equal(target.life,8);
   assert.equal(w.arrows.length,0);
   assert.equal(old.actors.find(a=>a.id===target.id).life,6);

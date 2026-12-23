@@ -8,7 +8,9 @@ const duties=require('./duties');
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
   'Choose any duty, even at night. One order covers one job. Check get_status after estimatedSeconds for completedCycles. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
-  'Idle villagers sleep after a job until you choose another duty. If no cottage is safe, they read outdoors. Choose attend_funeral to join a daytime service. '+
+  'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
+  'restPercent is energy remaining (100 fully rested, 0 exhausted). Hunger grows even during sleep. At 0 rest or 100 hunger, someone else must rescue you. '+
+  'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
@@ -24,11 +26,14 @@ const tools={
     input:{duty:z.string().min(1).max(32)}
   },
   get_resources:{
-    description:'Inspect stores, fields, trees, mine access, threats, active funeral and projects. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
+    description:'Inspect stores, fields, trees, mine access, lanterns, threats, active funeral and projects. Each lit lantern cuts nighttime spawn chances by 5% of the cottage-based rate. Shortages are food needed to leave low supply (9), and extra timber and iron for repairs, rebuilding and the next cottage. Available before login.',
     readOnly:true
   },
   get_status:{
-    description:'Check assignment, estimatedSeconds, idle and sleeping flags, lastCompletedDuty, completedCycles, restPercent, health, cargo and village clock. If dead, login again for a new visit.',
+    description:'Check assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
+      'restPercent is remaining energy from 100 (fully rested) to 0 (exhausted). At 1× it drains in 144 seconds awake and refills in 72 seconds asleep. '+
+      'Hunger ranges from 0 (fed) to 100 (starving). At 1× it rises by '+(v.awakeHunger/v.step).toFixed(1)+' per second outside and '+(v.shelteredHunger/v.step).toFixed(1)+' indoors, including sleep. '+
+      'At 0 rest or 100 hunger, the villager collapses and needs rescue. If dead, login again.',
     readOnly:true
   },
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
@@ -47,16 +52,17 @@ function serverFor(call){
 function reply(data){
   return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,...(data.error?{isError:true}:{})};
 }
-function status(a){
+function status(a,speed){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind};
-  return {name:a.kind,state:a.down?'wounded':a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
+  return {name:a.kind,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
+    ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/speed)}:{}),
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
-    restPercent:Math.ceil(100*a.rest/v.restMax),sleepRecommended:a.rest<=v.restMax/4,
+    restPercent:Math.ceil(100*a.rest/v.restMax),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
     sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
-    health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.round(a.hunger),
+    health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.floor(a.hunger),
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
     cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
@@ -75,7 +81,7 @@ function villageSession(getWorld){
     const time=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,'0')).join(':');
     const clock={tick:w.tick,day:v.day(w),time,dark:v.dark(w),weather:w.weather,
       season:v.season(w),paused:w.paused,speed:w.speed,locked:!!w.timeLock};
-    const result=extra=>reply({clock,villager:status(visitor),...extra});
+    const result=extra=>reply({clock,villager:status(visitor,w.speed),...extra});
     if(name==='get_resources')return result(v.resources(w));
     const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
     if(name==='get_status')return result({assignment:assignment()});

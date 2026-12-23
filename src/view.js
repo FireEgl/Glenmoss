@@ -602,19 +602,19 @@
     return Glenmoss.dark(w)?'Out · Waiting for a passerby':'Out · Needs relighting';
   }
   function mineReport(){
-    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.load==='ore');
+    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.load==='ore'||a.depth);
     if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
     return miner?miner.kind+' · '+miner.action:w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
   }
   function graveDetail(g){
-    const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause==='wounds'?' · Died of wounds':'';
+    const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause&&g.cause!=='old age'?' · Died of '+g.cause:'';
     return 'Age '+g.age+' · Day '+(g.day??Glenmoss.day({tick:g.t}))+cause;
   }
   function inspect(x,y) {
     let best=null,dist=19;
     for(const a of w.actors) {
       if(a.hidden||a.inside)continue;
-      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down?5:11):4;
+      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down||a.camping?5:11):4;
       const d=Math.hypot(sx(drawnX(a))-x,sy(drawnY(a)-height)-y)*viewWidth/innerWidth;
       if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
     }
@@ -685,7 +685,7 @@
     if(+b.dataset.target!==target.id){
       Paint.portrait($('#raider'),target===fire?{group:'fire'}:target===w.funeral?{group:'grave'}:target);
       b.dataset.target=target.id;
-      b.title=patient?'Follow the wounded villager':fire?'Show the fire':w.funeral?'Visit the graveside':'Follow the attacking monster';
+      b.title=patient?'Follow the fallen villager':fire?'Show the fire':w.funeral?'Visit the graveside':'Follow the attacking monster';
     }
     const label=target===w.funeral?(target.quiet?'Mourning ':'Gathering for ')+target.name:target===fire?
       (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
@@ -837,11 +837,13 @@
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
+      const activity=p=>p.action+'\nRest '+Math.ceil(100*p.rest/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%';
       if(guests.length){
-        for(const p of guests)row(identity(p),familyDetail(p),p,()=>follow(p));
+        for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
         title('Village');
       }
-      row('Nighttime monster arrivals',Math.round(Glenmoss.monsterPressure(w)*100)+'% of the full village rate','shield');
+      const lamps=Glenmoss.lanterns(w),out=lamps.filter(l=>!l.lit);
+      row('Nighttime monster arrivals',Math.round(Glenmoss.monsterPressure(w)*100)+'% of the full village rate\nLit lanterns reduce arrivals by '+Glenmoss.lanternReduction(w)+'%','shield');
       row('Iron mine · '+w.mine.ore+' iron in stores',mineReport()+'\n1 iron per build, rebuild or repair','mine',viewMine);
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
@@ -851,7 +853,6 @@
       for(const tree of w.trees.filter(t=>t.fire)){
         row(tree.type+' tree','On fire','fire',()=>pointAt(tree.x));
       }
-      const lamps=Glenmoss.lanterns(w),out=lamps.filter(l=>!l.lit);
       title('Lanterns · '+(lamps.length-out.length)+' of '+lamps.length+' lit');
       for(const l of out){
         const p=tending(l);
@@ -859,7 +860,7 @@
       }
       const residents=people().filter(p=>!p.agent);
       title(residents.length+' villagers');
-      for(const p of residents)row(identity(p),p.action,p,()=>follow(p));
+      for(const p of residents)row(identity(p),activity(p),p,()=>follow(p));
     }else if(tab==='Families'){
       const living=people().filter(p=>!p.agent).sort((a,b)=>a.generation-b.generation||b.age-a.age);
       let generation=0;

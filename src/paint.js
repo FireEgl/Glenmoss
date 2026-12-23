@@ -1289,7 +1289,11 @@ const Paint=(()=>{
     if(!a.alt&&!a.depth)oval(0,G(x)-y,a.group==='monster'?13:6,1,'#35193873');
     if(t*10-a.hurt<4)ctx.translate(-3,0);
     if(a.group==='person'){
-      if(a.down){
+      if(a.camping){
+        const y=-16-R(S(t*2+a.id)*2);
+        sprite(['wwwww','...w.','..w..','.w...','wwwww'],{w:'#ddfaff'},6,y);
+        ctx.translate(-8,-5);ctx.rotate(PI/2);
+      }else if(a.down){
         const treated=a.tendedAt!==undefined;
         const y=-23-R(S(t*(treated?4:7)));
         const color=treated?'#6ae7ad':'#ff5867';
@@ -1604,7 +1608,7 @@ const Paint=(()=>{
           const u=x+a.dir*10,y=pose(a,t)-22+taperTip(a.task);
           spill(u,y,27,23,warmLight,.42+.03*S(18*t));
           spill(u,G(u),22,7,warmLight,.23);
-        }else if(a.age>=18&&!a.vigil&&!a.depth&&a.task?.job!=='douse'&&night>.55){
+        }else if(a.age>=18&&!a.vigil&&!a.depth&&!a.camping&&a.task?.job!=='douse'&&night>.55){
           const torch=heldTorch(a,t,night);
           torches.set(a.id,torch);
           const u=x+a.dir*torch.x,y=pose(a,t)+torch.y;

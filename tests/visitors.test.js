@@ -177,7 +177,7 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   w.mine.next=1e6;
   const before=JSON.stringify(w),catalog=duties(w,a);
   assert.equal(JSON.stringify(w),before);
-  assert.equal(catalog.length,16);
+  assert.equal(catalog.length,18);
   for(const job of catalog){
     assert.ok(v.selectDuty(w,a,job.id));
     assert.equal(a.duty,job.id);
@@ -197,10 +197,11 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   assert.equal(a.completedCycles.plant,1);
 });
 
-test('estimates allow for travel, mine excavation, hungry patrols, work and hauling at different speeds',()=>{
+test('estimates allow for travel, mine excavation, patrols, supper, lamps and hauling at different speeds',()=>{
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
-    a.x=610;a.hunger=100;a.rest=0;
+    a.x=610;a.hunger=id==='guard'?80:22;a.rest=v.restMax;
+    if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.seed=1;w.mine.blockage={index:4,y:41,cleared:0};
     if(id==='plant')w.crops[0].growth=0;
     if(id==='water'||id==='weed'){w.crops[0].growth=.1;w.crops[0].water=.2}
@@ -230,6 +231,46 @@ test('estimates allow for travel, mine excavation, hungry patrols, work and haul
   }
 });
 
+test('visitors can light one lantern at midday, with no double booking or work on a burning porch',()=>{
+  const {w,a}=workshop(),b=v.joinVillage(w,'Sky');
+  const l=w.lighting.posts[2],h=w.houses[0];
+  w.timeLock.seconds=12*3600;
+  l.lit=h.lantern.lit=false;h.fire=30;
+  a.x=l.x-10;a.inside=true;
+  const w0=JSON.stringify(w),plan=duties(w,a,'light_lantern')[0];
+  assert.equal(JSON.stringify(w),w0);
+  assert.equal(plan.context.unlit.length,1);
+  v.selectDuty(w,a,'light_lantern');
+  const taken=duties(w,b,'light_lantern')[0];
+  assert.equal(taken.state,'waiting');
+  assert.equal(taken.context.unlit[0].worker,a.kind);
+  run(w,17);assert.equal(l.lit,false);
+  v.tick(w);
+  assert.equal(l.litAt,w.timeLock.wick);
+  assert.ok(l.lit&&l.burnAt>l.litAt);
+  assert.equal(a.completedCycles.light_lantern,1);
+  assert.equal(a.duty,'sleep');
+  assert.equal(h.lantern.lit,false);
+});
+
+test('a supper order consumes one portion, waits for an empty pantry and returns to sleep',()=>{
+  const {w,a}=workshop();
+  a.x=w.houses[0].x;a.hunger=71;w.food=0;
+  v.selectDuty(w,a,'eat_supper');
+  const plan=duties(w,a,'eat_supper')[0];
+  assert.equal(plan.state,'waiting');
+  assert.equal(plan.context.food,0);
+  run(w,14);
+  assert.ok(a.hunger>71&&!a.completedCycles.eat_supper);
+  w.food=2;
+  for(let i=0;i<40&&!a.completedCycles.eat_supper;i++)v.tick(w);
+  assert.equal(a.hunger,0);
+  run(w,30);
+  assert.equal(w.food,1);
+  assert.equal(a.completedCycles.eat_supper,1);
+  assert.ok(a.inside&&a.duty==='sleep');
+});
+
 test('an idle visitor walks to one safe door and stays asleep through full rest',()=>{
   const w=v.create(12);
   w.actors=[];w.forecast=w.nextAttack=1e5;
@@ -252,7 +293,7 @@ test('an idle visitor walks to one safe door and stays asleep through full rest'
 
 test('idle visitors read outside only while no cottage is safe and return as soon as one opens',()=>{
   const {w,a}=workshop(),[home,other]=w.houses;
-  home.build=0;a.x=home.x;a.rest=0;
+  home.build=0;a.x=home.x;a.rest=120;
   assert.ok(v.selectDuty(w,a,'guard'));
   assert.ok(v.selectDuty(w,a,'sleep'));
   assert.equal(a.action,'Looking for a reading spot');
@@ -265,7 +306,7 @@ test('idle visitors read outside only while no cottage is safe and return as soo
   assert.equal(a.x,a.bed.x);
   assert.equal(a.duty,'sleep');
   assert.deepEqual(a.completedCycles,{});
-  assert.equal(a.rest,0);
+  assert.equal(a.rest,60);
   home.build=10;
   v.tick(w);
   assert.ok(!a.resting&&!a.bed);

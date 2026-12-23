@@ -91,10 +91,21 @@ test('ecosystem remains active through a full seasonal cycle and every species a
 });
 
 test('a raid can still breach a cottage in an inhabited valley',()=>{
-  // In this valley a raid reaches a cottage after the first ranger retires.
-  const w=v.create(3);
-  for(let i=0;i<26500&&!w.stats.breaches;i++)v.tick(w);
-  assert.ok(w.stats.breaches>0);
+  // A raider is at the damaged west wall while the ranger is in the east.
+  // The arrival roll is tested separately for each village size.
+  const w=v.create(3),h=w.houses[0];
+  v.setTimeLock(w,true);w.timeLock.seconds=0;
+  w.forecast=w.nextAttack=1e6;
+  h.health=7;
+  w.actors=w.actors.filter(p=>p.role);
+  for(const p of w.actors){
+    p.inside=p.role!=='Ranger';
+    p.x=p.inside?h.x:520;
+  }
+  w.actors.push({...makeMonster(w),x:h.x-31,cd:0});
+  run(w,20);
+  assert.equal(h.health,5);
+  assert.equal(w.stats.breaches,1);
   assert.ok(w.events.some(e=>e.msg.includes('broke into cottage')));
 });
 
@@ -157,13 +168,13 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   for(let i=0;i<6*24*v.hour/v.step&&w.houses[0].health<100;i++)v.tick(w);
   assert.ok(w.stats.repairs>0);
   assert.equal(w.houses[0].health,100);
-  // Work on a second cottage may wait for the damaged roof to be fixed.
-  for(let i=0;i<4000&&w.houses[1].build<10;i++)v.tick(w);
+  // Include meal and sleep breaks as well as further interruptions.
+  for(let i=0;i<3*24*v.hour/v.step&&w.houses[1].build<10;i++)v.tick(w);
   assert.equal(w.houses[1].build,10);
 });
 
 test('a cottage lost during an early storm is rebuilt even while the ranger patrols',()=>{
-  const w=v.create(3),home=w.houses[0];
+  const w=v.create(8),home=w.houses[0];
   for(let i=0;i<2000&&home.burnedAt===undefined;i++)v.tick(w);
   assert.equal(home.health,0);
   assert.equal(home.build,0);
@@ -416,7 +427,7 @@ function cottageWeather(seed,weather){
 test('repairs restore one point per second of hammering, including the final strike',()=>{
   const w=cottageWeather(42,'Clear'),h=w.houses[0];
   const carpenter=w.actors.find(a=>a.role==='Carpenter');
-  w.actors=[carpenter];w.wood=1;carpenter.x=h.x+55;
+  w.actors=[carpenter];w.wood=1;carpenter.x=h.x+55;carpenter.hunger=0;
   h.health=60;h.tiles=true;h.scorch=true;
   run(w,15);
   assert.equal(h.health,60);
@@ -489,8 +500,8 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
   w.weather='Clear';w.forecast=1000;
   run(w,65);
   assert.ok(h.health>damaged&&h.health<=damaged+6&&h.scorch);
-  // Keep the carpenter at work through the last strike before the wedding.
-  w.family.nextCourt=1000;
+  // Keep the roof repair free of wedding and friendly fire interruptions.
+  w.family.nextCourt=w.nextHunt=1000;
   run(w,(100-h.health)*10);
   assert.equal(h.health,100);
   assert.ok(!h.scorch&&w.stats.repairs>0);
@@ -618,6 +629,7 @@ test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
   const w=cottageWeather(432,'Clear'),h=w.houses[0];
   w.actors=w.actors.filter(a=>a.role==='Carpenter');
   w.actors[0].x=h.x;
+  w.actors[0].hunger=0;
   w.tick=50;w.forecast=2000;w.wood=10;w.food=0;
   Object.assign(h,{burnedAt:0,health:0,build:0});
   for(let tick=1;tick<=1000;tick++){

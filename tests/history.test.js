@@ -139,7 +139,7 @@ test('a fatal bolt counts as a victory in the ranger’s own history',()=>{
 
 for(const job of ['build','rebuild','repair'])test(job+' requires both timber and iron and consumes iron once across interruptions',()=>{
   const w=quiet(),a=w.actors[0],h=w.houses[0];
-  w.actors=[a];a.x=h.x;w.tick=60;w.wood=10;w.mine.ore=0;
+  w.actors=[a];a.x=h.x;a.hunger=0;w.tick=60;w.wood=10;w.mine.ore=0;
   if(job==='build')h.build=2;
   if(job==='rebuild')Object.assign(h,{health:0,build:0,burnedAt:0});
   if(job==='repair')Object.assign(h,{health:80,armor:2});

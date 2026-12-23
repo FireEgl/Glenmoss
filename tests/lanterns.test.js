@@ -7,6 +7,46 @@ const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 const unlit=w=>v.lanterns(w).filter(l=>!l.lit).map(l=>l.id);
 
 const ticksPerHour=v.hour/v.step;
+test('each working lantern subtracts five percent of the cottage-based monster roll',()=>{
+  const w=v.create(3);
+  for(const h of w.houses)h.build=10;
+  v.restore(w);
+  const lamps=v.lanterns(w);
+  assert.equal(lamps.length,14);
+  for(let n=0;n<=lamps.length;n++){
+    lamps.forEach((l,i)=>l.lit=i<n);
+    assert.equal(v.lanternReduction(w),5*n);
+    assert.ok(Math.abs(v.monsterPressure(w)-(1-n*.05))<1e-10);
+  }
+  w.houses[0].fire=30;
+  assert.equal(v.lanternReduction(w),65);
+  assert.ok(Math.abs(v.monsterPressure(w)-5/6*.35)<1e-10);
+  assert.equal(v.resources(w).lanterns.monsterSpawnReductionPercent,65);
+});
+
+test('lit wicks cut both raid and roaming arrival rolls even with all six homes intact',()=>{
+  for(const lit of [0,10]){
+    let raiders=0,blobs=0;
+    for(let i=0;i<127;i++){
+      for(const raid of [false,true]){
+        const w=v.create(i);
+        for(const h of w.houses)h.build=10;
+        v.restore(w);
+        v.lanterns(w).forEach((l,j)=>{l.lit=j<lit;l.burnAt=1800});
+        w.tick=raid?1009:1099;w.forecast=10000;w.nextAttack=raid?1010:10000;
+        w.food=0;w.actors=w.actors.filter(a=>a.group==='animal');
+        w.seed=Math.floor((i+.5)*4294967296/127);
+        v.tick(w);
+        if(raid)raiders+=Number(w.actors.some(a=>a.raid));
+        else blobs+=Number(w.actors.some(a=>a.kind==='Moss blob'));
+      }
+    }
+    const rate=1-lit*.05;
+    assert.ok(Math.abs(raiders-127*rate)<=1);
+    assert.ok(Math.abs(blobs-127*.25*rate)<=1);
+  }
+});
+
 function checkWick(l,start){
   assert.ok(l.lit);
   assert.equal(l.litAt,start);
@@ -124,7 +164,7 @@ test('a lamp stays dark from dawn through the afternoon, even with a worker besi
   assert.ok(!copy.events.some(e=>e.msg.includes(' relit ')));
   const worker=copy.actors[0];
   copy.actors=[worker];
-  Object.assign(worker,{x:l.x-10,depth:0,task:null,cargo:null,wait:0,fear:null,inside:false});
+  Object.assign(worker,{rest:v.restMax,napping:false,x:l.x-10,depth:0,task:null,cargo:null,wait:0,fear:null,inside:false});
   v.tick(copy);
   assert.ok(v.lampTime(copy)&&!v.dark(copy));
   assert.equal(worker.task.job,'relight');

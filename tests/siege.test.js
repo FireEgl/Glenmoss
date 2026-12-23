@@ -71,7 +71,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
   assert.equal(h.lantern,undefined);
   assert.ok(!h.armor&&!h.tiles&&!h.scorch&&h.repairTicks===undefined);
   const builder=v.create(1).actors.find(p=>p.role==='Carpenter');
-  builder.x=h.x;builder.id=w.next++;builder.task={job:'build',id:h.id,x:h.x};
+  builder.x=h.x;builder.hunger=0;builder.id=w.next++;builder.task={job:'build',id:h.id,x:h.x};
   w.actors=[builder];w.food=0;w.wood=10;
   w.tick+=45;
   advance(w,999);

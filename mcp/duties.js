@@ -17,8 +17,10 @@ const cycles={
   rebuild:['Rebuild a cottage','one cottage rebuilt'],
   build:['Build a cottage','one cottage completed'],
   sleep:['Sleep until reassigned','full rest, then keep sleeping until reassigned'],
+  eat_supper:['Eat supper','one meal from the village pantry'],
+  light_lantern:['Light a lantern','one path or porch lantern lit'],
   fight_fire:['Fight a cottage or tree fire','one fire, including repeat bucket trips'],
-  rescue:['Help a wounded villager up','one villager rescued'],
+  rescue:['Help a wounded or collapsed villager up','one villager rescued'],
   attend_funeral:['Attend a funeral','the end of a service reached in time']
 };
 // Even a hungry visitor walks a little faster than 15 units per second.
@@ -60,6 +62,11 @@ function duration(w,a,id,t,hauling){
     return first+((fire?.fire??60)>30?2*leg+2:0);
   }
   if(id==='rescue'){
+    const patient=t&&w.actors.find(p=>p.id===t.id);
+    if(patient?.depth){
+      const approach=a.depth?0:walk(a.x,v.pitX);
+      return approach+Math.max(0,patient.depth-(a.depth||0))/16+walk(v.pitX,patient.x)+v.aidTicks*v.step;
+    }
     const distance=t?Math.abs(a.x-t.x)+14:v.entry*2;
     return distance/35+Math.max(0,v.aidTicks-work)*v.step;
   }
@@ -71,14 +78,14 @@ function duration(w,a,id,t,hauling){
   }
   if(id==='guard'){
     // Patrol legs vary from 66 to 188 units. A new arrival walks in first.
-    // Patrol planning happens after the meal check, even on a new order.
-    const eat=w.food&&a.hunger>=70&&t?.job!=='patrol';
-    const start=eat?v.deliveryX(w,a.x):a.x;
-    const meal=eat?walk(a.x,start)+v.workTicks.eat*v.step:0;
-    const distance=a.route?.x===undefined?188:Math.abs(start-a.route.x);
-    return meal+distance/12+Math.max(0,Math.abs(a.x)-610)/22+3.5;
+    const distance=a.route?.x===undefined?188:Math.abs(a.x-a.route.x);
+    return distance/12+Math.max(0,Math.abs(a.x)-610)/22+3.5;
   }
   if(id==='mine')return mineSeconds(w,a,t);
+  if(id==='eat_supper'||id==='light_lantern'){
+    const travel=t?walk(a.x,t.x):walk(-v.entry,v.entry);
+    return travel+Math.max(0,v.workTicks[v.dutyJobs[id]]-work)*v.step;
+  }
   const house=w.houses.find(h=>h.id===t?.id);
   // Without a target, allow for the farthest potential site and its return
   // trip. Waiting for that site to become available has no fixed duration.
@@ -108,7 +115,7 @@ function afterTrip(w,a){
   const x=mining?v.deliveryX(w,v.pitX):t.x;
   const delay=mining?mineSeconds(w,a,t):walk(a.x,x)+v.workTicks.deliver*v.step;
   return {a:{...a,x,depth:0,cargo:null,task:null,rest:Math.max(0,a.rest-delay/v.step),
-    hunger:a.hunger+delay/v.step*.143},delay};
+    hunger:Math.min(100,a.hunger+delay/v.step*v.awakeHunger)},delay};
 }
 
 // Report observations alongside the assignment so clients can weigh their
@@ -124,15 +131,21 @@ function context(w,a,id){
         nextStep:{timber:h.repairTicks===undefined?1:0,iron:remaining.iron}};
     })};
   }
-  if(id==='mine')return {miner:w.actors.find(p=>p.task?.job==='mine')?.kind??null,
+  if(id==='mine')return {miner:w.actors.find(p=>p.task?.job==='mine'||p.depth)?.kind??null,
     rubblePercent:w.mine.blockage?100-w.mine.blockage.cleared:0};
   if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
+  if(id==='eat_supper')return {food:w.food,portionsPerMeal:1};
+  if(id==='light_lantern'){
+    const lamps=v.lanterns(w);
+    return {lit:lamps.filter(l=>l.lit).length,monsterSpawnReductionPercent:v.lanternReduction(w),
+      unlit:lamps.filter(l=>!l.lit).map(l=>({name:l.name,x:l.x,worker:owner(l),reachable:v.reachableLamp(w,l)}))};
+  }
   if(id==='fight_fire')return {fires:[...w.houses,...w.trees].filter(b=>b.fire).map(b=>({
     x:b.x,site:b.type||'Cottage '+(b.style+1),bucketsRemaining:Math.ceil(b.fire/30),
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
   if(id==='rescue')return {patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
-    name:p.kind,x:Math.round(p.x),helper:owner(p),reachable:v.canReachPatient(w,a,p),
+    name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:owner(p),reachable:v.canReachPatient(w,a,p),
     secondsLeft:Math.ceil(p.down*v.step/w.speed),receivingAid:p.tendedAt===w.tick
   }))};
   if(id==='attend_funeral')return {pending:w.family.graves.filter(g=>g.pending).length,
