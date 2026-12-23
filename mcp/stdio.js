@@ -14,7 +14,18 @@ async function main(){
     requestInit:{redirect:'error',headers:token?{Authorization:'Bearer '+token}:{}}
   });
   const client=new Client({name:'glenmoss-stdio',version});
-  const server=serverFor((name,args)=>client.callTool({name,arguments:args}));
+  const server=serverFor((name,args,{signal,notify})=>{
+    // Only opt into progress when the outer client did. Otherwise the valley
+    // must still give that client a reply before the usual 60 second timeout.
+    const options={signal};
+    if(notify&&name==='select_duty'&&args.wait!==false){
+      options.resetTimeoutOnProgress=true;
+      options.onprogress=progress=>{
+        notify(progress).catch(err=>console.error('MCP progress failed:',err.message));
+      };
+    }
+    return client.callTool({name,arguments:args},undefined,options);
+  });
   let closing=false;
   async function close(){
     if(closing)return;

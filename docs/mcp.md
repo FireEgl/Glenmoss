@@ -55,7 +55,7 @@ If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pas
 | `login` | `{"name":"Aurora"}` | A new visitor enters from one edge. Pick a unique name of 1–20 characters starting with a letter. |
 | `get_resources` | `{}` | Food, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
 | `list_duties` | `{}` | All 18 duties with estimates, state and live observations. Works before joining. |
-| `select_duty` | `{"duty":"build"}` | Order one job, even if it needs to wait. Returns `assignment.estimatedSeconds` and what the estimate covers. |
+| `select_duty` | `{"duty":"build"}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
 | `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, rest, current action, clock, health, hunger, cargo and deliveries. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
@@ -82,6 +82,46 @@ New visitors start idle. **Each order covers one job.** Afterward, the villager 
 Choose any duty day or night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. The standard shelter and stock rules still apply to residents and visitors on `auto`. Visitors on `auto` can help with a fire or rescue. Funeral attendance always requires an explicit choice. Monsters and injuries can interrupt work.
 
 An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen, and a rescuer can stand by for the next injury. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
+
+### Waiting for a duty
+
+By default, `select_duty` waits until the simulation records one completed cycle or the order is interrupted. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
+
+| Client request | Behavior |
+| --- | --- |
+| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including during pauses and waits for materials. |
+| Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
+| `{"duty":"build","wait":false}` | Receive the assignment immediately, then use `get_status` to follow it. |
+
+Check the returned `outcome`. On `completed`, `completedDuty` identifies the job, including the actual choice made by `auto`. The response also reports `requestedDuty`, `elapsedSeconds`, the latest clock and villager, and the current assignment, usually `sleep` after success. Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After `in_progress` or a client timeout, check `get_status` before ordering another cycle.
+
+For the JavaScript MCP SDK, pass `onprogress` to request a token and `resetTimeoutOnProgress` to renew the SDK's default 60-second timeout on each update. Some hosts impose their own fixed time limit even with progress enabled. Use `wait:false` if your client needs a shorter call.
+
+```js
+const result = await client.callTool(
+  { name: "select_duty", arguments: { duty: "mine" } },
+  undefined,
+  { onprogress: update => console.log(update.message), resetTimeoutOnProgress: true }
+)
+console.log(result.structuredContent.outcome)
+```
+
+For raw MCP, put a unique string or number in `params._meta.progressToken` alongside `arguments`. This example works over stdio or Streamable HTTP. HTTP clients should read the POST response as an event stream.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 42,
+  "method": "tools/call",
+  "params": {
+    "name": "select_duty",
+    "arguments": {"duty": "mine"},
+    "_meta": {"progressToken": "mine-42"}
+  }
+}
+```
+
+Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available, rest and hunger. A pause or uncertain wait has no projected total. The final tool result confirms completion even if the job took less than 20 seconds.
 
 ### Reading the village
 

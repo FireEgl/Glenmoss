@@ -15,14 +15,15 @@ function authorized(token,header){
 function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000}={}){
   const sessions=new Map();
   function open(){
-    const {server,leave}=villageSession(getWorld);
+    const {server,leave,disconnect}=villageSession(getWorld);
+    // Use the SDK's SSE mode to stream progress and the result on one POST.
     const transport=new StreamableHTTPServerTransport({
       sessionIdGenerator:randomUUID,
-      enableJsonResponse:true,
+      enableJsonResponse:false,
       onsessioninitialized:id=>sessions.set(id,session)
     });
     let timer;
-    const session={server,transport,touch(){
+    const session={server,transport,disconnect,touch(){
       clearTimeout(timer);
       timer=setTimeout(()=>server.close(),idleMs);
       timer.unref();
@@ -73,6 +74,11 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         await session.server.connect(session.transport);
       }
       session.touch();
+      if(body?.method==='tools/call'&&body.params?.name==='select_duty'){
+        res.once('close',()=>{
+          if(!res.writableFinished)session.disconnect(body.id);
+        });
+      }
       await session.transport.handleRequest(req,res,body);
       if(!session.transport.sessionId)await session.server.close();
     }catch(err){

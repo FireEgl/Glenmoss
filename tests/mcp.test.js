@@ -101,9 +101,9 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   for(const d of available.duties){
     assert.ok(Number.isInteger(d.estimatedSeconds)&&d.estimatedSeconds>0&&d.estimateFor);
   }
-  const building=await a.call('select_duty',{duty:'build'});
+  const building=await a.call('select_duty',{wait:false,duty:'build'});
   assert.equal(building.assignment.estimatedSeconds,(await a.call('get_status')).assignment.estimatedSeconds);
-  const second=await b.call('select_duty',{duty:'build'});
+  const second=await b.call('select_duty',{wait:false,duty:'build'});
   assert.equal(second.assignment.state,'waiting');
   assert.equal(second.villager.duty,'build');
   assert.equal(second.assignment.context.sites[0].worker,'Nova');
@@ -112,12 +112,12 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.equal(second.assignment.waitingFor,undefined);
   assert.deepEqual((await b.call('get_status')).assignment,second.assignment);
   await b.call('select_duty',{duty:'constructor'},true);
-  const nap=await b.call('select_duty',{duty:'sleep'});
+  const nap=await b.call('select_duty',{wait:false,duty:'sleep'});
   assert.equal(nap.villager.resumeDuty,undefined);
   assert.equal(nap.villager.restPercent,100);
   assert.ok(!('sleepRecommended' in nap.villager));
   await b.call('select_duty',{duty:'guard',id:1},true);
-  await b.call('select_duty',{duty:'guard'});
+  await b.call('select_duty',{wait:false,duty:'guard'});
   assert.equal((await a.call('get_status')).villager.duty,'build');
   assert.equal((await b.call('get_status')).villager.duty,'guard');
   const w=await snapshot();
@@ -153,8 +153,8 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   const status=await call('get_status');
   assert.ok(!('sleepRecommended' in status.villager));
   assert.equal(status.clock.dark,true);
-  await call('select_duty',{duty:'harvest'});
-  const nap=await call('select_duty',{duty:'sleep'});
+  await call('select_duty',{wait:false,duty:'harvest'});
+  const nap=await call('select_duty',{wait:false,duty:'sleep'});
   assert.equal(nap.villager.resumeDuty,undefined);
   for(let i=0;i<200;i++)v.tick(w);
   const part=await call('get_status');
@@ -173,14 +173,14 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.deepEqual(asleep.villager.completedCycles,{sleep:1});
   assert.equal(asleep.assignment.state,'active');
   assert.equal(asleep.villager.delivered.food,0);
-  const awake=await call('select_duty',{duty:'harvest'});
+  const awake=await call('select_duty',{wait:false,duty:'harvest'});
   for(let i=0;i<awake.assignment.estimatedSeconds/v.step&&!p.cargo;i++)v.tick(w);
   assert.equal(p.task.job,'deliver');
   const list=await call('list_duties');
   assert.equal(list.duties.length,18);
   assert.equal(list.duties.find(d=>d.id==='harvest').state,'active');
   assert.equal(list.duties.find(d=>d.id==='guard').state,'waiting');
-  const queued=await call('select_duty',{duty:'guard'});
+  const queued=await call('select_duty',{wait:false,duty:'guard'});
   assert.equal(queued.assignment.state,'waiting');
   for(let i=0;i<100&&p.cargo;i++)v.tick(w);
   const delivered=await call('get_status');
@@ -209,7 +209,7 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   assert.equal(status.villager.restPercent,50);
   assert.ok(!('sleepRecommended' in status.villager));
   for(const duty of ['eat_supper','light_lantern']){
-    const {assignment}=await call('select_duty',{duty});
+    const {assignment}=await call('select_duty',{wait:false,duty});
     assert.equal(assignment.state,'active');
     for(let i=0;i<assignment.estimatedSeconds/v.step;i++)v.tick(w);
     const done=await call('get_status');
@@ -219,7 +219,7 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   assert.ok(home.lantern.lit&&a.hunger<10);
   assert.equal(w.food,9);
   assert.equal((await call('get_resources')).lanterns.monsterSpawnReductionPercent,45);
-  await call('select_duty',{duty:'guard'});
+  await call('select_duty',{wait:false,duty:'guard'});
   a.rest=1;w.speed=5;v.tick(w);
   const {villager}=await call('get_status');
   assert.equal(villager.state,'incapacitated');
@@ -239,8 +239,8 @@ test('a sleep order without shelter reports the outdoor activity even while paus
   await call('login',{name:'Nim'});
   const a=w.actors[0];
   a.x=home.x;delete a.travel;
-  await call('select_duty',{duty:'guard'});
-  const order=await call('select_duty',{duty:'sleep'});
+  await call('select_duty',{wait:false,duty:'guard'});
+  const order=await call('select_duty',{wait:false,duty:'sleep'});
   assert.equal(order.villager.activity,'Looking for a reading spot');
   assert.equal(order.assignment.description,order.villager.activity);
   w.paused=false;
@@ -270,7 +270,7 @@ test('a client can observe incidents without waking, then choose rescue and fire
   await call('login',{name:'Aster'});
   const a=w.actors[0];
   a.x=w.houses[0].x;delete a.travel;
-  await call('select_duty',{duty:'sleep'});
+  await call('select_duty',{wait:false,duty:'sleep'});
   const run=n=>{for(let i=0;i<n;i++)v.tick(w)};
   run(110);
   const p=v.joinVillage(w,'Sol');
@@ -283,7 +283,7 @@ test('a client can observe incidents without waking, then choose rescue and fire
   assert.equal(jobs.find(d=>d.id==='fight_fire').context.fires[0].bucketsRemaining,1);
   assert.equal((await call('get_status')).villager.sleeping,true);
   assert.equal(p.tendedAt,undefined);
-  await call('select_duty',{duty:'rescue'});
+  await call('select_duty',{wait:false,duty:'rescue'});
   run(1);
   const aid=await call('get_status');
   assert.equal(aid.assignment.state,'active');
@@ -292,7 +292,7 @@ test('a client can observe incidents without waking, then choose rescue and fire
   assert.equal(p.down,0);
   assert.equal(a.completedCycles.rescue,1);
   assert.equal(tree.fire,30);
-  await call('select_duty',{duty:'fight_fire'});
+  await call('select_duty',{wait:false,duty:'fight_fire'});
   run(1);
   const fire=await call('get_status');
   assert.equal(fire.assignment.state,'active');
@@ -326,3 +326,200 @@ test('a dead visitor can rejoin and abandoned HTTP sessions release their worker
   for(let i=0;i<40&&w.actors.some(a=>a.agent);i++)await delay(50);
   assert.ok(!w.actors.some(a=>a.agent));
 });
+
+async function manualValley(t){
+  const w=v.create(11);
+  v.setTimeLock(w,true);
+  w.forecast=w.nextAttack=1e6;w.actors=[];w.crops=[w.crops[0]];
+  const server=http.createServer(endpoint(()=>w,{token}));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections()});
+  const url='http://127.0.0.1:'+server.address().port;
+  const join=async(name,stdio=false)=>{
+    const c=await connect(t,url,stdio);
+    await c.call('login',{name});
+    const a=w.actors.find(p=>p.kind===name);
+    delete a.travel;a.x=w.crops[0].x;
+    return {...c,a};
+  };
+  return {w,url,join,run:n=>{for(let i=0;i<n;i++)v.tick(w)}};
+}
+async function until(condition){
+  for(let i=0;i<200&&!condition();i++)await delay(10);
+  assert.ok(condition(),'MCP request did not reach expected state');
+}
+
+test('select_duty waits for delivery, keeps status available and observes full rest only once',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Juniper');
+  const order=call('select_duty',{duty:'harvest'});
+  await until(()=>a.duty==='harvest');
+  run(28);
+  const mid=await call('get_status');
+  assert.equal(mid.villager.task,'deliver');
+  assert.equal(mid.villager.delivered.food,0);
+  run(60);
+  const done=await order;
+  assert.equal(done.clock.tick,w.tick);
+  assert.equal(done.outcome,'completed');
+  assert.equal(done.requestedDuty,'harvest');
+  assert.equal(done.completedDuty,'harvest');
+  assert.equal(done.villager.delivered.food,1);
+  assert.equal(done.villager.completedCycles.harvest,1);
+  assert.equal(done.assignment.id,'sleep');
+  await call('select_duty',{duty:'guard',wait:false});
+  a.rest=v.restMax/2;
+  const nap=call('select_duty',{duty:'sleep'});
+  await until(()=>a.duty==='sleep');
+  run(450);
+  for(const result of [await nap,await call('select_duty',{duty:'sleep'})]){
+    assert.equal(result.outcome,'completed');
+    assert.equal(result.completedDuty,'sleep');
+    assert.equal(result.villager.restPercent,100);
+    assert.equal(result.villager.sleeping,true);
+    assert.equal(result.villager.completedCycles.sleep,1);
+  }
+});
+
+test('auto waits through a queued delivery and credits only its own job',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Elmwood');
+  await call('select_duty',{duty:'harvest',wait:false});
+  run(28);
+  assert.ok(a.cargo);
+  const auto=call('select_duty',{duty:'auto'});
+  await until(()=>a.autoAfterTrip);
+  for(let i=0;i<100&&a.cargo;i++)run(1);
+  const afterTrip=await call('get_status');
+  assert.equal(afterTrip.villager.completedCycles.harvest,1);
+  assert.equal(afterTrip.villager.duty,'auto');
+  for(let i=0;i<1000&&a.duty==='auto';i++)run(1);
+  assert.equal(a.duty,'sleep');
+  const done=await auto;
+  assert.equal(done.requestedDuty,'auto');
+  assert.equal(done.outcome,'completed');
+  assert.equal(done.completedDuty,a.lastCompletedDuty);
+  assert.equal(done.clock.tick,w.tick);
+});
+
+test('waiting orders can be superseded, interrupted or ended by logout',{timeout:5000},async t=>{
+  const {join,run}=await manualValley(t);
+  const {a,call}=await join('Birch');
+  const standby=call('select_duty',{duty:'fight_fire'});
+  await until(()=>a.duty==='fight_fire');
+  await call('select_duty',{duty:'unknown'},true);
+  const guard=call('select_duty',{duty:'guard'});
+  assert.equal((await standby).outcome,'reassigned');
+  a.rest=1;run(1);
+  const interrupted=await guard;
+  assert.equal(interrupted.outcome,'incapacitated');
+  assert.equal(interrupted.villager.cause,'exhaustion');
+  assert.equal(interrupted.completedDuty,undefined);
+  a.down=0;a.rest=v.restMax;a.life=10;
+  const rescue=call('select_duty',{duty:'rescue'});
+  await until(()=>a.duty==='rescue');
+  await call('logout');
+  assert.equal((await rescue).outcome,'logged_out');
+});
+
+// Speed up the server's wait timers only. MCP requests, SSE streams and
+// the stdio bridge still run over the real SDK transports.
+function dutyClock(t){
+  let now=performance.now();
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setInterval']});
+  return ms=>{now+=ms;t.mock.timers.tick(ms)};
+}
+
+test('string and zero progress tokens are echoed and cancellation closes only that stream',{timeout:5000},async t=>{
+  const {url,join}=await manualValley(t);
+  const {transport,call,a}=await join('Thistle');
+  const advance=dutyClock(t);
+  const post=payload=>fetch(url+'/mcp',{
+    method:'POST',body:JSON.stringify({jsonrpc:'2.0',...payload}),
+    headers:{...auth,Accept:'application/json, text/event-stream','Content-Type':'application/json',
+      'Mcp-Session-Id':transport.sessionId,'Mcp-Protocol-Version':transport.protocolVersion}
+  });
+  for(const [duty,progressToken] of [['fight_fire','job-1'],['rescue',0]]){
+    const id='order-'+duty;
+    const stream=post({id,method:'tools/call',params:{
+      name:'select_duty',arguments:{duty},_meta:{progressToken}
+    }});
+    await until(()=>a.duty===duty);
+    advance(20_000);
+    const response=await stream;
+    assert.match(response.headers.get('content-type'),/text\/event-stream/);
+    const cancel=await post({method:'notifications/cancelled',params:{requestId:id}});
+    assert.equal(cancel.status,202);
+    const events=(await response.text()).split('\n').filter(s=>s.startsWith('data:')).map(s=>JSON.parse(s.slice(5)));
+    assert.equal(events.length,1);
+    assert.equal(events[0].method,'notifications/progress');
+    assert.equal(events[0].params.progressToken,progressToken);
+    assert.match(events[0].params.message,/waiting/);
+    assert.equal((await call('get_status')).villager.duty,duty);
+  }
+});
+
+for(const stdio of [false,true]){
+  const mode=stdio?'stdio':'HTTP';
+  test(mode+' streams live progress every 20 real seconds only to the requesting call',{timeout:6000},async t=>{
+    const {w,join,run}=await manualValley(t);
+    const {a,client,call}=await join('Mae',stdio);
+    const advance=dutyClock(t);
+    w.paused=true;
+    const updates=[];
+    const order=client.callTool({name:'select_duty',arguments:{duty:'harvest'}},undefined,{
+      onprogress:p=>updates.push(p),resetTimeoutOnProgress:true
+    });
+    await until(()=>a.duty==='harvest');
+    advance(19_999);
+    assert.equal(updates.length,0);
+    advance(1);
+    await until(()=>updates.length===1);
+    assert.equal(updates[0].progress,20);
+    assert.match(updates[0].message,/harvest.*paused/);
+    assert.equal(updates[0].total,undefined);
+    w.paused=false;w.speed=5;
+    run(28);
+    assert.ok(a.cargo);
+    advance(20_000);
+    await until(()=>updates.length===2);
+    assert.equal(updates[1].progress,40);
+    assert.match(updates[1].message,/active.*remaining/);
+    assert.ok(updates[1].total>40);
+    advance(20_000);
+    await until(()=>updates.length===3);
+    assert.equal(updates[2].progress,60);
+    run(60);
+    advance(100);
+    const done=(await order).structuredContent;
+    assert.equal(done.outcome,'completed');
+    assert.equal(done.completedDuty,'harvest');
+    assert.equal(done.elapsedSeconds,60);
+    advance(40_000);
+    assert.equal((await call('get_status')).villager.completedCycles.harvest,1);
+    assert.equal(updates.length,3);
+  });
+
+  test(mode+' without a progress token returns after 50s and leaves the job running',{timeout:6000},async t=>{
+    const {w,join,run}=await manualValley(t);
+    const {a,call}=await join('Skye',stdio);
+    const advance=dutyClock(t);
+    w.paused=true;
+    const order=call('select_duty',{duty:'harvest'});
+    await until(()=>a.duty==='harvest');
+    advance(50_000);
+    const result=await order;
+    assert.equal(result.outcome,'in_progress');
+    assert.equal(result.elapsedSeconds,50);
+    assert.equal(result.completedDuty,undefined);
+    assert.equal(result.assignment.id,'harvest');
+    assert.equal(result.clock.paused,true);
+    w.paused=false;
+    run(120);
+    const done=await call('get_status');
+    assert.equal(done.villager.completedCycles.harvest,1);
+    assert.equal(done.villager.idle,true);
+  });
+}
