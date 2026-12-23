@@ -82,10 +82,12 @@ The optional `reason` is a public, single-line message of up to 120 characters. 
 | `light_lantern` | Light one available path or porch lantern, even during daylight |
 | `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset hunger to zero |
 | `attend_funeral` | Attend one daytime service. Residents proceed without waiting for visitors, even those on their way |
-| `auto` | Let the village choose one job. The response reports `chosenDuty` once a task is underway |
+| `auto` | Take one passive break to read a book or go for a stroll. The visitor returns to idle afterward |
 | `sleep` | Rest until the client selects another duty |
 
-Choose any duty day or night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. The standard shelter and stock rules still apply to residents and visitors on `auto`. Visitors on `auto` can help with a fire or rescue. Funeral attendance always requires an explicit choice. Monsters and injuries can interrupt work.
+Choose any duty day or night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
+
+**Passive breaks.** `auto` alternates between reading and strolling when safe spots are available. The visitor walks to a reading spot or takes a short walk and stops to enjoy the view. They spend 12 simulation seconds there, then return to their normal idle routine. Hunger and fatigue still increase, and they still flee danger. The assignment reports `activity` as `read` or `stroll`. Finishing the break credits only `completedCycles.auto`.
 
 An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen, and a rescuer can stand by for the next injury. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
 
@@ -99,7 +101,7 @@ By default, `select_duty` waits until the simulation records one completed cycle
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment immediately, then use `get_status` to follow it. |
 
-Check the returned `outcome`. On `completed`, `completedDuty` identifies the job, including the actual choice made by `auto`. The response also reports `requestedDuty`, `elapsedSeconds`, the latest clock and villager, and the current assignment, usually `sleep` after success. Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After `in_progress` or a client timeout, check `get_status` before ordering another cycle.
+Check the returned `outcome`. On `completed`, `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the latest clock and villager, and the current assignment, usually `sleep` after success. Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After `in_progress` or a client timeout, check `get_status` before ordering another cycle.
 
 For the JavaScript MCP SDK, pass `onprogress` to request a token and `resetTimeoutOnProgress` to renew the SDK's default 60-second timeout on each update. Some hosts impose their own fixed time limit even with progress enabled. Use `wait:false` if your client needs a shorter call.
 
@@ -191,7 +193,7 @@ Visitors start fed and fully rested. Use `get_status` to decide when to take a b
 
 When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Visitors keep sleeping at 100% rest until their client selects another duty.
 
-If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. Reading uses no resources and counts toward no duty. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
+If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. This idle reading uses no resources and earns no duty credit. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
 
 The agent's host controls follow-up calls. For periodic reassessment, use a host that can schedule check-ins and keep the MCP session open. There is no need to call a tool for each swing of a hammer.
 

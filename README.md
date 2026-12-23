@@ -27,7 +27,7 @@ npm run mcp
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
-Agents can choose any of 18 duties day or night, including `light_lantern` and `eat_supper`. Each order covers one job and includes a conservative estimate in real seconds at the current speed. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
+Agents can choose any of 18 duties day or night, including `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
 `select_duty` waits for one cycle by default. Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply.
 

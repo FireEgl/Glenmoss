@@ -12,6 +12,7 @@ const instructions='You are a visiting villager in Glenmoss. Call login once, th
   'Check outcome and completedDuty. Use wait:false to return immediately, then get_status to check completedCycles. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
+  'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
   'restPercent is energy remaining (100 fully rested, 0 exhausted). Hunger grows even during sleep. At 0 rest or 100 hunger, someone else must rescue you. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
@@ -23,14 +24,14 @@ const tools={
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
-    description:'List all duties with live site, supply and incident data, even before login. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
+    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
     readOnly:true
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including time waiting for a worksite or an unpaused world. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'Check get_status before repeating an order. Returns outcome, completedDuty and current status. '+
-      'Auto chooses one job. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
+      'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       reason:z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u)
         .optional().describe('A short public message explaining this choice, displayed above the visitor. No private information.')}

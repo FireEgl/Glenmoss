@@ -218,7 +218,6 @@ test('estimates allow for travel, mine excavation, patrols, supper, lamps and ha
     w.speed=10;
     const fast=duties(w,a,id)[0];
     assert.ok(fast.estimatedSeconds<job.estimatedSeconds&&fast.estimatedSeconds*10>=job.estimatedSeconds,id);
-    if(id==='auto')continue;
     assert.ok(v.selectDuty(w,a,id));
     for(let i=0;i<job.estimatedSeconds/v.step&&!a.completedCycles[id];i++)v.tick(w);
     assert.equal(a.completedCycles[id],1,id+' · '+a.action);
@@ -408,18 +407,63 @@ test('a waiting assignment reports material costs and reservations, then starts 
   assert.deepEqual(duties(w,b,'harvest')[0].context,{matchingSites:1,occupied:[{x:w.crops[0].x,worker:'Nova'}]});
 });
 
-test('auto picks one job and sleeps at the end of it',()=>{
+test('auto alternates a single passive reading break and stroll with no chores or free meals',()=>{
   const {w,a}=workshop();
-  a.x=w.houses[1].x;
-  v.selectDuty(w,a,'auto');
-  v.tick(w);
-  assert.equal(duties(w,a,'auto')[0].chosenDuty,'build');
-  run(w,500);
-  assert.equal(a.duty,'sleep');
-  assert.equal(a.lastCompletedDuty,'build');
-  assert.deepEqual(a.completedCycles,{build:1,sleep:1});
+  a.x=w.houses[1].x;a.hunger=64;
+  const start=v.resources(w),actions=new Set();
+  for(let i=1;i<=2;i++){
+    const before=JSON.stringify(w),job=duties(w,a,'auto')[0];
+    assert.equal(JSON.stringify(w),before);
+    assert.match(job.description,/passive.*read.*stroll/i);
+    assert.ok(v.selectDuty(w,a,'auto'));
+    const rest=a.rest,hunger=a.hunger;
+    for(let j=0;j<job.estimatedSeconds/v.step&&a.duty==='auto';j++){
+      v.tick(w);
+      actions.add(a.action);
+      assert.ok(!a.task||a.task.job==='leisure');
+      assert.ok(!v.workClaim(w,a)&&!a.cargo&&!a.inside);
+    }
+    assert.equal(a.duty,'sleep');
+    assert.equal(a.lastCompletedDuty,'auto');
+    assert.deepEqual(a.completedCycles,{auto:i});
+    assert.ok(a.rest<rest&&a.hunger>hunger);
+    assert.ok(!a.resting&&!a.bed);
+  }
+  assert.ok([...actions].some(s=>s.startsWith('Reading ')));
+  assert.ok(actions.has('Taking a stroll'));
+  assert.deepEqual(v.resources(w).stores,start.stores);
+  assert.equal(w.houses[1].build,5);
+  run(w,240);
   assert.equal(a.task.job,'sleep');
   assert.ok(a.inside);
+});
+
+test('auto ignores fires, patients and unlit lanterns, but flees monsters and accepts explicit orders',()=>{
+  const {w,a}=workshop();
+  w.timeLock.seconds=18*3600;
+  const lamp=w.lighting.posts[2],patient=v.joinVillage(w,'Sol');
+  lamp.lit=false;
+  Object.assign(patient,{x:a.x+12,travel:undefined,life:0,down:v.woundTicks});
+  Object.assign(w.trees[0],{fire:30,fireAge:0,spread:true});
+  v.selectDuty(w,a,'guard');
+  v.selectDuty(w,a,'auto');
+  run(w,40);
+  assert.equal(a.task.job,'leisure');
+  assert.ok(!lamp.lit&&!a.fireTarget&&!patient.tendedAt);
+  assert.equal(w.stats.rescues,0);
+  const foe=monster(w);
+  foe.x=a.x+65;w.actors.push(foe);
+  v.tick(w);
+  assert.ok(a.fear&&!a.bed&&!a.resting);
+  assert.equal(w.arrows.length,0);
+  w.actors=[a,patient];
+  run(w,45);
+  assert.equal(a.task.job,'leisure');
+  assert.deepEqual(a.completedCycles,{});
+  assert.ok(v.selectDuty(w,a,'rescue'));
+  assert.ok(!a.resting&&!a.bed);
+  v.tick(w);
+  assert.equal(a.task.job,'rescue');
 });
 
 test('one fire order covers both buckets for a cottage and stops before a second fire',()=>{

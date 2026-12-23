@@ -4,7 +4,7 @@ const v=require('../src/world');
 // Describe the unit of work behind each estimate, including duties that
 // have no target yet. All durations below use simulation seconds.
 const cycles={
-  auto:['Choose one village job','one automatically chosen job'],
+  auto:['Passive break only. Read a book or take a stroll.','one reading break or stroll, with no village work'],
   guard:['Patrol and defend the village','one patrol leg'],
   harvest:['Harvest ripe crops','one basket delivered'],
   pick_apples:['Pick apples','one basket delivered'],
@@ -50,8 +50,7 @@ function mineSeconds(w,a,t){
 function duration(w,a,id,t,hauling){
   const work=t?.work||0;
   if(hauling)return delivery(w,a.x);
-  // Before the village has chosen a job, allow for a long walk and rebuild.
-  if(id==='auto')return walk(-v.entry,v.entry)+100;
+  if(id==='auto')return walk(a.x,t.x)+Math.max(0,v.workTicks.leisure-work)*v.step;
   if(id==='fight_fire'){
     // A bucket is a single trip from the stream to a burning tree or house.
     const stream=25;
@@ -164,17 +163,11 @@ function duties(w,visitor,only){
   const next=afterTrip(w,a);
   const jobs=v.dutyTasks(w,next.a,true);
   const hold=v.dutyHold(a);
-  let chosen;
-  if(a.duty==='auto'&&a.task&&!a.autoAfterTrip){
-    chosen=a.cargo?.duty||Object.keys(v.dutyJobs).find(key=>v.dutyJobs[key]===a.task.job);
-    if(a.task.job==='build')chosen=w.houses.some(h=>h.id===a.task.id&&h.burnedAt!==undefined)?'rebuild':'build';
-  }
-  return (only?[only]:Object.keys(v.dutyJobs)).map(requested=>{
-    const id=requested==='auto'&&chosen?chosen:requested;
+  return (only?[only]:Object.keys(v.dutyJobs)).map(id=>{
     const [label,estimateFor]=cycles[id];
     const hauling=a.cargo?.duty===id&&a.task?.job==='deliver';
     const active=a.task&&(hauling||a.task.job===v.dutyJobs[id]&&
-      (a.duty===id||chosen===id||id==='mine'&&a.task.phase!=='approach'));
+      (a.duty===id||id==='mine'&&a.task.phase!=='approach'));
     const t=active?a.task:jobs[id];
     const waiting=!joined||w.paused||(!active&&hold)||!t;
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
@@ -183,9 +176,9 @@ function duties(w,visitor,only){
     const seconds=resting?60:active?duration(w,a,id,t,hauling):next.delay+duration(w,next.a,id,t,false);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((seconds*1.25+2)/w.speed)+1;
-    return {id:requested,chosenDuty:requested==='auto'?chosen:undefined,
-      claim:active?v.workClaim(w,a):undefined,conflict:requested===a.duty?a.conflict:undefined,
-      description:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
+    return {id,activity:id==='auto'?t.activity:undefined,
+      claim:active?v.workClaim(w,a):undefined,conflict:id===a.duty?a.conflict:undefined,
+      description:id==='auto'?label:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};
   });

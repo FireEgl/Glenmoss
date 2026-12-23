@@ -1016,7 +1016,8 @@ const Paint=(()=>{
     const helping=a.task?.job==='rescue'&&!a.move;
     ctx.save();ctx.translate(-6+(run||helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
     // Shift the head down by whole pixels to keep the bowed pose crisp.
-    const bow=a.vigil?2+R(S(t*2+a.id)*.65):0;
+    const reading=a.agent&&a.resting;
+    const bow=a.vigil?2+R(S(t*2+a.id)*.65):reading?1:0;
     if(a.agent){
       // A violet travelling cloak with a turquoise hem and two tails.
       const sway=a.move?R(1.5*S(pace)):0;
@@ -1032,7 +1033,7 @@ const Paint=(()=>{
       '..###aaaaa#.',
       '...#######..'
     ],pal,0,10);
-    if(bow)ctx.translate(2,bow);
+    if(bow)ctx.translate(reading?1:2,bow);
     sprite([
       '...######...',
       '..#HHHHhh#..',
@@ -1069,8 +1070,9 @@ const Paint=(()=>{
     }
     if(bow){
       rect(7,5,2,1,pal.S);rect(7,6,3,1,ink);
-      if(bow>1)dot(8,7,'#a7e4ff');
-      ctx.translate(-2,-bow);
+      if(reading){dot(7,6,pal.S);dot(9,7,ink)}
+      else if(bow>1)dot(8,7,'#a7e4ff');
+      ctx.translate(reading?-1:-2,-bow);
     }
     rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);
     const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!defending(a);
@@ -1080,13 +1082,29 @@ const Paint=(()=>{
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
       line(12,14,15,7,'#669b48',2);rect(15,9,3,2,'#99c662');
       rect(13,7,5,2,'#fff7d2');rect(14,5,2,6,'#fffcf0');rect(14,7,2,2,'#ffa845');
-    }else if(a.agent&&a.resting){
-      // A little leather-bound book, with a page turning every few seconds.
-      sprite(['.####...####.','#wwww###wwww#','#woowwbwwoow#',
-        '#wwwwwbwwwww#','#booooboooob#','.####bbb####.','.....###.....'],pal,10,9);
+    }else if(reading){
+      // In profile the pages face the reader, with the leather cover
+      // tilted up from the supporting hand. The whole pose mirrors together.
+      sprite([
+        '.....###....',
+        '....#www##..',
+        '....#wppww#.',
+        '...#wwrrpp##',
+        '...#wpbrrro#',
+        '..#wwbrorv#.',
+        '..#wpbroov#.',
+        '.#wwbrorv#..',
+        '.#wprrrrv#..',
+        '.#pbboov#...',
+        '..######....'
+      ],{'#':ink,w:'#fff9da',p:'#eac688',b:'#75333c',r:'#b4473d',v:'#562238',o:'#ffcc55'},10,5);
       const turn=(t+a.id)%5;
-      if(turn<.6)line(16,12,16+R(5*C(PI*turn/.6)),10-R(4*S(PI*turn/.6)),pal.w,2);
-      rect(11,14,3,2,ink);rect(11,14,2,1,pal.S);
+      if(turn<.65){
+        const f=PI*turn/.65;
+        line(13,12,16+R(3*C(f)),7-R(4*S(f)),pal.w);
+      }
+      line(9,13,13,14,ink,3);line(10,13,13,14,pal.S,2);
+      rect(13,13,2,2,pal.S);dot(15,14,pal.s);
     }else if(armed){
       crossbow(a,t,pal);
     }else if(job==='rescue'){

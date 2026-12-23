@@ -386,14 +386,22 @@ test('select_duty waits for delivery, keeps status available and observes full r
   }
 });
 
-test('auto waits through a queued delivery and credits only its own job',{timeout:5000},async t=>{
+test('auto describes passive leisure and waits through an earlier delivery for its own break',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
-  const {a,call}=await join('Elmwood');
+  const {a,call,client}=await join('Elmwood');
+  const tools=await client.listTools();
+  assert.match(tools.tools.find(t=>t.name==='select_duty').description,/auto is a passive break/i);
+  const preview=(await call('list_duties')).duties.find(d=>d.id==='auto');
+  assert.match(preview.description,/passive.*read.*stroll/i);
   await call('select_duty',{duty:'harvest',wait:false});
   run(28);
   assert.ok(a.cargo);
   const auto=call('select_duty',{duty:'auto'});
-  await until(()=>a.autoAfterTrip);
+  await until(()=>a.duty==='auto');
+  const queued=await call('get_status');
+  assert.equal(queued.assignment.state,'waiting');
+  assert.equal(queued.assignment.id,'auto');
+  assert.ok(['read','stroll'].includes(queued.assignment.activity));
   for(let i=0;i<100&&a.cargo;i++)run(1);
   const afterTrip=await call('get_status');
   assert.equal(afterTrip.villager.completedCycles.harvest,1);
@@ -403,7 +411,9 @@ test('auto waits through a queued delivery and credits only its own job',{timeou
   const done=await auto;
   assert.equal(done.requestedDuty,'auto');
   assert.equal(done.outcome,'completed');
-  assert.equal(done.completedDuty,a.lastCompletedDuty);
+  assert.equal(done.completedDuty,'auto');
+  assert.deepEqual(done.villager.completedCycles,{harvest:1,auto:1});
+  assert.equal(done.villager.idle,true);
   assert.equal(done.clock.tick,w.tick);
 });
 
