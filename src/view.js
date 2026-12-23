@@ -26,6 +26,7 @@
     arrow:'<path d="m9 6 6 6-6 6"/>',home:'<path d="M2 11 12 3l10 8M5 9v12h14V9m-9 12v-8h4v8"/>',
     tree:'<path d="M12 2 5 11h3l-5 7h18l-5-7h3zM12 18v4"/>',
     leaf:'<path d="M20 3C19 7 1 0 5 16c12 7 16-4 15-13ZM3 21l10-10"/>',
+    egg:'<path d="M19 14a7 7 0 0 1-14 0C5 9 9 3 12 3s7 6 7 11ZM9 14q0-2 1-4"/>',
     shield:'<path d="M4 5q5 0 8-3 3 3 8 3 2 13-8 17Q3 18 4 5Z"/>',
     sky:'<circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
     paw:'<path d="M6 18c-2-2 3-7 6-7s8 5 6 7q-2 2-6 0-4 2-6 0Z"/><circle cx="4" cy="10" r="1.5"/><circle cx="20" cy="10" r="1.5"/><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>'
@@ -612,6 +613,7 @@
     const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause&&g.cause!=='old age'?' · Died of '+g.cause:'';
     return 'Age '+g.age+' · Day '+(g.day??Glenmoss.day({tick:g.t}))+cause;
   }
+  const eggCount=count=>count+(count===1?' egg':' eggs');
   function inspect(x,y) {
     let best=null,dist=19;
     for(const a of w.actors) {
@@ -627,6 +629,10 @@
         return {title:l.name,text:lampStatus(l)};
     }
     if(best)return {title:identity(best),text:best.action,a:best};
+    for(const n of w.nests)if(Math.abs(wx-n.x)<=9&&dy>=0&&dy<12){
+      const worker=w.actors.find(p=>p.task?.id===n.id);
+      return {title:'Hen nest',text:eggCount(n.eggs)+(worker?' · '+worker.kind+' collecting':' · 1 food per egg')};
+    }
     for(const body of w.family.bodies)if(Math.abs(wx-body.x)<14&&dy>=-2&&dy<12)
       return {title:body.name,text:graveDetail(body)+' · Not yet found',grave:body.id};
     if((Math.abs(wx-Glenmoss.pitX)<11&&wy>=-22&&wy<=w.mine.depth+4)||
@@ -897,6 +903,11 @@
       const lamps=Glenmoss.lanterns(w),out=lamps.filter(l=>!l.lit);
       row('Nighttime monster arrivals',Math.round(Glenmoss.monsterPressure(w)*100)+'% of the full village rate\nLit lanterns reduce arrivals by '+Glenmoss.lanternReduction(w)+'%','shield');
       row('Iron mine · '+w.mine.ore+' iron in stores',mineReport()+'\n1 iron per build, rebuild or repair','mine',viewMine);
+      const fullest=w.nests.reduce((a,b)=>a.eggs>=b.eggs?a:b);
+      const visiting=w.actors.find(a=>a.nesting);
+      const focus=fullest.eggs?fullest:w.nests.find(n=>visiting?.nesting.id===n.id)||fullest;
+      row('Hen nests · '+eggCount(w.nests.reduce((sum,n)=>sum+n.eggs,0)),
+        'Each hen lays once a day · 1 food per egg delivered','egg',()=>pointAt(focus.x));
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
         const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;

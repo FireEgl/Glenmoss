@@ -8,6 +8,7 @@ const cycles={
   guard:['Patrol and defend the village','one patrol leg'],
   harvest:['Harvest ripe crops','one basket delivered'],
   pick_apples:['Pick apples','one basket delivered'],
+  collect_eggs:['Collect eggs for food','up to 3 eggs from one nest delivered, 1 food each'],
   plant:['Plant crops','one plot planted'],
   water:['Water crops','one plot watered'],
   weed:['Weed crops','one plot weeded'],
@@ -89,8 +90,8 @@ function duration(w,a,id,t,hauling){
   // Without a target, allow for the farthest potential site and its return
   // trip. Waiting for that site to become available has no fixed duration.
   const fruit=id==='pick_apples'||id==='chop_wood';
-  const supplies=fruit||id==='harvest';
-  const sites=fruit?w.trees:['build','repair','rebuild','sleep'].includes(id)?w.houses:w.crops;
+  const supplies=fruit||id==='harvest'||id==='collect_eggs';
+  const sites=fruit?w.trees:id==='collect_eggs'?w.nests:['build','repair','rebuild','sleep'].includes(id)?w.houses:w.crops;
   const trip=x=>walk(a.x,x)+(supplies?delivery(w,x):0);
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
@@ -134,6 +135,7 @@ function context(w,a,id){
     rubblePercent:w.mine.blockage?100-w.mine.blockage.cleared:0};
   if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
   if(id==='eat_supper')return {food:w.food,portionsPerMeal:1};
+  if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
   if(id==='light_lantern'){
     const lamps=v.lanterns(w);
     return {...v.lampReport(w),

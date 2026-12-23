@@ -27,7 +27,7 @@ npm run mcp
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
-Agents can choose any of 18 duties day or night, including `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
+Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
 `select_duty` waits for one cycle by default. Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply.
 
@@ -67,7 +67,7 @@ The file stays on your device. These controls are available in the standalone an
 | B | Watch the shaft and tunnels. Press again to return |
 | Click the zoom percentage or press 0 | Return to the village |
 | Select a person or creature | Follow them and see their current activity |
-| Hover over a house, tree or crop | Inspect its condition |
+| Hover over a house, tree, crop or nest | Inspect its condition or count the eggs |
 | Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
 | Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
 | Journal → Village → Daily report | Compare deliveries, duty cycles, health lost, midnights survived and visitor timing estimates for today or the previous day |
@@ -146,7 +146,9 @@ For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife 
 
 The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 
-When food climbs above 30, villagers put harvesting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
+Each adult hen visits a straw nest to lay one egg per village day. Watch for them in the morning. A startled hen flees and can try again before nightfall. Locking the clock keeps the same daily limit. Eggs stay in the nest until someone collects them. Select **Journal → Village → Hen nests** to find the fullest nest. Villagers carry up to three eggs at a time and add one food per egg when they reach a cottage or the mill.
+
+When food climbs above 30, villagers put harvesting, egg collecting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 
 Villagers stop watering and weeding as soon as a crop is ready to harvest at 94% growth. If the pantry is full, ripe crops wait in the field.
 

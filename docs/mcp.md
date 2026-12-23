@@ -55,10 +55,10 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `login` | `{"name":"Aurora"}` | A new visitor enters from one edge. Pick a unique name of 1–20 characters starting with a letter. |
-| `get_resources` | `{}` | Food, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
+| `get_resources` | `{}` | Food, eggs in nests, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
 | `get_events` | `{"after":42,"limit":6}` | A short, chronological page of village news and a cursor for the next call. |
 | `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
-| `list_duties` | `{}` | All 18 duties with estimates, state and live observations. Works before joining. |
+| `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
 | `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, rest, current action, clock, health, hunger, cargo and deliveries. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
@@ -74,6 +74,7 @@ The optional `reason` is a public, single-line message of up to 120 characters. 
 | Duty | One order covers |
 | --- | --- |
 | `harvest`, `pick_apples`, `chop_wood`, `mine` | Gather one load and deliver it to storage |
+| `collect_eggs` | Collect up to three eggs from one nest and deliver them for one food each |
 | `plant`, `water`, `weed` | Tend one plot once |
 | `build`, `rebuild`, `repair` | Finish one cottage project |
 | `guard` | Patrol one stretch of territory with a crossbow |
@@ -86,6 +87,8 @@ The optional `reason` is a public, single-line message of up to 120 characters. 
 | `sleep` | Rest until the client selects another duty |
 
 Choose any duty day or night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
+
+Each adult hen can lay one egg per village day. `get_resources.eggsInNests` counts uncollected eggs. The `collect_eggs` duty lists each nest's location, egg count and current worker in `context.nests`. During delivery the eggs appear in `villager.carrying`. The pantry and the daily report count them as food on arrival.
 
 **Passive breaks.** `auto` alternates between reading and strolling when safe spots are available. The visitor walks to a reading spot or takes a short walk and stops to enjoy the view. They spend 12 simulation seconds there, then return to their normal idle routine. Hunger and fatigue still increase, and they still flee danger. The assignment reports `activity` as `read` or `stroll`. Finishing the break credits only `completedCycles.auto`.
 

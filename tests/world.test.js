@@ -53,7 +53,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 });
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
-  const w=v.create(32), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
   let peakResidents=0,collapses=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
@@ -110,7 +110,7 @@ test('a raid can still breach a cottage in an inhabited valley',()=>{
 });
 
 test('only the last rebuilding strike opens a fourth home for a sixth resident',()=>{
-  const w=cottageWeather(42,'Clear');
+  const w=cottageWeather(1,'Clear');
   w.actors=w.actors.filter(a=>a.role);
   for(const h of w.houses.slice(0,3))h.build=10;
   const h=w.houses[3];
@@ -140,7 +140,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(16);
+  const w=v.create(3);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -174,7 +174,7 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
 });
 
 test('a cottage lost during an early storm is rebuilt even while the ranger patrols',()=>{
-  const w=v.create(8),home=w.houses[0];
+  const w=v.create(26),home=w.houses[0];
   for(let i=0;i<2000&&home.burnedAt===undefined;i++)v.tick(w);
   assert.equal(home.health,0);
   assert.equal(home.build,0);

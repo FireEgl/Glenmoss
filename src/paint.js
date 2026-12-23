@@ -674,6 +674,24 @@ const Paint=(()=>{
     oval(0,-59,5,5,wood[0]);oval(0,-59,3,3,wood[3]);dot(-1,-60,'#f8dd95',2);
     ctx.restore();
   }
+  // The same shell highlights follow the eggs from straw to basket.
+  const shell={d:'#493044',s:'#baa2a0',c:'#ffe2ba',w:'#fffef2'};
+  function egg(x,y){
+    sprite(['..d..','.dwd.','dwwwd','dwwcd','dwccd','dccsd','.ddd.'],shell,x-2,y-3);
+  }
+  function nest(n){
+    const x=n.x,y=G(x),straw={d:'#3c2330',b:'#824027',o:'#ca7328',y:'#f6b639',w:'#fff09a'};
+    oval(x,y,9,1,'#29152880');
+    sprite(['..y....o.....w..o..','o..oyywowyyoy.oy..w','.yobbbobbbbbbooyyo.','..obdddbdddbdddbo..','..dbbbbbbbbbbbbbd..'],
+      straw,x-9,y-8);
+    // Draw a second row behind the front clutch. The tooltip gives the exact total.
+    if(n.eggs>3)egg(x-2,y-11);
+    if(n.eggs>4)egg(x+2,y-11);
+    if(n.eggs>1){egg(x-(n.eggs>2?5:3),y-8);egg(x+(n.eggs>2?5:3),y-8)}
+    if(n.eggs===1||n.eggs>2)egg(x,y-8);
+    sprite(['w..y............o.w','.yoywyo..ywyoywyoy.','..booyywwyoyyooob..','.odyboobboyoobybdo.','...dbbyoobybyobd...','.....ddddddddd.....'],
+      straw,x-9,y-6);
+  }
   function crops(w,t){
     seed=651;
     for(let c of w.crops){
@@ -998,7 +1016,7 @@ const Paint=(()=>{
     const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=t*strideRate(a),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
-    const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','water'].includes(a.task.job);
+    const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
     const swing=effort&&(a.task.job==='repair'||a.task.rebuilding)?
       (1+C(2*PI*Glenmoss.step*(a.task.work+(t/Glenmoss.step)%1)))*.5:(1-C(t*7))*.5;
@@ -1144,6 +1162,12 @@ const Paint=(()=>{
         rect(8,7+j*4,12,5,wood[0]);rect(9,8+j*4,10,3,wood[3]);
         rect(16,8+j*4,3,3,wood[5]);dot(17,9,wood[2]);
       }
+    }else if(a.load==='eggs'){
+      const count=a.cargo.amount;
+      if(count>1){egg(10,11);egg(17,11)}
+      if(count!==2)egg(14,count===3?10:11);
+      sprite(['.###########.','#yyyyyyyyyyy#','.boobobobobb.','..byoyoyoyb..','...bbbbbbb...','....#####....'],
+        {'#':ink,b:'#783c2f',o:'#db7935',y:'#ffcb66'},7,13);
     }else if(a.load==='food'){
       sprite(['...#gg#....','..oggyyrg..','.rogyrroo#.','##rrrryy###','#bbbbbbbbb#','.booooooob.','.babababab.','..#######..'],{'#':ink,g:'#6cb42c',r:'#ed4934',y:'#ffdf55',o:'#ffa734',b:'#713628',a:'#de833e'},8,10);
     }else if(a.load==='meat'||a.load==='fish'){
@@ -1160,6 +1184,10 @@ const Paint=(()=>{
     }else if(working&&job==='water'){
       sprite(['..####......','.#....#.....','.#######..ii','#cbbbbbb.ii.','#cbbbbbbii..','#cbbbbbb#...','.#######....'],{'#':ink,b:'#4272a4',c:'#6fc3ec',i:'#c1f0ff'},9,9);
       for(let j=0;j<6;j++)dot(19+j%3,13+(j*3+t*13)%7,'#8deaff');
+    }else if(working&&job==='gather'){
+      const y=R(12+4*swing);
+      line(9,12,15,y,ink,3);line(10,12,15,y,pal.S,2);
+      if(a.task.work>6)egg(16,y-2);
     }else if(working&&(job==='sow'||job==='pick'||job==='eat'||job==='collect')){
       const y=R((job==='pick'?-3:job==='eat'?6:16)+4*swing);
       line(9,12,13,y,ink,3);line(10,12,13,y,pal.S,2);
@@ -1242,6 +1270,11 @@ const Paint=(()=>{
   };
   function animal(a,t){
     const k=a.kind;
+    if(k==='Hen'&&a.nesting?.work){
+      sprite(['.......rrr..','......#wrw#.','w#....#ww#w#','#ww###wwwwoy','.wwwwwwwwr..','.#wwwwwss#..','..#sssss#...','...#####....'],
+        pal,-6,-11+R(S(t*5)*.6));
+      return;
+    }
     if(a.resting&&asleep[k]){
       const pose=asleep[k],colors=k==='Butterfly'&&a.id%2===0?{...pal,p:'#ffb430',o:'#ffef89'}:pal;
       sprite(pose,colors,-F(pose[0].length/2),-pose.length);
@@ -1399,7 +1432,7 @@ const Paint=(()=>{
       }else if(f.type==='heart')sprite(['.rr.rr.','rwwrrrr','rrrrrrr','.rrrrr.','..rrr..','...r...'],{'r':'#ff5262','w':'#fffde3'},f.x-3,f.y-dt*10);
       else if(dt<1.1)for(let j=0;j<7;j++){
         const x=f.x+dt*14*S(j*12),y=f.y-dt*(10+j*3)+dt*dt*29;
-        dot(x,y,({poof:'#e895ff',chips:'#ffc75b',pollen:'#ffee53',drop:'#63e5fa',hit:'#ff5252',leaf:'#a5d83f'})[f.type],j%2+1);
+        dot(x,y,({poof:'#e895ff',chips:'#ffc75b',straw:'#ffcc67',pollen:'#ffee53',drop:'#63e5fa',hit:'#ff5252',leaf:'#a5d83f'})[f.type],j%2+1);
       }
       ctx.globalAlpha=1;
     }
@@ -1871,6 +1904,7 @@ const Paint=(()=>{
       ctx.restore();
     }
 
+    for(const n of w.nests)nest(n);
     for(const g of w.family.graves)grave(g);
     mine(w.mine,t);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');

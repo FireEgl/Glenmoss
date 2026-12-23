@@ -37,7 +37,7 @@ const tools={
         .optional().describe('A short public message explaining this choice, displayed above the visitor. No private information.')}
   },
   get_resources:{
-    description:'Inspect stores, fields, mine queue, site claims, threats, losses, active funeral and projects. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
+    description:'Inspect stores, eggs in nests, fields, mine queue, site claims, threats, losses, active funeral and projects. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
     readOnly:true
   },
   get_events:{

@@ -18,7 +18,7 @@ function workshop(){
 }
 
 test('a visiting worker walks in from a bank, finishes a cottage, and leaves the residents in place',()=>{
-  const w=v.create(12),residents=w.actors.filter(p=>p.role);
+  const w=v.create(1),residents=w.actors.filter(p=>p.role);
   w.forecast=2000;v.setTimeLock(w,true);
   const a=v.joinVillage(w,'Aurora');
   assert.equal(Math.abs(a.x),v.entry);
@@ -177,7 +177,7 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   w.mine.next=1e6;
   const before=JSON.stringify(w),catalog=duties(w,a);
   assert.equal(JSON.stringify(w),before);
-  assert.equal(catalog.length,18);
+  assert.equal(catalog.length,19);
   for(const job of catalog){
     assert.ok(v.selectDuty(w,a,job.id));
     assert.equal(a.duty,job.id);
@@ -204,6 +204,7 @@ test('estimates allow for travel, mine excavation, patrols, supper, lamps and ha
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.seed=1;w.mine.blockage={index:4,y:41,cleared:0};
     if(id==='plant')w.crops[0].growth=0;
+    if(id==='collect_eggs')w.nests[0].eggs=2;
     if(id==='water'||id==='weed'){w.crops[0].growth=.1;w.crops[0].water=.2}
     if(id==='repair')w.houses[0].health=13;
     if(id==='rebuild')Object.assign(w.houses[1],{build:0,health:0,burnedAt:0});
@@ -223,7 +224,7 @@ test('estimates allow for travel, mine excavation, patrols, supper, lamps and ha
     assert.equal(a.completedCycles[id],1,id+' · '+a.action);
     assert.equal(a.duty,'sleep',id);
     if(id!=='sleep')assert.equal(a.lastCompletedDuty,id);
-    if(['mine','harvest','pick_apples','chop_wood'].includes(id)){
+    if(['mine','harvest','pick_apples','collect_eggs','chop_wood'].includes(id)){
       assert.ok(!a.cargo);
       assert.ok(Object.values(a.delivered).some(n=>n>0));
     }

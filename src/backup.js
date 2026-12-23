@@ -50,6 +50,8 @@ const GlenmossBackup=(()=>{
       if(!Array.isArray(list)||list.length>1024||list.some(o=>!o||typeof o!=='object'))invalid();
     }
     const bounded=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+    if(w.nests!==undefined&&(!Array.isArray(w.nests)||!w.nests.length||w.nests.length>1024||
+       w.nests.some((n,i)=>n?.id!=='nest'+i||!bounded(n.x,-610,610)||!Number.isSafeInteger(n.eggs)||n.eggs<0)))invalid();
     if(w.timeLock!==undefined&&(!Number.isSafeInteger(w.timeLock?.seconds)||w.timeLock.seconds<0||
        !bounded(w.timeLock.wick,0,Number.MAX_SAFE_INTEGER)))invalid();
     if(w.phaseStart!==undefined&&(!Number.isSafeInteger(w.phaseStart)||!bounded(w.phaseStart,0,w.tick)))invalid();

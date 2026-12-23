@@ -84,7 +84,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   }
   await a.call('select_duty',{duty:'guard'},true);
   const guestList=await a.call('list_duties');
-  assert.equal(guestList.duties.length,18);
+  assert.equal(guestList.duties.length,19);
   assert.ok(guestList.duties.every(d=>d.state==='waiting'&&d.estimatedSeconds>0));
   for(const name of ['',' <name> ','Pip','Frog','A'.repeat(21)])await a.call('login',{name},true);
   const login=await a.call('login',{name:'Nova'});
@@ -165,7 +165,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.equal(part.villager.state,'indoors');
   assert.ok(part.villager.restPercent>0);
   assert.ok(part.assignment.estimatedSeconds<nap.assignment.estimatedSeconds);
-  assert.equal((await call('list_duties')).duties.length,18);
+  assert.equal((await call('list_duties')).duties.length,19);
   for(let i=0;i<600&&!p.completedCycles.sleep;i++)v.tick(w);
   assert.ok(w.tick*v.step<=nap.assignment.estimatedSeconds);
   for(let i=0;i<210;i++)v.tick(w);
@@ -181,7 +181,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   for(let i=0;i<awake.assignment.estimatedSeconds/v.step&&!p.cargo;i++)v.tick(w);
   assert.equal(p.task.job,'deliver');
   const list=await call('list_duties');
-  assert.equal(list.duties.length,18);
+  assert.equal(list.duties.length,19);
   assert.equal(list.duties.find(d=>d.id==='harvest').state,'active');
   assert.equal(list.duties.find(d=>d.id==='guard').state,'waiting');
   const queued=await call('select_duty',{wait:false,duty:'guard'});
@@ -323,7 +323,7 @@ test('a dead visitor can rejoin and abandoned HTTP sessions release their worker
   p.down=1;p.life=0;
   v.tick(w);
   assert.equal((await a.call('get_status')).villager.state,'dead');
-  assert.equal((await a.call('list_duties')).duties.length,18);
+  assert.equal((await a.call('list_duties')).duties.length,19);
   await a.call('select_duty',{duty:'sleep'},true);
   await a.call('login',{name:'Quill'});
   assert.ok(w.actors.some(b=>b.agent&&b.id!==p.id));
@@ -599,6 +599,35 @@ test('worksite ownership, optional public reasons and estimate errors follow one
   assert.equal(row.estimates,1);
   assert.equal(row.estimateErrorSeconds,Math.round((actual-start.assignment.estimatedSeconds)*10)/10);
   assert.deepEqual((await one.call('get_daily_summary',{day:'previous'})).villagers,[]);
+});
+
+test('visitors can claim one nest at night and earn food only on delivery',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Hazel'),second=await join('Fern');
+  w.timeLock.seconds=0;w.food=31;
+  const nest=w.nests[0],order={duty:'collect_eggs',wait:false};
+  const catalog=(await first.call('list_duties')).duties;
+  assert.equal(catalog.find(d=>d.id===order.duty).state,'waiting');
+  nest.eggs=4;
+  const job=(await first.call('select_duty',order)).assignment;
+  assert.equal(job.state,'active');
+  assert.equal(job.claim.site,'nest at '+nest.x);
+  const other=(await second.call('select_duty',order)).assignment;
+  assert.equal(other.state,'waiting');
+  assert.equal(other.context.nests[0].worker,'Hazel');
+  assert.equal(other.conflict.owner,'Hazel');
+  await second.call('select_duty',{duty:'sleep',wait:false});
+  for(let i=0;i<100&&!first.a.cargo;i++)run(1);
+  assert.deepEqual((await first.call('get_status')).villager.carrying,{item:'eggs',amount:3});
+  assert.equal((await first.call('get_resources')).eggsInNests,1);
+  assert.equal(w.food,31);
+  run(55);
+  const {villager}=await first.call('get_status');
+  assert.equal(villager.completedCycles.collect_eggs,1);
+  assert.equal(villager.delivered.food,3);
+  assert.ok(villager.idle);
+  assert.equal(w.food,34);
+  assert.equal(nest.eggs,1);
 });
 
 test('MCP ties a completed relight to its own wick and explains changing village totals',async t=>{
