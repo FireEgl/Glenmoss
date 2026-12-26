@@ -90,6 +90,9 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   for(const name of ['',' <name> ','Pip','Frog','A'.repeat(21)])await a.call('login',{name},true);
   const login=await a.call('login',{name:'Nova'});
   assert.equal(login.villager.state,'arriving');
+  assert.equal(login.villager.secondsUntilExhaustion,240);
+  assert.equal(login.villager.secondsUntilStarvation,300);
+  assert.ok(!('restPercent' in login.villager)&&!('hunger' in login.villager));
   assert.equal(login.villager.idle,true);
   assert.equal(login.villager.duty,'sleep');
   assert.equal(login.clock.paused,true);
@@ -119,7 +122,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   await b.call('select_duty',{duty:'constructor'},true);
   const nap=await b.call('select_duty',{wait:false,duty:'sleep'});
   assert.equal(nap.villager.resumeDuty,undefined);
-  assert.equal(nap.villager.restPercent,100);
+  assert.equal(nap.villager.secondsUntilExhaustion,240);
   assert.ok(!('sleepRecommended' in nap.villager));
   await b.call('select_duty',{duty:'guard',id:1},true);
   await b.call('select_duty',{wait:false,duty:'guard'});
@@ -164,7 +167,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   for(let i=0;i<200;i++)v.tick(w);
   const part=await call('get_status');
   assert.equal(part.villager.state,'indoors');
-  assert.ok(part.villager.restPercent>0);
+  assert.ok(part.villager.secondsUntilExhaustion>0);
   assert.ok(part.assignment.estimatedSeconds<nap.assignment.estimatedSeconds);
   assert.equal((await call('list_duties')).duties.length,19);
   for(let i=0;i<600&&!p.completedCycles.sleep;i++)v.tick(w);
@@ -174,7 +177,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.equal(asleep.villager.duty,'sleep');
   assert.equal(asleep.villager.sleeping,true);
   assert.equal(asleep.villager.idle,true);
-  assert.equal(asleep.villager.restPercent,100);
+  assert.equal(asleep.villager.secondsUntilExhaustion,240);
   assert.deepEqual(asleep.villager.completedCycles,{sleep:1});
   assert.equal(asleep.assignment.state,'active');
   assert.equal(asleep.villager.delivered.food,0);
@@ -195,7 +198,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.ok(delivered.villager.delivered.food>0);
 });
 
-test('MCP explains the rest scale, serves supper, lights one lantern and reports collapse',async t=>{
+test('MCP explains remaining seconds, serves supper, lights one lantern and reports collapse',async t=>{
   const w=v.create(3),home=w.houses[0];
   w.actors=[];w.forecast=w.nextAttack=1e6;
   v.setTimeLock(w,true);w.timeLock.seconds=0;
@@ -205,15 +208,16 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   t.after(()=>{server.close();server.closeAllConnections()});
   const {client,call}=await connect(t,'http://127.0.0.1:'+server.address().port);
   const tool=(await client.listTools()).tools.find(t=>t.name==='get_status');
-  assert.match(tool.description,/restPercent.*100.*fully rested.*0.*exhausted/);
+  assert.match(tool.description,/secondsUntilExhaustion.*secondsUntilStarvation/);
   assert.match(tool.description,/240 seconds awake.*72 seconds asleep/);
-  assert.match(tool.description,/300 seconds outdoors/);
+  assert.match(tool.description,/300 seconds.*including sleep/);
   await call('login',{name:'Juniper'});
   const a=w.actors[0];
   delete a.travel;a.x=home.x;a.rest=v.restMax/2;a.hunger=80;
   home.lantern.lit=false;
   const status=await call('get_status');
-  assert.equal(status.villager.restPercent,50);
+  assert.equal(status.villager.secondsUntilExhaustion,120);
+  assert.equal(status.villager.secondsUntilStarvation,60);
   assert.ok(!('sleepRecommended' in status.villager));
   for(const duty of ['eat_supper','light_lantern']){
     const {assignment}=await call('select_duty',{wait:false,duty});
@@ -231,7 +235,7 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   const {villager}=await call('get_status');
   assert.equal(villager.state,'incapacitated');
   assert.equal(villager.cause,'exhaustion');
-  assert.equal(villager.restPercent,0);
+  assert.equal(villager.secondsUntilExhaustion,0);
   assert.equal(villager.secondsLeft,9);
 });
 
@@ -357,6 +361,40 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
+test('visitor time left uses the duty clock, including pauses, shelter and the last tick',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Cress');
+  a.x=w.houses[0].x;a.inside=true;a.rest=v.restMax/2;a.hunger=80;
+  w.paused=true;
+  for(const speed of [1,2,5,10]){
+    w.speed=speed;
+    const {villager,duties}=await call('list_duties');
+    assert.equal(villager.secondsUntilExhaustion,120/speed);
+    assert.equal(villager.secondsUntilStarvation,60/speed);
+    assert.ok(!('restPercent' in villager)&&!('hunger' in villager));
+    assert.ok(duties.every(d=>d.estimatedSeconds>0&&!('secondsUntilExhaustion' in d)&&!('secondsUntilStarvation' in d)));
+  }
+  w.paused=false;
+  run(100);
+  const indoors=(await call('get_resources')).villager;
+  assert.equal(indoors.sleeping,true);
+  assert.ok(indoors.secondsUntilExhaustion>12);
+  assert.equal(indoors.secondsUntilStarvation,5);
+  await call('select_duty',{duty:'fight_fire',wait:false});
+  run(1);
+  const outside=(await call('get_status')).villager;
+  assert.equal(outside.state,'outside');
+  assert.equal(outside.secondsUntilStarvation,4.99);
+  run(498);
+  const last=(await call('get_status')).villager;
+  assert.equal(last.secondsUntilStarvation,0.01);
+  assert.ok(!a.down);
+  run(1);
+  const down=(await call('get_status')).villager;
+  assert.equal(down.secondsUntilStarvation,0);
+  assert.equal(down.cause,'hunger');
+});
+
 test('select_duty waits for delivery, keeps status available and observes full rest only once',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Juniper');
@@ -383,7 +421,7 @@ test('select_duty waits for delivery, keeps status available and observes full r
   for(const result of [await nap,await call('select_duty',{duty:'sleep'})]){
     assert.equal(result.outcome,'completed');
     assert.equal(result.completedDuty,'sleep');
-    assert.equal(result.villager.restPercent,100);
+    assert.equal(result.villager.secondsUntilExhaustion,240);
     assert.equal(result.villager.sleeping,true);
     assert.equal(result.villager.completedCycles.sleep,1);
   }
@@ -509,8 +547,8 @@ test('switching to a blocking result and cancelling a nap leave no duplicate not
 
 for(const stdio of [false,true]){
   const mode=stdio?'stdio':'HTTP';
-  test(mode+' returns actual meters on completion and sends a single update for a background job',{timeout:7000},async t=>{
-    const {join,run}=await manualValley(t);
+  test(mode+' returns remaining seconds on completion and sends a single update for a background job',{timeout:7000},async t=>{
+    const {w,join,run}=await manualValley(t);
     const {a,client,call}=await join('Fernley',stdio);
     const messages=completionMessages(client);
     const other=await join('Thistle');
@@ -521,9 +559,9 @@ for(const stdio of [false,true]){
     for(let i=0;i<100&&!a.completedCycles.eat_supper;i++)run(1);
     const meal=await order;
     assert.equal(meal.outcome,'completed');
-    assert.equal(meal.villager.hunger,0);
-    assert.equal(meal.villager.restPercent,Math.ceil(100*a.rest/v.restMax));
-    assert.ok(meal.villager.restPercent<50);
+    assert.equal(meal.villager.secondsUntilStarvation,300);
+    assert.equal(meal.villager.secondsUntilExhaustion,(1200-w.tick)/10);
+    const fedAt=w.tick;
     assert.equal(messages.length,0);
 
     await call('select_duty',{duty:'harvest',wait:false});
@@ -537,11 +575,11 @@ for(const stdio of [false,true]){
     assert.equal(messages[0].level,'info');
     assert.equal(messages[0].logger,'glenmoss.duty');
     assert.deepEqual(messages[0].data,{completedDuty:'harvest',
-      restPercent:Math.ceil(100*a.rest/v.restMax),hunger:Math.floor(a.hunger)});
+      secondsUntilExhaustion:(1200-w.tick)/10,secondsUntilStarvation:(3000-w.tick+fedAt)/10});
     run(500);
     await until(()=>messages.length===2);
-    assert.deepEqual(messages[1].data,{completedDuty:'sleep',restPercent:100,hunger:Math.floor(a.hunger)});
-    assert.ok(messages[1].data.hunger>messages[0].data.hunger);
+    assert.deepEqual(messages[1].data,{completedDuty:'sleep',
+      secondsUntilExhaustion:240,secondsUntilStarvation:messages[0].data.secondsUntilStarvation-50});
     run(30);
     await delay(130);
     assert.equal(messages.length,2);
@@ -564,6 +602,7 @@ for(const stdio of [false,true]){
     await until(()=>updates.length===1);
     assert.equal(updates[0].progress,20);
     assert.match(updates[0].message,/harvest.*paused/);
+    assert.match(updates[0].message,/240s until exhaustion.*300s until starvation/);
     assert.equal(updates[0].total,undefined);
     w.paused=false;w.speed=5;
     run(28);
@@ -572,6 +611,7 @@ for(const stdio of [false,true]){
     await until(()=>updates.length===2);
     assert.equal(updates[1].progress,40);
     assert.match(updates[1].message,/active.*remaining/);
+    assert.match(updates[1].message,/47\.44s until exhaustion.*59\.44s until starvation/);
     assert.ok(updates[1].total>40);
     advance(20_000);
     await until(()=>updates.length===3);
@@ -609,7 +649,8 @@ for(const stdio of [false,true]){
     await until(()=>messages.length===1);
     const done=await call('get_status');
     assert.deepEqual(messages[0].data,{completedDuty:'harvest',
-      restPercent:done.villager.restPercent,hunger:done.villager.hunger});
+      secondsUntilExhaustion:done.villager.secondsUntilExhaustion,
+      secondsUntilStarvation:done.villager.secondsUntilStarvation});
     assert.equal(done.villager.completedCycles.harvest,1);
     assert.equal(done.villager.idle,true);
   });

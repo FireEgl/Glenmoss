@@ -4,16 +4,16 @@ const GlenmossWork=(()=>{
   const step=.1,yearTicks=240,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
-  const restMax=1440,awakeSeconds=240,sleepSeconds=72,outdoorSeconds=300,indoorSeconds=500;
+  const restMax=1440,awakeSeconds=240,sleepSeconds=72,mealSeconds=300;
   const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
-  const awakeHunger=100/(outdoorSeconds/step),shelteredHunger=100/(indoorSeconds/step);
+  const hungerGain=100/(mealSeconds/step);
   // A third of a hunger point per second and fractional energy use can
   // otherwise leave a sliver at a threshold and delay collapse by a tick.
   function afterAwake(rest,ticks=1){
     return Math.max(0,Math.round((rest-ticks*restLoss)*10)/10);
   }
-  function hungerAfter(hunger,rate,ticks=1){
-    const value=Math.min(100,hunger+rate*ticks),whole=Math.round(value);
+  function hungerAfter(hunger,ticks=1){
+    const value=Math.min(100,hunger+hungerGain*ticks),whole=Math.round(value);
     return Math.abs(value-whole)<1e-9?whole:value;
   }
   const speed={
@@ -97,8 +97,8 @@ const GlenmossWork=(()=>{
     walk(drop-entrance,speed.walk);
     return ticks+workTicks.deliver;
   }
-  return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,outdoorSeconds,indoorSeconds,
-    awakeHunger,shelteredHunger,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+  return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
+    hungerGain,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,walkTicks,travelTicks};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWork;

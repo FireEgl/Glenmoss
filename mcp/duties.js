@@ -35,7 +35,7 @@ function mineTicks(w,a,t,delay=0){
   });
 }
 function afterTravel(a,x,ticks){
-  return {...a,x,rest:Work.afterAwake(a.rest,ticks),hunger:Work.hungerAfter(a.hunger,v.awakeHunger,ticks)};
+  return {...a,x,rest:Work.afterAwake(a.rest,ticks),hunger:Work.hungerAfter(a.hunger,ticks)};
 }
 function duration(w,a,id,t,hauling,delay=0){
   // A new arrival walks to the edge before switching to the job's pace.

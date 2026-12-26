@@ -2,7 +2,7 @@
 const Glenmoss = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,yearTicks,visitorAge,walkingPace,speed,workTicks,dutyJobs,exclusive,siteTask}=Work;
-  const {restMax,restLoss,awakeHunger,shelteredHunger}=Work;
+  const {restMax,restLoss}=Work;
   const hour=9,edge=610;
   // The camera never sees past these banks, even in whole-valley mode.
   // Leave space beyond them for the widest monster sprite and its glow.
@@ -777,7 +777,7 @@ const Glenmoss = (() => {
       travel:(distance,rate)=>Work.walkTicks(distance,rate,a.age)
     });
     const budget=Math.max(65/step,trip+workTicks.eat+10);
-    if(a.rest<=budget*restLoss||a.hunger>60||a.hunger+budget*awakeHunger>=100)return false;
+    if(a.rest<=budget*restLoss||a.hunger>60||Work.hungerAfter(a.hunger,budget)>=100)return false;
     a.task=task;
     return true;
   }
@@ -3140,7 +3140,7 @@ const Glenmoss = (() => {
         if(!a.down){
           if(a.task?.phase!=='collapse'&&(a.hunger>=100||a.rest===0))
             knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
-          else a.hunger=Work.hungerAfter(a.hunger,a.inside||a.camping?shelteredHunger:awakeHunger);
+          else a.hunger=Work.hungerAfter(a.hunger);
         }
         worker(w,a);
         updateNeeds(w,a);
@@ -3160,7 +3160,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    restLoss,awakeHunger,shelteredHunger,
+    restLoss,
     aidTicks,funeralQuiet,funeralGather,suitableSite,projectCost,canReachPatient,clearProcession,
     create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();

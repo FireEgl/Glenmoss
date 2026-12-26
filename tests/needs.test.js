@@ -175,19 +175,37 @@ test('a full rest bar lasts exactly 240 seconds awake at normal speed',()=>{
   assert.equal(a.downCause,'exhaustion');
 });
 
-test('starvation takes exactly 300 seconds outdoors if rested and 500 seconds in shelter',()=>{
+test('a full meal lasts exactly 300 seconds outdoors or asleep in a cottage',()=>{
   for(const inside of [false,true]){
     const w=quiet(),a=v.joinVillage(w,'Maple');
     w.actors=[a];delete a.travel;a.x=w.houses[0].x;a.inside=inside;
     if(!inside)v.selectDuty(w,a,'fight_fire');
     run(w,1500);
     if(!inside)a.rest=v.restMax; // isolate hunger from the shorter exhaustion timer
-    run(w,(inside?5000:3000)-1501);
+    assert.equal(a.hunger,50);
+    assert.equal(!!a.inside,inside);
+    run(w,1499);
     assert.ok(!a.down&&a.hunger<100);
     v.tick(w);
     assert.equal(a.hunger,100);
     assert.equal(a.downCause,'hunger');
   }
+});
+
+test('sheltered residents still eat on their own, and an outdoor nap uses the same hunger rate',()=>{
+  const w=quiet(),a=w.actors[0];
+  w.actors=[a];w.timeLock.seconds=0;
+  a.x=w.houses[0].x;a.hunger=55;a.rest=60;
+  run(w,1);
+  assert.ok(a.inside&&!a.down);
+  assert.equal(w.food,9);
+  assert.equal(a.hunger,0);
+  run(w,30);
+  assert.equal(a.hunger,1);
+  w.houses[0].build=0;
+  run(w,30);
+  assert.ok(a.camping);
+  assert.equal(a.hunger,2);
 });
 
 test('existing saves keep their rest percentage and a full refill still takes 72 seconds',()=>{

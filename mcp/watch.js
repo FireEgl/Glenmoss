@@ -2,6 +2,7 @@
 const {performance}=require('node:perf_hooks');
 const v=require('../src/world');
 const duties=require('./duties');
+const needs=require('./needs');
 
 // The simulation already advances independently. Observe its actual cycle
 // counters, even when a visitor spends much longer than estimated on a job.
@@ -46,9 +47,10 @@ function watchDuty(w,a,request,reply){
     const seconds=Math.round(elapsed()/1000),active=job.state==='active'&&!a.fear;
     const state=w.paused?'paused':a.fear?'taking cover':job.state;
     const duty=job.activity?requestedDuty+' / '+job.activity:requestedDuty;
+    const {secondsUntilExhaustion,secondsUntilStarvation}=needs(w,a);
     const message=[duty,state,a.action,...(a.conflict?[a.conflict.site+' claimed by '+a.conflict.owner]:[]),seconds+'s elapsed',
       ...(active?['~'+job.estimatedSeconds+'s remaining']:[]),
-      Math.ceil(100*a.rest/v.restMax)+'% rest',Math.floor(a.hunger)+'% hunger'].join(' · ');
+      secondsUntilExhaustion+'s until exhaustion while awake',secondsUntilStarvation+'s until starvation'].join(' · ');
     try{
       await notify({progress:seconds,...(active?{total:seconds+job.estimatedSeconds}:{}),message});
     }catch{finish('disconnected')}

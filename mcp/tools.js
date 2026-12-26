@@ -3,20 +3,21 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
-const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,outdoorSeconds,indoorSeconds}=require('../src/work');
+const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
+const needs=require('./needs');
 const watchDuty=require('./watch');
 
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
-  'Check outcome and completedDuty. Read villager.restPercent and villager.hunger directly from the result. No extra status call is needed. '+
+  'Check outcome and completedDuty. Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
-  'restPercent is energy remaining (100 fully rested, 0 exhausted). Hunger grows even during sleep. At 0 rest or 100 hunger, someone else must rescue you. '+
+  'Sleep restores awake time. Time until starvation decreases even during sleep. At zero on either timer you collapse and need rescue. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
   'Use get_daily_summary for individual results. A short optional reason on select_duty is visible to viewers. '+
@@ -27,13 +28,13 @@ const tools={
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
-    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Each includes estimatedSeconds per cycle at current speed, excluding pauses and unpredictable waits. Waiting duties can still be selected.',
+    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. Estimates exclude pauses and unpredictable waits. Waiting duties can still be selected.',
     readOnly:true
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including time waiting for a worksite or an unpaused world. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
-      'On success read completedDuty, villager.restPercent and villager.hunger from the result. '+
+      'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
@@ -57,9 +58,9 @@ const tools={
   },
   get_status:{
     description:'Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
-      'restPercent is remaining energy from 100 (fully rested) to 0 (exhausted). At 1× it drains in '+awakeSeconds+' seconds awake and refills in '+sleepSeconds+' seconds asleep. '+
-      'Hunger ranges from 0 (fed) to 100 (starving). At 1× going from fed to starving takes '+outdoorSeconds+' seconds outdoors or underground, or '+indoorSeconds+' seconds indoors, including sleep. '+
-      'At 0 rest or 100 hunger, the villager collapses and needs rescue. If dead, login again.',
+      'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
+      'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
+      'Zero means collapse and rescue is needed. If dead, login again.',
     readOnly:true
   },
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
@@ -104,9 +105,6 @@ function events(w,{after,limit=6,category='all'}={}){
   return {events:page,nextAfter:kept.length>limit?page.at(-1).id:last,
     ...(after!==undefined&&after<last-w.events.length?{truncated:true}:{})};
 }
-function needs(a){
-  return {restPercent:Math.ceil(100*a.rest/v.restMax),hunger:Math.floor(a.hunger)};
-}
 function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
@@ -114,7 +112,7 @@ function status(a,w){
     ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
-    ...needs(a),
+    ...needs(w,a),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
     sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
@@ -136,7 +134,7 @@ function villageSession(getWorld){
     const watch=watchDuty(w,visitor,null,({completedDuty})=>{
       background.delete(duty);
       if(!completedDuty)return;
-      const data={completedDuty,...needs(visitor)};
+      const data={completedDuty,...needs(w,visitor)};
       server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
         .catch(err=>console.error('MCP completion message failed:',err.message));
     });

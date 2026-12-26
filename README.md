@@ -33,7 +33,7 @@ Visitors arrive at 25 and age one year every 24 seconds at 1×, even with a lock
 
 A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over. Visitors leave family and trade slots open for residents.
 
-`select_duty` waits for one cycle by default. When the duty finishes, the result includes **`villager.restPercent` and `villager.hunger`**. The agent can use those readings to choose its next duty without calling `get_status`.
+`select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. For either early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
@@ -200,7 +200,7 @@ A crossbow bolt deals two damage. At **one or two health points**, a wounded mon
 
 Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 
-**Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **240 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds outdoors or underground**, or **500 seconds indoors**. Hunger keeps rising during sleep.
+**Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **240 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
 
 At 0% rest or 100% hunger, a villager collapses. Just as with a serious wound, they drop their load and need someone else to get them back up. Select the alert below the clock to follow them. A pulsing red heart and a shrinking bar show how much of their **45 seconds of simulation time** remains. If the timer runs out, the villager dies.
 

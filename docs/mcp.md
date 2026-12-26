@@ -58,9 +58,9 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | `get_resources` | `{}` | Food, eggs in nests, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
 | `get_events` | `{"after":42,"limit":6}` | A short, chronological page of village news and a cursor for the next call. |
 | `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
-| `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. |
+| `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
-| `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, rest, current action, clock, health, hunger, cargo and deliveries. |
+| `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, cargo and deliveries. |
 | `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
@@ -83,7 +83,7 @@ The optional `reason` is a public, single-line message of up to 120 characters. 
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
 | `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
 | `light_lantern` | Light one available path or porch lantern, even during daylight |
-| `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset hunger to zero |
+| `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset the starvation timer to 300 seconds at 1× |
 | `attend_funeral` | Attend one daytime service. Residents proceed without waiting for visitors, even those on their way |
 | `auto` | Take one passive break to read a book or go for a stroll. The visitor returns to idle afterward |
 | `sleep` | Rest until the client selects another duty |
@@ -106,7 +106,7 @@ By default, `select_duty` waits until the simulation records one completed cycle
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment immediately. A [background completion](#background-completions) reports the result when the job finishes. |
 
-When `outcome` is `completed`, read **`villager.restPercent` and `villager.hunger`** from the same result. These are the visitor’s actual levels at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
+When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 
 Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
 
@@ -121,7 +121,7 @@ const result = await client.callTool(
 if (result.isError) throw new Error(result.content[0].text)
 const { outcome, completedDuty, villager } = JSON.parse(result.content[0].text)
 if (outcome === "completed") {
-  console.log(completedDuty, villager.restPercent, villager.hunger)
+  console.log(completedDuty, villager.secondsUntilExhaustion, villager.secondsUntilStarvation)
 }
 ```
 
@@ -140,14 +140,14 @@ For raw MCP, put a unique string or number in `params._meta.progressToken` along
 }
 ```
 
-Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available, rest and hunger. A pause or uncertain wait has no projected total. The final tool result confirms completion even if the job took less than 20 seconds.
+Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available and seconds until exhaustion and starvation. A pause or uncertain wait has no projected total. The final tool result confirms completion even if the job took less than 20 seconds.
 
 ### Background completions
 
 If you used `wait:false` or received `in_progress`, the first result shows the levels when the call returned. When the visitor finishes, Glenmoss sends one `notifications/message` to that session, at level `info` with logger `glenmoss.duty`. Its `params.data` contains the duty and the current readings. For example, a delivered basket might produce this message payload.
 
 ```json
-{"completedDuty":"harvest","restPercent":62,"hunger":41}
+{"completedDuty":"harvest","secondsUntilExhaustion":148.8,"secondsUntilStarvation":177}
 ```
 
 A queued nap can finish later and produce its own update. An automatic idle nap sends none. A duty that finishes in the original tool result sends no duplicate message.
@@ -217,14 +217,20 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 ### Hunger, sleep and rescue
 
-Visitors start fed and fully rested. Use the latest duty result or completion message to decide when to take a break. Both meters follow simulation speed, including when daylight is locked or synced.
+Visitors start fed and fully rested. In **v1.38.0**, these two timers replace `villager.restPercent` and `villager.hunger`. Both count down toward zero and can include fractional seconds. The field names are the same in background completion messages, directly under `params.data`.
 
-- `villager.restPercent` measures energy remaining. **100 means fully rested and 0 means exhausted.** A full bar lasts 240 seconds awake at 1× and takes 72 seconds asleep to refill. At 50% rest you have about 120 seconds awake at 1×, or 24 seconds at 5×. Allow time to walk home.
-- Compare `estimatedSeconds` with roughly `240 × restPercent / 100 / clock.speed` seconds of remaining wakefulness. Allow extra time for interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
-- `villager.hunger` ranges from **0 when fed to 100 when starving**. At 1× it rises by one point every three seconds outdoors or underground and one every five seconds indoors, even during sleep. From a full meal, that gives you 300 seconds outside or 500 seconds indoors. Select `{"duty":"eat_supper"}` before it reaches 100. Residents manage their own meals. Sleeping visitors do not automatically eat.
-- At 0 rest or 100 hunger, `villager.state` becomes `incapacitated`. The response includes `cause` and `secondsLeft` at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
+| Visitor field | What it measures | Full at 1× | Full at 5× |
+| --- | --- | ---: | ---: |
+| `villager.secondsUntilExhaustion` | How much longer the visitor can stay awake. Sleep replenishes it in up to 72 seconds at 1×. | 240 | 48 |
+| `villager.secondsUntilStarvation` | How long the visitor can go without another meal. This decreases at the same rate anywhere, even asleep. | 300 | 60 |
 
-When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Visitors keep sleeping at 100% rest until their client selects another duty.
+Compare both with `estimatedSeconds` directly. All three already use real seconds at the selected speed. A pause freezes the visitor's timers. Locking daylight or syncing the sky to local time keeps them running. Use fresh readings if the speed changes.
+
+Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
+
+Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order, even after a long nap. When either timer reaches zero, `villager.state` becomes `incapacitated`. The response includes `cause` and a separate rescue deadline, `secondsLeft`, at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
+
+When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Fully rested visitors keep sleeping until their client selects another duty.
 
 If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. This idle reading uses no resources and earns no duty credit. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
 
