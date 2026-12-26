@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121d23">
+<title>Glenmoss · The river village</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="src/3d/style.css">
+</head>
+<body>
+<canvas id="valley" aria-label="An interactive 3D study of Glenmoss, a wooded village by a waterfall" tabindex="0"></canvas>
+<img id="materials" hidden alt="" src="assets/highlands.webp">
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="crest" viewBox="0 0 40 52"><path d="M20 1 38 26 20 51 2 26Z M20 8v33M14 23l6-8 6 8M11 31l9-12 9 12M10 37l10-13 10 13M14 39l6-5 6 5"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8z"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M1 12Q12-3 23 12 12 27 1 12Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M1 12h3m16 0h3M12 1v3m0 16v3M4 4l2.5 2.5m11 11L20 20M4 20l2.5-2.5m11-11L20 4"/></symbol>
+  <symbol id="leaf" viewBox="0 0 24 24"><path d="M5 18C.5 6 15 6 20 3c0 11-4 19-15 15ZM2 22l12-12"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9 9c0-5 7-5 7-1 0 3-4 3-4 6m0 3v.5"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="turn" viewBox="0 0 24 24"><path d="M7 17C0 16-1 9 9 8q14-1 13 5c0 3-4 5-10 5m4-4-4 4 4 4M10 4l2-2 2 2"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7M5 9v12h5v-6h4v6h5V9"/></symbol>
+</svg>
+<header class="hud">
+  <div class="brand"><svg aria-hidden="true"><use href="#crest"/></svg><h1>Glenmoss</h1></div>
+  <output id="fps" hidden aria-label="Rendered frames per second"></output>
+  <div class="bar selectors">
+    <label><svg><use href="#leaf"/></svg>
+      <select aria-label="Season" id="season"><option>Spring</option><option>Summer</option><option>Autumn</option><option selected>Winter</option></select>
+      <svg class="down"><use href="#arrow"/></svg>
+    </label>
+    <label><svg><use href="#sun"/></svg>
+      <select aria-label="Lighting" id="light"><option>Day</option><option selected>Dusk</option><option>Moonlight</option></select>
+      <svg class="down"><use href="#arrow"/></svg>
+    </label>
+  </div>
+</header>
+<footer class="hud">
+  <div class="bar tools">
+    <button id="motion" title="Pause animation (Space)" aria-label="Pause animation"><svg><use href="#pause"/></svg></button>
+    <button id="how" title="Camera controls (?)" aria-label="Camera controls"><svg><use href="#help"/></svg></button>
+    <button id="hide" title="Hide controls (H)" aria-label="Hide controls"><svg><use href="#eye"/></svg></button>
+    <button id="expand" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen"><svg><use href="#full"/></svg></button>
+  </div>
+  <nav class="bar" aria-label="Viewpoints">
+    <button data-view="village" aria-pressed="true">Bridge</button>
+    <button data-view="cottages">Cottages</button>
+    <button data-view="garden">Garden</button>
+    <button data-view="mill">Mill</button>
+    <button data-view="valley">Valley</button>
+  </nav>
+  <div class="bar camera">
+    <button id="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+    <button id="home" title="Reset camera (Home)" aria-label="Reset camera"><svg><use href="#reset"/></svg></button>
+    <button id="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <button id="orbit" title="Orbit village (O)" aria-label="Orbit village" aria-pressed="false"><svg><use href="#turn"/></svg></button>
+  </div>
+</footer>
+<button id="show" hidden title="Show controls (H)" aria-label="Show controls"><svg><use href="#eye"/></svg></button>
+<dialog>
+  <button id="close" aria-label="Close">×</button>
+  <h2>Exploring Glenmoss</h2>
+  <p>Explore the village before the villagers move in. Your saved world stays untouched.</p>
+  <dl>
+    <dt>Pan</dt><dd>Drag or use arrow keys</dd>
+    <dt>Turn and tilt</dt><dd>Right-drag, Shift-drag or use two fingers</dd>
+    <dt>Zoom</dt><dd>Scroll, pinch or use + and −</dd>
+    <dt>Orbit</dt><dd>Q and E to turn, O for auto orbit</dd>
+    <dt>Frame rate</dt><dd>P to show or hide rendered FPS</dd>
+    <dt>Reset</dt><dd>Home or select a viewpoint</dd>
+    <dt>Hide controls</dt><dd>H, then tap anywhere to restore</dd>
+  </dl>
+</dialog>
+<div id="status" role="status">Preparing the valley…</div>
+<noscript>Enable JavaScript to explore Glenmoss.</noscript>
+<script src="assets/three.min.js"></script>
+<script src="src/work.js"></script>
+<script src="src/world.js"></script>
+<script src="src/3d/mesh.js"></script>
+<script src="src/3d/layout.js"></script>
+<script src="src/3d/land.js"></script>
+<script src="src/3d/village.js"></script>
+<script src="src/3d/details.js"></script>
+<script src="src/3d/gpu.js"></script>
+<script src="src/3d/preview.js"></script>
+</body>
+</html>

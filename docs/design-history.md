@@ -225,3 +225,9 @@ The renderer follows the simulation’s existing season, whether it comes from t
 Removing winter crops exposed a problem on long nights. Migrating animals often sleep near the banks, outside the old central hunting area. When stores run low on an extended winter night, rangers can now hunt close game anywhere along the patrol. The [night tests](../tests/time-lock.test.js) cover the range and food limits.
 
 The timber gables used to rise above their chimneys. They now share the stone cottages’ lower pitch. The loft, rafters, roof snow and lighting follow the same profile throughout construction. Each cottage retains its original wall materials and window placement along the frontage. The [Highlands tests](../tests/highlands.test.js) compare the gables and chimney caps of all six styles.
+
+## Exploring a third dimension
+
+**Experimental village study after 1.40.0.** The first 3D concept paintings suggested a wooded settlement viewed from above. Early renders made the houses look like miniatures. To judge the actual result before committing to character models and animation, the [Three.js study](experiment-3d.md) uses a perspective camera, individual rooflines, shaded tree cover, warm lanterns and a closer look from the lane. The wider winter view keeps the geography of the concept. The mine stays above ground in the study.
+
+The 16 scattered crop plots become one fenced garden with a well. Grouping the fields changes travel times, work estimates and the balance of food supplies. For the visual review the new layout exists only in a temporary village. The original renderer, saves, travel rules, visitors and seeded scenarios stay intact. [The study tests](../tests/village-3d.test.js) check the positions, simultaneous reservations, camera basis, river channel, animation geometry and offline bundle. Character work and integration with the simulation await approval of the village.

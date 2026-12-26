@@ -7,7 +7,9 @@
     "start": "node server.js",
     "mcp": "node server.js --mcp",
     "test": "node --test tests/*.test.js",
-    "build": "node bundle.js"
+    "build": "node bundle.js",
+    "build:3d": "node bundle3d.js",
+    "preview:3d": "node bundle3d.js --serve"
   },
   "engines": {
     "node": ">=18"

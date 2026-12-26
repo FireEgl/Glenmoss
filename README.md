@@ -1,5 +1,7 @@
 # Glenmoss
 
+**Experimental 3D village** · Download [Glenmoss-3D.html](Glenmoss-3D.html) and open it locally in a WebGL 2 browser, or run `npm run preview:3d`. This [environment study](docs/experiment-3d.md) lets you explore the village in four seasons before character work begins. The commands and features below still refer to the original 2D simulation.
+
 Glenmoss is a pixel-art life simulator for Node.js and the browser. Villagers grow food, build cottages, raise families and defend the valley from monsters. Follow one inhabitant, explore the mine or leave the valley running in a small window.
 
 ![Villagers setting off fireworks above Glenmoss on Day 100](docs/glenmoss.png)
