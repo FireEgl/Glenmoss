@@ -9,6 +9,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js');
+const {LoggingMessageNotificationSchema}=require('@modelcontextprotocol/sdk/types.js');
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
@@ -477,8 +478,76 @@ test('string and zero progress tokens are echoed and cancellation closes only th
   }
 });
 
+function completionMessages(client){
+  const messages=[];
+  client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>messages.push(params));
+  return messages;
+}
+
+test('switching to a blocking result and cancelling a nap leave no duplicate notices',{timeout:5000},async t=>{
+  const {join,run}=await manualValley(t);
+  const {a,client,call}=await join('Moss');
+  const messages=completionMessages(client);
+  const advance=dutyClock(t);
+  await call('select_duty',{duty:'sleep',wait:false});
+  await call('select_duty',{duty:'eat_supper',wait:false});
+  const meal=call('select_duty',{duty:'eat_supper',reason:'Stay for supper'});
+  await until(()=>a.order?.reason==='Stay for supper');
+  // Even if an automatic nap finishes before the next timer, it is not
+  // the explicit sleep order that the client cancelled.
+  run(500);advance(100);
+  assert.equal((await meal).completedDuty,'eat_supper');
+  assert.equal(a.completedCycles.sleep,1);
+  await call('select_duty',{duty:'sleep',wait:false});
+  advance(200);
+  // A later notice serves as a barrier on the same notification stream.
+  await call('select_duty',{duty:'guard',wait:false});
+  run(300);advance(100);
+  await until(()=>messages.length>0);
+  assert.deepEqual(messages.map(m=>m.data.completedDuty),['guard']);
+});
+
 for(const stdio of [false,true]){
   const mode=stdio?'stdio':'HTTP';
+  test(mode+' returns actual meters on completion and sends a single update for a background job',{timeout:7000},async t=>{
+    const {join,run}=await manualValley(t);
+    const {a,client,call}=await join('Fernley',stdio);
+    const messages=completionMessages(client);
+    const other=await join('Thistle');
+    const others=completionMessages(other.client);
+    a.rest=v.restMax/2;a.hunger=66;
+    const order=call('select_duty',{duty:'eat_supper'});
+    await until(()=>a.duty==='eat_supper');
+    for(let i=0;i<100&&!a.completedCycles.eat_supper;i++)run(1);
+    const meal=await order;
+    assert.equal(meal.outcome,'completed');
+    assert.equal(meal.villager.hunger,0);
+    assert.equal(meal.villager.restPercent,Math.ceil(100*a.rest/v.restMax));
+    assert.ok(meal.villager.restPercent<50);
+    assert.equal(messages.length,0);
+
+    await call('select_duty',{duty:'harvest',wait:false});
+    for(let i=0;i<150&&!a.cargo;i++)run(1);
+    assert.ok(a.cargo);
+    // The queued nap must not discard the delivery update.
+    await call('select_duty',{duty:'sleep',wait:false});
+    assert.equal(messages.length,0);
+    for(let i=0;i<150&&a.cargo;i++)run(1);
+    await until(()=>messages.length===1);
+    assert.equal(messages[0].level,'info');
+    assert.equal(messages[0].logger,'glenmoss.duty');
+    assert.deepEqual(messages[0].data,{completedDuty:'harvest',
+      restPercent:Math.ceil(100*a.rest/v.restMax),hunger:Math.floor(a.hunger)});
+    run(500);
+    await until(()=>messages.length===2);
+    assert.deepEqual(messages[1].data,{completedDuty:'sleep',restPercent:100,hunger:Math.floor(a.hunger)});
+    assert.ok(messages[1].data.hunger>messages[0].data.hunger);
+    run(30);
+    await delay(130);
+    assert.equal(messages.length,2);
+    assert.deepEqual(others,[]);
+  });
+
   test(mode+' streams live progress every 20 real seconds only to the requesting call',{timeout:6000},async t=>{
     const {w,join,run}=await manualValley(t);
     const {a,client,call}=await join('Mae',stdio);
@@ -520,7 +589,8 @@ for(const stdio of [false,true]){
 
   test(mode+' without a progress token returns after 50s and leaves the job running',{timeout:6000},async t=>{
     const {w,join,run}=await manualValley(t);
-    const {a,call}=await join('Skye',stdio);
+    const {a,client,call}=await join('Skye',stdio);
+    const messages=completionMessages(client);
     const advance=dutyClock(t);
     w.paused=true;
     const order=call('select_duty',{duty:'harvest'});
@@ -533,8 +603,13 @@ for(const stdio of [false,true]){
     assert.equal(result.assignment.id,'harvest');
     assert.equal(result.clock.paused,true);
     w.paused=false;
+    assert.equal(messages.length,0);
     run(120);
+    advance(100);
+    await until(()=>messages.length===1);
     const done=await call('get_status');
+    assert.deepEqual(messages[0].data,{completedDuty:'harvest',
+      restPercent:done.villager.restPercent,hunger:done.villager.hunger});
     assert.equal(done.villager.completedCycles.harvest,1);
     assert.equal(done.villager.idle,true);
   });

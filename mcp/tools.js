@@ -10,7 +10,8 @@ const watchDuty=require('./watch');
 const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
-  'Check outcome and completedDuty. Use wait:false to return immediately, then get_status to check completedCycles. '+
+  'Check outcome and completedDuty. Read villager.restPercent and villager.hunger directly from the result. No extra status call is needed. '+
+  'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
@@ -32,7 +33,8 @@ const tools={
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including time waiting for a worksite or an unpaused world. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
-      'Check get_status before repeating an order. Returns outcome, completedDuty and current status. '+
+      'On success read completedDuty, villager.restPercent and villager.hunger from the result. '+
+      'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       reason:z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u)
@@ -63,7 +65,7 @@ const tools={
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
 };
 function serverFor(call){
-  const server=new McpServer({name:'glenmoss',version},{instructions});
+  const server=new McpServer({name:'glenmoss',version},{instructions,capabilities:{logging:{}}});
   for(const [name,spec] of Object.entries(tools)){
     server.registerTool(name,{
       description:spec.description,inputSchema:z.strictObject(spec.input||{}),
@@ -102,6 +104,9 @@ function events(w,{after,limit=6,category='all'}={}){
   return {events:page,nextAfter:kept.length>limit?page.at(-1).id:last,
     ...(after!==undefined&&after<last-w.events.length?{truncated:true}:{})};
 }
+function needs(a){
+  return {restPercent:Math.ceil(100*a.rest/v.restMax),hunger:Math.floor(a.hunger)};
+}
 function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
@@ -109,11 +114,11 @@ function status(a,w){
     ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
-    restPercent:Math.ceil(100*a.rest/v.restMax),
+    ...needs(a),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
     sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
-    health:Math.round(a.life*10)/10,maxHealth:10,hunger:Math.floor(a.hunger),
+    health:Math.round(a.life*10)/10,maxHealth:10,
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
     cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
@@ -122,8 +127,24 @@ function status(a,w){
 // display name, both visible in the viewer, is a credential.
 function villageSession(getWorld){
   let visitor,pending;
+  // A client can have a delivery in flight and another duty queued. Report
+  // each explicit order once, only to its own session, after actual credit.
+  const background=new Map();
+  function notifyOnCompletion(w){
+    const {duty}=visitor;
+    if(duty==='sleep'&&visitor.rested&&visitor.inside&&visitor.rest===v.restMax)return;
+    const watch=watchDuty(w,visitor,null,({completedDuty})=>{
+      background.delete(duty);
+      if(!completedDuty)return;
+      const data={completedDuty,...needs(visitor)};
+      server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
+        .catch(err=>console.error('MCP completion message failed:',err.message));
+    });
+    background.set(duty,watch);
+  }
   function leave(){
     pending?.finish('logged_out');
+    for(const watch of background.values())watch.finish('logged_out');
     if(visitor&&!visitor.dead)v.leaveVillage(getWorld(),visitor);
     visitor=null;
   }
@@ -137,6 +158,7 @@ function villageSession(getWorld){
       return reply({clock,villager:status(visitor,w),...extra});
     };
     pending?.check();
+    for(const watch of background.values())watch.check();
     if(name==='get_events')return reply(events(w,args));
     if(name==='get_daily_summary'){
       const report=v.dailySummary(w,args.day==='previous');
@@ -166,16 +188,26 @@ function villageSession(getWorld){
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
     pending?.finish('reassigned');
+    // A repeat can switch from a background order to waiting for its result.
+    background.get(args.duty)?.finish('reassigned');
     v.selectDuty(w,visitor,args.duty);
+    // Stop replaced orders now, before an unrelated idle nap can earn credit.
+    for(const watch of background.values())watch.check();
     const selected=assignment();
     if(!visitor.rested||visitor.rest<v.restMax){
       visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
       visitor.order.reason=args.reason;
     }
-    if(args.wait===false)return result({assignment:selected});
+    if(args.wait===false){
+      notifyOnCompletion(w);
+      return result({assignment:selected});
+    }
     return new Promise(resolve=>{
       pending=watchDuty(w,visitor,request,report=>{
         pending=null;
+        // A reassigned order can still owe a delivery. The check after
+        // selectDuty keeps that watch only while its trip is in progress.
+        if(report.outcome==='in_progress'||report.outcome==='reassigned')notifyOnCompletion(w);
         // The SDK suppresses the response to a cancelled request, so there
         // will be no final event to close the HTTP response stream for us.
         if(report.outcome==='cancelled')server.server.transport?.closeSSEStream?.(request.requestId);

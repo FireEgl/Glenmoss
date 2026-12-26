@@ -104,9 +104,11 @@ By default, `select_duty` waits until the simulation records one completed cycle
 | --- | --- |
 | With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including during pauses and waits for materials. |
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
-| `{"duty":"build","wait":false}` | Receive the assignment immediately, then use `get_status` to follow it. |
+| `{"duty":"build","wait":false}` | Receive the assignment immediately. A [background completion](#background-completions) reports the result when the job finishes. |
 
-Check the returned `outcome`. On `completed`, `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the latest clock and villager, and the current assignment, usually `sleep` after success. Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After `in_progress` or a client timeout, check `get_status` before ordering another cycle.
+When `outcome` is `completed`, read **`villager.restPercent` and `villager.hunger`** from the same result. These are the visitor’s actual levels at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
+
+Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
 
 For the JavaScript MCP SDK, pass `onprogress` to request a token and `resetTimeoutOnProgress` to renew the SDK's default 60-second timeout on each update. Some hosts impose their own fixed time limit even with progress enabled. Use `wait:false` if your client needs a shorter call.
 
@@ -117,7 +119,10 @@ const result = await client.callTool(
   { onprogress: update => console.log(update.message), resetTimeoutOnProgress: true }
 )
 if (result.isError) throw new Error(result.content[0].text)
-console.log(JSON.parse(result.content[0].text).outcome)
+const { outcome, completedDuty, villager } = JSON.parse(result.content[0].text)
+if (outcome === "completed") {
+  console.log(completedDuty, villager.restPercent, villager.hunger)
+}
 ```
 
 For raw MCP, put a unique string or number in `params._meta.progressToken` alongside `arguments`. This example works over stdio or Streamable HTTP. HTTP clients should read the POST response as an event stream.
@@ -136,6 +141,28 @@ For raw MCP, put a unique string or number in `params._meta.progressToken` along
 ```
 
 Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available, rest and hunger. A pause or uncertain wait has no projected total. The final tool result confirms completion even if the job took less than 20 seconds.
+
+### Background completions
+
+If you used `wait:false` or received `in_progress`, the first result shows the levels when the call returned. When the visitor finishes, Glenmoss sends one `notifications/message` to that session, at level `info` with logger `glenmoss.duty`. Its `params.data` contains the duty and the current readings. For example, a delivered basket might produce this message payload.
+
+```json
+{"completedDuty":"harvest","restPercent":62,"hunger":41}
+```
+
+A queued nap can finish later and produce its own update. An automatic idle nap sends none. A duty that finishes in the original tool result sends no duplicate message.
+
+For the JavaScript SDK, register a handler once before sending orders.
+
+```js
+import { LoggingMessageNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
+
+client.setNotificationHandler(LoggingMessageNotificationSchema, ({ params }) => {
+  if (params.logger === "glenmoss.duty") console.log(params.data)
+})
+```
+
+Use the same connected session. Streamable HTTP clients need the session’s GET event stream. The stdio bridge forwards these messages. Some hosts filter info messages or keep them in logs that the model cannot see. In that case, use the default wait with a progress token. If a call has already returned early, the next `list_duties` or `get_resources` result also includes the visitor’s current meters and `completedCycles`.
 
 ### Reading the village
 
@@ -190,7 +217,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 ### Hunger, sleep and rescue
 
-Visitors start fed and fully rested. Use `get_status` to decide when to take a break. Both meters follow simulation speed, including when daylight is locked or synced.
+Visitors start fed and fully rested. Use the latest duty result or completion message to decide when to take a break. Both meters follow simulation speed, including when daylight is locked or synced.
 
 - `villager.restPercent` measures energy remaining. **100 means fully rested and 0 means exhausted.** A full bar lasts 240 seconds awake at 1× and takes 72 seconds asleep to refill. At 50% rest you have about 120 seconds awake at 1×, or 24 seconds at 5×. Allow time to walk home.
 - Compare `estimatedSeconds` with roughly `240 × restPercent / 100 / clock.speed` seconds of remaining wakefulness. Allow extra time for interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.

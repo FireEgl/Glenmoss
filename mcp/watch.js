@@ -5,7 +5,10 @@ const duties=require('./duties');
 
 // The simulation already advances independently. Observe its actual cycle
 // counters, even when a visitor spends much longer than estimated on a job.
-function watchDuty(w,a,{requestId,signal,notify},reply){
+// After an early reply, keep observing the cycle without a request, timeout
+// or progress token. A session notification can still report its completion.
+function watchDuty(w,a,request,reply){
+  const {requestId,signal,notify}=request||{};
   const requestedDuty=a.duty,before=a.completedCycles[requestedDuty]||0,start=performance.now();
   const elapsed=()=>performance.now()-start;
   let finished=false;
@@ -14,21 +17,25 @@ function watchDuty(w,a,{requestId,signal,notify},reply){
     finished=true;
     clearInterval(checkTimer);
     clearInterval(progressTimer);
-    signal.removeEventListener('abort',cancel);
+    signal?.removeEventListener('abort',cancel);
     reply({outcome,requestedDuty,completedDuty,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');
   function check(){
     if(finished)return;
-    if(signal.aborted)return cancel();
+    if(signal?.aborted)return cancel();
     if(a.dead)return finish('dead');
     const credited=a.completedCycles[requestedDuty]>before;
     const rested=requestedDuty==='sleep'&&a.rested&&a.inside&&a.rest===v.restMax;
     if(credited||rested)return finish('completed',requestedDuty);
     if(a.down)return finish(a.downCause?'incapacitated':'wounded');
-    if(a.duty!==requestedDuty)return finish('interrupted');
+    // A new order can queue behind a load already in transit. Only that
+    // delivery (including a miner still underground) survives reassignment.
+    const hauling=a.cargo?.duty===requestedDuty||
+      requestedDuty==='mine'&&a.task?.job==='mine'&&a.task.phase!=='approach';
+    if(a.duty!==requestedDuty&&!hauling)return finish('interrupted');
     // Tokenless clients cannot use progress to extend the common 60s timeout.
-    if(!notify&&elapsed()>=50_000)finish('in_progress');
+    if(request&&!notify&&elapsed()>=50_000)finish('in_progress');
   }
   async function progress(){
     check();
@@ -47,8 +54,10 @@ function watchDuty(w,a,{requestId,signal,notify},reply){
     }catch{finish('disconnected')}
   }
   const checkTimer=setInterval(check,100);
+  // A background order must not keep a stopped server alive.
+  if(!request)checkTimer.unref?.();
   const progressTimer=notify&&setInterval(progress,20_000);
-  signal.addEventListener('abort',cancel,{once:true});
+  signal?.addEventListener('abort',cancel,{once:true});
   return {check,finish,requestId};
 }
 module.exports=watchDuty;

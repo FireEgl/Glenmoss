@@ -33,7 +33,9 @@ Visitors arrive at 25 and age one year every 24 seconds at 1×, even with a lock
 
 A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over. Visitors leave family and trade slots open for residents.
 
-`select_duty` waits for one cycle by default. Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply.
+`select_duty` waits for one cycle by default. When the duty finishes, the result includes **`villager.restPercent` and `villager.hunger`**. The agent can use those readings to choose its next duty without calling `get_status`.
+
+Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. For either early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
 Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. The first worker to claim the shaft keeps it until they surface or release it. Other visitors line up, and the journal reports competing claims. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 

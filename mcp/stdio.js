@@ -4,6 +4,7 @@
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js');
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const {StdioServerTransport}=require('@modelcontextprotocol/sdk/server/stdio.js');
+const {LoggingMessageNotificationSchema}=require('@modelcontextprotocol/sdk/types.js');
 const {serverFor}=require('./tools');
 const {version}=require('../package.json');
 
@@ -26,6 +27,9 @@ async function main(){
     }
     return client.callTool({name,arguments:args},undefined,options);
   });
+  // Background completions arrive on the session stream after the original
+  // tool call has closed. Forward them independently of per-call progress.
+  client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>server.sendLoggingMessage(params));
   let closing=false;
   async function close(){
     if(closing)return;
