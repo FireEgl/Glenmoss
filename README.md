@@ -128,6 +128,8 @@ Turn on **Settings → Real-world seasons** to follow the calendar. Choose **Nor
 
 With the time zone set to **Automatic**, seasons use your device’s local date in the standalone edition and the server’s local date in Node.js. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
 
+The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Each cottage keeps its original timber or stone walls and roofline through all four seasons.
+
 ### Watching a long day or night
 
 When you lock the clock or sync local time, the village adapts after 99 seconds of continuous darkness or 117 seconds of continuous daylight at 1×. Higher speeds reach those thresholds sooner. Sunrise and sunset reset the routine.
