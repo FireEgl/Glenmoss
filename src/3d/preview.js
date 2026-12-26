@@ -22,7 +22,7 @@
     status.textContent='The valley needs WebGL 2. Enable hardware acceleration and reload in a recent browser.';
     return;
   }
-  const sails=new GlenMesh.Mesh(2700),mist=new GlenMesh.Mesh(4800);
+  const sails=new GlenMesh.Mesh(12000),mist=new GlenMesh.Atmosphere();
   function rebuild(){
     season=$('season').value;
     w=village(season);
@@ -44,6 +44,7 @@
     gpu.upload('water',water,true,false);
     dirty=true;
   }
+  let reduced=false;
   function draw(){
     const cam=camera(pose,innerWidth/innerHeight);
     const lights=[],[day,dusk]=lighting[$('light').value];
@@ -51,10 +52,10 @@
     GlenVillage.sails(sails,t*.19);
     gpu.upload('sails',sails,true,false);
     mist.reset();
-    GlenDetails.atmosphere(mist,items,w,cam,t,day,lights,season);
-    gpu.upload('soft',mist,true,false);
+    GlenDetails.atmosphere(mist,items,w,t,day,lights,season);
+    gpu.atmosphere(mist);
     gpu.render(cam,{day,dusk,season:seasons.indexOf(season),snow:season==='Winter'?1:0,
-      flash:0,wet:0,time:t,overcast:0,wind:0},lights);
+      flash:0,wet:0,time:t,overcast:0},lights,reduced);
     status.hidden=true;
     dirty=false;
   }
@@ -93,6 +94,8 @@
       // camera always returns to full detail, including when time is paused.
       const moving=recentMotion&&now-recentMotion<240;
       lag=.89*lag+.11*clamp(delta-19,0,90);
+      const limitDetail=!!moving&&lag>(reduced?3:12);
+      if(limitDetail!==reduced){reduced=limitDetail;dirty=true}
       const pixelBudget=moving&&lag>32?372000:moving&&lag>6?1050000:3100000;
       const scale=Math.min(2,Math.max(1.25,devicePixelRatio),Math.sqrt(pixelBudget/(innerWidth*innerHeight)));
       const nextW=Math.max(2,Math.round(innerWidth*scale)),nextH=Math.max(2,Math.round(innerHeight*scale));

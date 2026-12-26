@@ -71,7 +71,7 @@ const GlenDetails=(()=>{
       if(Math.abs(z)<1.61)continue;
       for(let j=0;j<6;j++){
         const y=Math.max(land(x,z),-.48),k=rng()*.22;
-        m.tri([x-.026+k,y,z],[x+.031+k,y,z+.04],[x+.63*(rng()-.5),y+.2+rng()*.66,z+.113],0x6f8239,K.grass,[0,1,0]);
+        m.plant('blade',[x+k,y,z],[x+.63*(rng()-.5),y+.2+rng()*.66,z+.113],.034,0x829743,j);
       }
     }
     // Approach timbers at the four corners of the public garden.
@@ -108,16 +108,14 @@ const GlenDetails=(()=>{
       m.pop();
     }
   }
-  function glow(m,cam,x,y,z,r,c,k=K.halo){
-    m.disc(x+.038*cam.eye[0],y+.038*cam.eye[1],z+.038*cam.eye[2],r,r,c,k,cam.right,cam.up);
-  }
-  function atmosphere(m,items,w,cam,t,day,lights,season){
+  function atmosphere(m,items,w,t,day,lights,season){
+    const glow=(x,y,z,r,c,k=K.halo)=>m.puff(x,y,z,r,c,k);
     for(const [x,y,z,on] of items){
       if(!on)continue;
       const r=1+.042*S(5*t+z)+.081*C(t*3.8+x);
       lights.push([x,y-.45,z,(17.2-day*12.9)]);
-      glow(m,cam,x,y,z,r*(1.6-day*.77),0xf17c1b);
-      glow(m,cam,x,y,z,r*.434,0xffdf72);
+      glow(x,y,z,r*(1.6-day*.77),0xf17c1b);
+      glow(x,y,z,r*.434,0xffdf72);
     }
     for(const h of w.houses){
       if(h.build<7)continue;
@@ -125,31 +123,28 @@ const GlenDetails=(()=>{
       const sx=x+1.38*C(a)-.62*S(a),sz=z-.62*C(a)-1.38*S(a);
       for(let i=0;i<8;i++){
         const p=((t*.24+i/8+h.id*.341)%1);
-        glow(m,cam,sx+p*p*2.92+.15*S(p*7+t),y+GlenVillage.peak(h)+1+p*3.21,sz+.21*C(4*p+t),.256+p*.97,day>.33?0xb6b2a9:0x6d7182,K.mist);
+        glow(sx+p*p*2.92+.15*S(p*7+t),y+GlenVillage.peak(h)+1+p*3.21,sz+.21*C(4*p+t),.256+p*.97,day>.33?0xb6b2a9:0x6d7182,K.mist);
       }
       for(const s of [-1,1]){
         const u=x+1.69*s*C(a)+2.56*S(a),v=z+2.56*C(a)-1.69*s*S(a);
         lights.push([u,y+1.5,v,8.1-day*7.44]);
-        glow(m,cam,u,y+1.65,v,1.22-.73*day,0xf6841b);
+        glow(u,y+1.65,v,1.22-.73*day,0xf6841b);
       }
     }
     if(day<.15&&season!=='Winter')for(let i=0;i<27;i++){
       const x=-2.5+5.7*S(i*87)+.43*S(1.51*t+i),z=3.2+7.78*C(i*43)+.46*S(.747*t+i);
       const y=floor(x,z)+1.36+.47*S(t+i*5);
       const r=.016*(1.2+S(2.13*t+i));
-      glow(m,cam,x,y,z,r*6.2,0xc4ee6e,K.mist);
-      glow(m,cam,x,y,z,r,0xffebb4);
+      glow(x,y,z,r*6.2,0xc4ee6e,K.mist);
+      glow(x,y,z,r,0xffebb4);
     }
     if(season==='Winter')for(let i=0;i<309;i++){
       const f=i*18.52+.073*t;
       const x=25.7*C(i*35.89)+1.31*S(f),z=19.61*S(i*53.2)+.56*C(f*2.4);
       const y=12-13*((i*.78761+t*.053)%1);
-      glow(m,cam,x,y,z,.024+.012*C(i),0xe6f7ff,K.mist);
+      glow(x,y,z,.021+.011*C(i),0xe6f7ff,K.snow);
     }
-    for(let i=0;i<16;i++){
-      const u=(i*71.7+t*.35)%1;
-      glow(m,cam,1.36+2.32*C(i*37.4),-.31+u*1.047,-11+u*.84,.36+u*.91,0xb4dbeb,K.mist);
-    }
+    GlenFalls.mist(m,t);
   }
   return {props,lamps,fixtures,atmosphere};
 })();

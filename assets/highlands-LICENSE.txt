@@ -1,10 +1,10 @@
 Highlands texture atlas
 
-All original textures and botanical masks from Poly Haven are CC0 1.0.
+All original textures from Poly Haven are CC0 1.0.
 https://polyhaven.com/license
 https://creativecommons.org/publicdomain/zero/1.0/
 
-The atlas contains resized diffuse maps and cutout foliage in row order.
+The atlas contains resized diffuse maps in row order.
 
 https://polyhaven.com/a/leafy_grass
 Charlotte Baglioni
@@ -27,20 +27,8 @@ Rob Tuytel
 https://polyhaven.com/a/forest_ground_04
 Rob Tuytel, Rico Cilliers
 
-https://polyhaven.com/a/stony_dirt_path
-eye-candy.xyz
-
 https://polyhaven.com/a/castle_brick_01
 Rob Tuytel
-
-https://polyhaven.com/a/fir_tree_01
-Rob Tuytel, Rico Cilliers
-
-https://polyhaven.com/a/tree_small_02
-Rico Cilliers
-
-https://polyhaven.com/a/fern_02
-Rob Tuytel, Rico Cilliers
 
 https://polyhaven.com/a/grassy_cobblestone
 Dario Barresi, Charlotte Baglioni

@@ -64,13 +64,13 @@ const GlenLand=(()=>{
     const c=()=>rng()-.5;
     // Fine triangulation at water and paths, coarser beyond the treeline.
     const xs=[],zs=[];
-    for(let x=-210;x<=210;x+=A(x)<68?.56:A(x)<85?2:10)xs.push(x);
-    for(let z=-210;z<=210;z+=A(z)<24?.48:A(z)<60?.88:4)zs.push(z);
+    for(let x=-210;x<=210;x+=A(x)<26?.286:A(x)<68?.74:A(x)<85?2:10)xs.push(x);
+    for(let z=-210;z<=210;z+=A(z)<16?.276:A(z)<24?.56:A(z)<60?1.42:4)zs.push(z);
     let prev;
     for(const z of zs){
       const row=xs.map(x=>{
-        const u=x+c()*.31,v=z+c()*.31;
-        return [u,land(u,v)+c()*.044,v];
+        const u=x+c()*.151,v=z+c()*.151;
+        return [u,land(u,v)+c()*.032,v];
       });
       if(prev)for(let i=1;i<row.length;i++){
         // The field shader reads lane coverage from the red channel.
@@ -94,59 +94,25 @@ const GlenLand=(()=>{
   }
   function rock(m,rng,x,y,z,r,h=r,w=r){
     m.push(x,y,z,rng()*6);
-    m.orb(0,0,0,r,h,w,tint(0x797970,.77+rng()*.5),r>.65?12:6,K.stone,.115);
+    m.orb(0,0,0,r,h,w,tint(0x797970,.77+rng()*.5),r>1.15?19:r>.65?14:r>.32?8:6,K.stone,.072);
     if(r>.44&&rng()<.64){
       for(let j=0;j<8;j++){
         const a=j*2.4;
-        m.spray([.03,h*.79,0],[.52*r*S(a),h*1.27,.5*r*C(a)],.18*r,0x5f772d,K.fern,j%3,rng()*3);
+        m.plant('fern',[.03,h*.91,0],[.49*r*S(a),h*1.19,.48*r*C(a)],.118*r,0x6c853e,rng()*.88-.44);
       }
     }
     m.pop();
   }
-  function stream(m,rng=random(18)){
-    const edge=(f,z)=>[river(z)+f*(z< -11?3.16:3.58),waterLevel(z)+.015*S(z*3.2+f*1.8),z];
-    for(let z=-90;z<90;z+=.25){
-      if(z>=-14&&z< -11.25)continue;
-      m.quad(edge(-1,z),edge(-1,z+.25),edge(1,z+.25),edge(1,z),0x174857,K.water);
-    }
-    // A continuous curved lip, then irregular narrow veils over exposed
-    // rocks. Each ribbon runs well below the pool to avoid floating edges.
-    const lip=(f,t)=>{
-      const p=edge(f,-14),q=edge(f,-11.25);
-      const u=ease(t*4),wobble=.32*S(7*f)+.254*S(17*f);
-      const drop=min(1,max(0,(t-.17)/.83));
-      return [p[0]+(q[0]-p[0])*u+u*.11*S(12*f+t),4.785-5.64*drop*drop+.032*S(11*f+t),
-        -14+1.29*u+1.43*t+u*wobble];
-    };
-    for(let j=3;j<69;j++){
-      const f=j/36-1,s=(j+1)/36-1;
-      for(let i=0;i<16;i++){
-        const p=i/16,q=p+1/16;
-        m.quad(lip(f,p),lip(f,q),lip(s,q),lip(s,p),0xb2d3d6,i>=3?K.falls:K.water);
-      }
-      const [x,,z]=lip(f,1);
-      if(Math.abs(f)>.72)continue;
-      const r=.22+rng()*.46;
-      m.orb(x,-.424,z,r,.093+rng()*.236,r*.77,0x9bdfea,7,K.foam,.31);
-    }
-  }
+  const stream=m=>GlenFalls.stream(m,river);
   function banks(m,rng){
-    const cascade=random(201);
-    for(const [x,z,r] of [[.74,-12.61,.49],[-1.53,-12.83,.88],[2.89,-12.84,.89],
-        [2.61,-14.19,.62],[-.65,-14.67,.46],[.12,-15.83,.28],[1.83,-13.45,.24]]){
-      rock(m,cascade,x,4.337,z,r,r*1.009,r*1.43);
-    }
+    GlenFalls.cliffs(m);
     for(const side of [-1,1]){
       for(let i=0;i<220;i++){
         const z=rng()*44-22,x=river(z)+side*(2.04+.48*S(z*.64)+rng()*.88);
         const r=.12+rng()**2*.77;
         // Leave room for both the deck and the bridge approaches.
-        const y=A(z)<2.6?-1.38:max(-.61,land(x,z)-.13);
+        const y=A(z)<2.6||z< -10.5&&z> -14.4?-1.48:max(-.61,land(x,z)-.13);
         rock(m,rng,x,y,z,r,r*(.56+rng()*.65),r*1.32);
-      }
-      for(let i=0;i<26;i++){
-        const x=river(-12)+side*(2.5+rng()*8),z=-13-rng()*2;
-        rock(m,rng,x,1.22+rng()*2.6,z,1.3+rng()*1.2,1.52+rng()*2.6,1.7);
       }
     }
     for(let i=0;i<27;i++){
@@ -159,30 +125,25 @@ const GlenLand=(()=>{
     }
   }
   function pine(m,rng,x,y,z,h,fine){
-    const bark=tint(0x503929,.72+rng()*.65);
-    m.tube([x,y-.55,z],[x,y+h,z],.043*h,.009*h,bark,6,K.wood,false);
-    const color=tint(rng()<.5?0x355543:0x415631,.69+rng()*.55);
-    const count=fine?14:8;
+    const bark=tint(0x51372a,.72+rng()*.65);
+    const lean=h*(rng()-.5)*.078;
+    m.tube([x,y-.55,z],[x+lean,y+h,z],.036*h,.006*h,bark,fine?13:7,K.wood);
+    const color=tint(rng()<.5?0x395e49:0x4a683c,.78+rng()*.46);
+    const count=fine?15:8;
     for(let j=0;j<count;j++){
-      const level=j/count,t=y+h*(.12+.825*level);
-      const n=fine?12:8;
+      const level=j/count,t=y+h*(.137+.84*level);
+      const n=(fine?10:7)-Math.floor(3*level);
       for(let i=0;i<n;i++){
-        const a=i*TAU/n+j*2+.17*rng(),radius=h*(.286-.236*level)*(.72+rng()*.37);
-        const d=h*(.07+rng()*.086)*(1.-.61*level);
-        const base=[x,t+d*.41,z],tip=[x+C(a)*radius,t-d*.61+level*h*.017,z+S(a)*radius];
-        const col=tint(color,.73+.51*level+rng()*.28);
-        m.spray(base,tip,.46*radius,col,K.fir,i%3,1.39+.6*rng());
-        m.spray(base,tip,.35*radius,col,K.fir,(i+1)%3,.21*rng());
-        if(fine&&i%2){
-          m.tube(base,tip,h*.007,.001,bark,3,K.wood,false);
-          const b=[(x+tip[0])*.5,t,(z+tip[2])*.5];
-          for(let j of [-1,1]){
-            m.spray(b,[tip[0]+j*S(a)*d*.6,tip[1]-.44*d,tip[2]-j*C(a)*d*.6],.26*radius,col,K.fir,0,.75*j);
-          }
-        }
+        const a=i*TAU/n+j*2+.42*rng(),radius=h*(.264-.216*level)*(.74+rng()*.42);
+        const drop=h*(.091+rng()*.074)*(.9-1.28*level);
+        const u=x+lean*(t-y)/h;
+        const base=[u,t+.019*h*rng(),z],end=[u+C(a)*radius,t-drop,z+S(a)*radius];
+        const col=tint(color,.77+.53*level+.28*rng());
+        m.plant('fir',base,end,radius*(.428+.14*rng()),col,.62*(rng()-.5));
       }
     }
-    for(let j=0;j<4;j++)m.spray([x,y+h*.81,z],[x,y+h*1.019,z],.062*h,color,K.fir,0,j);
+    m.plant('fir',[x+lean,y+h*.89,z],[x+lean,y+h*1.015,z],.047*h,color,0);
+    m.plant('fir',[x+lean,y+h*.89,z],[x+lean,y+h*1.015,z],.047*h,color,PI/2);
   }
   function woods(m,w,p,season){
     for(const t of w.trees){
@@ -193,12 +154,12 @@ const GlenLand=(()=>{
       const h=(t.type==='Apple'?3.69:Math.min(9.5,Glenmoss.treeHeight(t)*.096))*t.size;
       if(t.type==='Pine'){pine(m,rng,x,y,z,h,true);continue}
       const birch=t.type==='Birch',trunk=birch?0xc4ba9e:0x544031;
-      m.tube([x,y-.25,z],[x+.12,y+h*.74,z],h*.062,h*.019,trunk,8,K.wood);
+      m.tube([x,y-.25,z],[x+.12,y+h*.74,z],h*.062,h*.019,trunk,14,K.wood);
       for(let i=0;i<10;i++){
         const a=i*2.4,r=h*(.145+rng()*.21),u=x+r*C(a),v=z+r*S(a);
         const b=y+h*(.54+rng()*.32),q=[(x+u)/2,b-h*.16,(z+v)/2];
-        m.tube([x,y+h*.29,z],q,.04*h,.021*h,trunk,5,K.wood);
-        m.tube(q,[u,b,v],.026*h,.009*h,trunk,4,K.wood);
+        m.tube([x,y+h*.29,z],q,.04*h,.021*h,trunk,9,K.wood);
+        m.tube(q,[u,b,v],.026*h,.009*h,trunk,7,K.wood);
         m.tube(q,[u-.38,b+.24,v+.46],.014*h,.006*h,trunk,4,K.wood);
         if(season==='Winter'){
           m.tube([u,b,v],[u+.2,b+h*.14,v-.31],.052,.012,trunk,4,K.wood);
@@ -211,17 +172,17 @@ const GlenLand=(()=>{
           continue;
         }
         const col=tint(p[i%3?1:2],.78+rng()*.45);
-        for(let j=0;j<46;j++){
-          const a=TAU*j/46,r=h*(.117+rng()*.16);
-          const tip=[u+C(a)*r,b+(rng()-.41)*h*.39,v+S(a)*r];
-          const end=[tip[0],tip[1]+.24,tip[2]];
-          const leafColor=tint(col,.72+rng()*.54);
+        // Each lateral splits into a crown of woody stems. A run of
+        // short, angled leaves along each stem keeps the canopy open.
+        for(let j=0;j<47;j++){
+          const a=2.39996*j,r=h*(.118+rng()*.164);
+          const end=[u+C(a)*r,b+(rng()-.41)*h*.344,v+S(a)*r];
+          const leafColor=tint(col,.89+rng()*.53);
           const twist=TAU*rng();
-          m.spray([u,b,v],end,.47*r,leafColor,K.leaves,0,twist);
-          for(const s of [-1,1]){
-            const base=[u+.56*(end[0]-u),b+.56*(end[1]-b),v+.56*(end[2]-v)];
-            m.spray(base,[end[0]-.41*s*S(a),end[1]-.26,end[2]+.41*s*C(a)],r*.27,leafColor,K.leaves,0,twist+s);
-          }
+          m.plant('twig',[u,b,v],end,.43*r,leafColor,twist);
+          const base=[u+.56*(end[0]-u),b+.56*(end[1]-b),v+.56*(end[2]-v)];
+          const s=j%2?1:-1;
+          m.plant('twig',base,[end[0]-.39*s*S(a),end[1]-.23,end[2]+.39*s*C(a)],r*.297,leafColor,twist+s);
         }
         if(season==='Spring'&&t.type==='Apple')for(let j=0;j<5;j++)
           m.orb(u+(rng()-.5)*2,b+.43*rng(),v+(rng()-.5)*2,.093,.075,.1,0xffe4db,4);
@@ -234,18 +195,19 @@ const GlenLand=(()=>{
     for(let i=0;i<520;i++){
       const x=c()*168,z=c()*83;
       if(A(z)<11||A(x-river(z))<3||z>10&&z<17&&A(x)<19)continue;
-      pine(m,rng,x,land(x,z),z,3+rng()*8,A(z)<17&&A(x)<32);
+      if(z<-7&&z>-19&&A(x-1)<5.65)continue;
+      pine(m,random(i+705),x,land(x,z),z,3+rng()*8,A(z)<17&&A(x)<32);
     }
     for(let i=0;i<680;i++){
       const x=c()*144,z=c()*40;
-      if(track(x,z)||A(z)<2||A(z)<14&&A(x)<22||bank(x,z)<.2)continue;
+      if(track(x,z)||A(z)<2||A(z)<16&&A(x)<22||bank(x,z)<.2)continue;
       rock(m,rng,x,land(x,z)-.11,z,.3+rng()**2*(A(z)>10?2.3:.92));
     }
     // Ferns, clustered boulders and saplings fill the rocky margin,
     // leaving a clear strip of meadow between them and the cottages.
     for(const [x,z] of [[-20,-4],[-20.6,9.4],[-11,-12],[-7,-10],[7,-8],[9,-13],[19,-11],
-        [14,-12],[22,-6],[23,1],[22,8],[18.6,9],[-14.6,10.3],[-13,11.5],[-3.65,12.9],[6.25,11.9]]){
-      pine(m,rng,x,land(x,z),z,5+rng()*4.1,true);
+        [14,-12],[22,-6],[23,1],[22,8],[18.6,9],[-14.6,10.3],[-13,11.5],[-2.49,13.74],[6.25,11.9]]){
+      pine(m,random((x*4129+z*982)|0),x,land(x,z),z,5+rng()*4.1,true);
       for(let j=0;j<6;j++){
         const u=x+c()*3,v=z+c()*3;
         rock(m,rng,u,land(u,v),v,.24+rng()*.52);
@@ -255,10 +217,10 @@ const GlenLand=(()=>{
       const x=c()*89,z=c()*32;
       if(track(x,z)||bank(x,z)<.4||x<-3&&x>-12&&z>1.3&&z<10)continue;
       const y=land(x,z),h=.38+rng()*.49;
-      for(let j=0;j<12;j++){
+      for(let j=0;j<8;j++){
         const a=j*2.4;
-        m.spray([x,y-.08,z],[x+.64*h*S(a),y+h*(.28+rng()*.51),z+.64*h*C(a)],.156*h,
-          season==='Autumn'?0xa06523:0x617832,K.fern,j%3,1.08+rng());
+        m.plant('fern',[x,y-.047,z],[x+.69*h*S(a),y+h*(.27+rng()*.51),z+.69*h*C(a)],.146*h,
+          season==='Autumn'?0xad7735:0x718e39,.81*(rng()-.5));
       }
     }
     // The gallery and stream edge are left damp. Bellflowers grow in
@@ -270,7 +232,7 @@ const GlenLand=(()=>{
         for(let j=0;j<39;j++){
           const x=u+(flowers()-.5)*1.31,z=v+flowers()-.5,y=land(x,z),h=.18+flowers()*.451;
           const color=j%3?0xa28aa8:0xfed7bd;
-          m.spray([x,y-.09,z],[x+.15*S(j),y+h,z+.22*C(j)],.081,0x668231,K.fern,0,j);
+          m.plant('blade',[x,y-.09,z],[x+.15*S(j),y+h,z+.22*C(j)],.031,0x668231,j);
           for(let n=0;n<3;n++)m.orb(x+.089*S(j+n),y+h-.083*n,z+.051*C(j+n),.044,.058,.054,color,4,K.grass);
         }
       }
@@ -278,10 +240,10 @@ const GlenLand=(()=>{
     for(let i=0;i<13700;i++){
       const x=c()*137,z=c()*30;
       if(bank(x,z)<.25||track(x,z)||x< -3&&x> -12&&z>1.52&&z<9.5)continue;
-      const y=land(x,z),h=.085+rng()*.34,color=tint(p[1],.68+rng()*.76);
+      const y=land(x,z),h=.099+rng()*.286,color=tint(p[1],.85+rng()*.68);
       for(let j=-1;j<=1;j++){
         const u=x+c()*.22,v=z+c()*.22;
-        m.tri([u-.04,y-.045,v],[u+.04,y-.045,v+.04],[u+.17*j,y+h*(.58+rng()*.51),v-.04],color,K.grass,[0,1,0]);
+        m.plant('blade',[u,y-.045,v],[u+.17*j,y+h*(.58+rng()*.51),v-.04],.024,color,i+j);
       }
       if(i%18===0&&season!=='Winter'){
         m.orb(x,y+h,z,.065,.064,.075,i%3?p[3]:0xc093c5,4,K.grass);

@@ -26,6 +26,7 @@ const GlenLayout=(()=>{
     valley:{x:0,z:0,y:1.12,yaw:.5,pitch:.714,span:56},
     garden:{x:-6.8,z:5,y:.65,yaw:.18,pitch:.939,span:22.8},
     cottages:{x:-12.4,z:-3.54,y:3.31,yaw:.508,pitch:.411,span:21.5},
+    falls:{x:.72,z:-11,y:2.08,yaw:.27,pitch:.416,span:15.5},
     mill:{x:16,z:-4.5,y:3.54,yaw:-.42,pitch:.52,span:33.5}
   };
   function camera(p,aspect){

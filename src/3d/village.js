@@ -2,7 +2,7 @@ const GlenVillage=(()=>{
   const {sin:S,cos:C,PI}=Math,{tint,random,TAU,surface:K}=GlenMesh;
   const {land,road,shaft,bridge,house,postZ,garden,rock,nestZ,graveZ}=GlenLand;
   const bark=0x543929,oak=0x855331,light=0xac7844,iron=0x322e2f;
-  const join=(m,a,b,r=.075,col=oak)=>m.tube(a,b,r,r,col,6,K.wood);
+  const join=(m,a,b,r=.075,col=oak)=>m.tube(a,b,r,r,col,9,K.wood);
   function fence(m,x1,z1,x2,z2,n){
     let last;
     for(let i=0;i<=n;i++){
@@ -18,7 +18,7 @@ const GlenVillage=(()=>{
   function crossing(m){
     for(let j=0;j<27;j++){
       const x=-2.52+(j+.5)*8.24/27;
-      m.box(x,bridge(x)-.11,0,.298,.22,3.04+.11*C(j*5),tint(0x916946,.93+.11*S(j*12)),K.wood);
+      m.beveled(x,bridge(x)-.11,0,.298,.22,3.04+.11*C(j*5),tint(0x916946,.93+.11*S(j*12)),K.wood,.017);
     }
     for(const side of [-1,1]){
       const z=1.4*side;
@@ -97,7 +97,7 @@ const GlenVillage=(()=>{
     for(let i=0;i<4;i++){
       for(let j=0;j<16;j++){
         m.push(-2.63+.35*j+.055*(i%2),.025*i,i*.41-.62,.012,.163);
-        m.box(0,0,0,.354,.091,.462,tint(0x353442,.76+.35*C(2.19*i+j)),K.roof);
+        m.beveled(0,0,0,.354,.091,.462,tint(0x353442,.76+.35*C(2.19*i+j)),K.roof,.016);
         m.pop();
       }
       m.box(0,-.12,i*.41-.62,5.71,.152,.148,oak,K.wood);
@@ -114,11 +114,20 @@ const GlenVillage=(()=>{
     const v=(u,f)=>[u,-.073-f*(2.09-.63*Math.cos(u*4.67)),.077*S(10*u+1.89*f)+.28*f*f];
     for(let i=0;i<16;i++)for(let j=0;j<6;j++){
       const u=(i-8)*.072,w=u+.072,a=j/6,b=a+1/6;
-      m.quad(v(u,a),v(u,b),v(w,b),v(w,a),i===1||i===14?0xaa6134:color);
+      const face=[v(u,a),v(u,b),v(w,b),v(w,a)];
+      const back=face.map(([x,y,z])=>[x,y,z-.022]);
+      const col=i===1||i===14?0xaa6134:color;
+      m.quad(...face,col);m.quad(...back.slice().reverse(),col);
+      for(const k of [0,1,2,3]){
+        if([i===0,j===5,i===15,j===0][k]){
+          const n=(k+1)%4;
+          m.quad(face[k],face[n],back[n],back[k],col);
+        }
+      }
     }
     for(let i=0;i<8;i++){
       const p=(i,r)=>[r*S(i*PI/4),-.746+r*C(i*PI/4),.181];
-      m.tri(p(i-.79,.104),p(i,i%2?.209:i%4===0?.548:.344),p(i+.79,.104),gold);
+      m.prism(p(i-.79,.104),p(i,i%2?.209:i%4===0?.548:.344),p(i+.79,.104),.024,gold);
     }
     m.orb(0,-.748,.181,.141,.141,.037,gold,8);
     m.pop();
@@ -130,7 +139,7 @@ const GlenVillage=(()=>{
         const end=[b[0]+(rng()-.5)*.194,b[1]-.171,b[2]+(rng()-.5)*.063];
         join(m,b,end,.011,0x453a21);
         const c=tint(i<3?0x506f2c:0x72873d,.8+rng()*.42);
-        for(const s of [-1,1])m.spray(b,[end[0]+.25*s,end[1]-.061,end[2]+.1],.132,c,K.leaves,0,.39*s);
+        for(const s of [-1,1])m.plant('ivy',b,[end[0]+.25*s,end[1]-.061,end[2]+.1],.119,c,.88*s);
         b=end;
       }
     }
@@ -250,9 +259,9 @@ const GlenVillage=(()=>{
             if((h.tiles||h.health<55)&&rng()<.16)continue;
             at(z,.072+.038*rng());
             m.push(0,0,0,rng()*.042,0,s*.107);
-            m.box(0,0,0,length+.069,.087,.409,col,K.roof);
+            m.beveled(0,0,0,length+.069,.087,.409,col,K.roof,.019);
             if(rng()<.094&&!h.scorch){
-              for(let j=-1;j<=1;j++)m.spray([0,.058,0],[.17*s,.078,j*.194],.16,0x49572b,K.leaves,0,.1);
+              for(let j=-1;j<=1;j++)m.plant('ivy',[0,.058,0],[.17*s,.078,j*.194],.107,0x49572b,.1);
             }
             m.pop();m.pop();
           }
@@ -270,7 +279,7 @@ const GlenVillage=(()=>{
       }
       if(b>=8){
         const z=s*2.14;
-        m.tri([-2.89,2.78,z],[2.89,2.78,z],[0,top,z],h.style?0x937a61:0xc6b9a2,h.style?K.wood:K.plaster,[0,0,s]);
+        m.prism([-2.89,2.78,z],[2.89,2.78,z],[0,top,z],s*.17,h.style?0x937a61:0xc6b9a2,h.style?K.wood:K.plaster);
         m.push(0,0,z,s<0?PI:0);
         for(const i of [-1,1]){
           join(m,[i*2.15,2.8,.07],[i*.39,top-1.06,.07],.117,bark);
@@ -293,7 +302,7 @@ const GlenVillage=(()=>{
       // Cross-gable dormer facing the lane.
       m.push(-1.98,3.82,.39,-PI/2);
       m.box(0,.42,0,1.51,1.21,1.2,bark,K.wood);
-      m.tri([-.79,1,.6],[.79,1,.6],[0,1.92,.6],0x998168,K.wood,[0,0,1]);
+      m.prism([-.79,1,.6],[.79,1,.6],[0,1.92,.6],.21,0x998168,K.wood);
       pane(m,0,.52,.62,.87,.86);
       for(const s of [-1,1]){
         m.push(.479*s,1.36,-.256,0,0,-s*.861);
@@ -306,17 +315,17 @@ const GlenVillage=(()=>{
   }
   function mill(m){
     m.push(18.9,land(18.9,-6.3),-6.3,-.41);
-    m.tube([0,-1,0],[0,6.84,0],2.54,1.62,0x96836a,12,K.masonry);
+    m.tube([0,-1,0],[0,6.84,0],2.54,1.62,0x96836a,40,K.masonry);
     for(let j=0;j<8;j++){
       const r=2.48-.11*j;
-      m.tube([0,j*.87,0],[0,j*.87+.14,0],r,r,bark,12,K.wood,false);
+      m.tube([0,j*.87,0],[0,j*.87+.14,0],r,r,bark,40,K.wood,false);
     }
-    for(let j=0;j<6;j++)m.tube([0,6.61+j*.39,0],[0,7+j*.39,0],2.16-j*.345,1.86-j*.34,0x48414a,12,K.roof);
+    for(let j=0;j<6;j++)m.tube([0,6.61+j*.39,0],[0,7+j*.39,0],2.16-j*.345,1.86-j*.34,0x48414a,40,K.roof);
     m.tube([0,8.63,0],[0,9.47,0],.57,.4,bark,8,K.wood);
     m.tube([0,9.41,0],[0,10.9,0],.718,.016,0x3e4150,8,K.roof);
     m.tube([0,10.48,0],[0,11.74,0],.057,.054,iron,6);
     join(m,[-.83,11.35,0],[.79,11.35,0],.051,0xbd8946);
-    m.tri([-.81,11.35,0],[-.36,11.59,0],[-.36,11.08,0],0xf0b85f);
+    m.prism([-.81,11.35,0],[-.36,11.59,0],[-.36,11.08,0],.064,0xf0b85f);
     m.orb(0,10.76,0,.174,.168,.177,0xd19553);
     m.box(0,1.1,2.41,1.36,2.36,.24,bark,K.planks);
     for(const y of [.43,1.76])m.box(0,y,2.55,1.21,.095,.116,iron);
@@ -342,7 +351,18 @@ const GlenVillage=(()=>{
     for(let j=0;j<4;j++){
       m.push(0,6.72,3.25,0,0,angle+j*PI/2+.6);
       m.box(0,2.85,0,.16,5.7,.17,bark,K.wood);
-      m.box(.57,3.66,0,1.02,3.82,.045,0xe5c997);
+      // Each panel of stretched canvas bellies between the spars.
+      for(let i=0;i<7;i++){
+        const v=(u,t,d)=>[.06+1.02*u,1.8+(i+t)*.54,d-.113*S(PI*u)*S(PI*t)];
+        for(let k=0;k<5;k++)for(let l=0;l<3;l++){
+          const panel=d=>[v(k/5,l/3,d),v((k+1)/5,l/3,d),v((k+1)/5,(l+1)/3,d),v(k/5,(l+1)/3,d)];
+          const front=panel(.014),back=panel(-.012);
+          m.quad(...front,0xe5c997);m.quad(...back.slice().reverse(),0xd2b790);
+          for(let q=0;q<4;q++)if([l===0,k===4,l===2,k===0][q]){
+            const r=(q+1)%4;m.quad(front[q],back[q],back[r],front[r],0xc4a678);
+          }
+        }
+      }
       for(let i=0;i<8;i++)m.box(.56,1.8+i*.54,.054,1.24,.071,.081,oak,K.wood);
       m.box(1.09,3.64,.061,.078,3.9,.084,bark,K.wood);
       m.pop();
@@ -455,20 +475,18 @@ const GlenVillage=(()=>{
           if(wheat){
             const col=tint(g>.6?0xcca254:0x91ab4b,.85+rng()*.28);
             const base=[u+scatter()*.39,.098,v+scatter()*.398];
-            m.tri(base,[base[0]+.052,.109,base[2]+.042],[l,y,d],col,K.grass,[0,1,0]);
-            m.tri([l-.042,y-.104,d],[l+.042,y-.104,d+.034],[l+.062,y+.142,d+.04],tint(col,1.11),K.grass,[0,1,0]);
-            m.tri([l,y-.104,d-.059],[l,y-.104,d+.066],[l+.062,y+.142,d+.04],col,K.grass,[1,0,0]);
+            m.plant('wheat',base,[l,y+.106,d],.043,col,a);
           }else{
             const col=tint(tomato?0x548634:pumpkin?0x669130:0x719936,.66+.55*rng());
             const from=[u,.127+(tomato?k*.05:0),v];
-            m.spray(from,[l,y,d],pumpkin?.22:.154,col,tomato||pumpkin?K.leaves:K.fern,k%3,1.22+scatter());
-            if(tomato&&g>.49&&k%3===0)m.orb(l,y-.034,d,.079,.077,.081,0xe33c19,7);
+            m.plant(tomato?'twig':pumpkin?'ivy':'fern',from,[l,y,d],pumpkin?.139:.122,col,scatter()*1.91);
+            if(tomato&&g>.49&&k%3===0)m.orb(l,y-.034,d,.079,.077,.081,0xd43a18,10);
           }
         }
         if(g>.4&&pumpkin){
           const r=g*(.142+.092*rng());
           for(let k=0;k<7;k++)m.orb(u+.064*S(k*TAU/7),r+.108,v+.065*C(k*TAU/7),r*.72,r*.95,r*.72,
-            tint(0xe2791d,1+.15*scatter()),7);
+            tint(0xe2791d,1+.15*scatter()),9);
           join(m,[u,.108+r,v],[u+.032,.175+2*r,v],.026,0x61782e);
         }else if(!tomato&&!wheat&&g>.48)m.orb(u,.155,v,.069,.085,.077,0xf69827,7);
       }

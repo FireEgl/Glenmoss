@@ -17,12 +17,12 @@ const GlenMesh=(()=>{
     return [m[0]*x+m[3]*y+m[6]*z+m[9],m[1]*x+m[4]*y+m[7]*z+m[10],m[2]*x+m[5]*y+m[8]*z+m[11]];
   }
   const surface={plain:0,soil:1,stone:2,wood:3,leaf:4,water:5,falls:6,grass:7,
-    glass:8,light:9,fire:10,shadow:11,halo:12,mist:13,snow:14,roof:15,foam:16,fir:17,leaves:18,fern:19,masonry:20,planks:21,plaster:22,blocks:23};
+    glass:8,light:9,fire:10,shadow:11,halo:12,mist:13,snow:14,roof:15,foam:16,fir:17,leaves:18,fern:19,masonry:20,planks:21,plaster:22,blocks:23,spray:24};
   class Mesh{
     constructor(capacity=8192){
       this.data=new Float32Array(capacity*8);this.reset();
     }
-    reset(){this.length=0;this.matrix=origin;this.stack=[]}
+    reset(){this.length=0;this.matrix=origin;this.stack=[];this.instances=new Map()}
     point(...v){return transform(this.matrix,...v)}
     push(x,y,z,yaw=0,pitch=0,roll=0,scale=1){
       const p=this.matrix,m=new Array(12),a=cos(yaw),b=sin(yaw),c=cos(pitch),d=sin(pitch),e=cos(roll),f=sin(roll);
@@ -42,8 +42,7 @@ const GlenMesh=(()=>{
       }
       const m=this.matrix,x=p[0],y=p[1],z=p[2],u=n[0],v=n[1],w=n[2];
       b[i++]=m[0]*x+m[3]*y+m[6]*z+m[9];b[i++]=m[1]*x+m[4]*y+m[7]*z+m[10];b[i++]=m[2]*x+m[5]*y+m[8]*z+m[11];
-      if(kind>=17&&kind<20){b[i++]=u;b[i++]=v;b[i++]=w}
-      else {b[i++]=m[0]*u+m[3]*v+m[6]*w;b[i++]=m[1]*u+m[4]*v+m[7]*w;b[i++]=m[2]*u+m[5]*v+m[8]*w}
+      b[i++]=m[0]*u+m[3]*v+m[6]*w;b[i++]=m[1]*u+m[4]*v+m[7]*w;b[i++]=m[2]*u+m[5]*v+m[8]*w;
       b[i++]=color;b[i++]=kind;this.length=i;
     }
     tri(a,b,c,color,k=0,n){
@@ -60,6 +59,27 @@ const GlenMesh=(()=>{
       this.quad(A,B,C,D,color,k,[0,0,1]);this.quad(E,F,G,H,color,k,[0,0,-1]);
       this.quad(F,A,D,G,color,k,[-1,0,0]);this.quad(B,E,H,C,color,k,[1,0,0]);
       this.quad(D,C,H,G,color,k,[0,1,0]);this.quad(F,E,B,A,color,k,[0,-1,0]);
+    }
+    // Extrude a polygon in its local XY plane. Used for gable ends,
+    // ironwork and the raised brass star sewn to the wool banners.
+    prism(a,b,c,thickness,color,k=0){
+      const back=p=>[p[0],p[1],p[2]-thickness];
+      const sign=Math.sign(thickness);
+      this.tri(a,b,c,color,k,[0,0,sign]);this.tri(back(c),back(b),back(a),color,k,[0,0,-sign]);
+      for(const [p,q] of [[a,b],[b,c],[c,a]])this.quad(p,back(p),back(q),q,color,k);
+    }
+    // Slate and timber have a narrow chamfer which catches grazing light.
+    beveled(x,y,z,w,h,d,col,k,lip){
+      const ring=(level,inset)=>[[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j])=>
+        [x+i*(w*.5-inset),y+level,z+j*(d*.5-inset)]);
+      const bottom=ring(-h*.5,0),edge=ring(h*.5-lip,0),top=ring(h*.5,lip);
+      this.quad(...top,col,k);
+      this.quad(...bottom.slice().reverse(),col,k);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        this.quad(bottom[i],bottom[j],edge[j],edge[i],col,k);
+        this.quad(edge[i],edge[j],top[j],top[i],tint(col,1.08),k);
+      }
     }
     tube(a,b,r,s,color,n=6,k=0,caps=true){
       const v=unit(minus(b,a)),u=unit(cross(v,Math.abs(v[1])>.96?[0,0,1]:[0,1,0])),w=cross(v,u);
@@ -109,30 +129,27 @@ const GlenMesh=(()=>{
         prev=next;
       }
     }
-    // A branch has an axial stem and two angled leaf surfaces. The
-    // cutout follows the actual twig instead of facing the camera.
-    spray(base,tip,width,color,kind,variant=0,twist=0){
-      const along=unit(minus(tip,base)),flat=unit(cross(along,Math.abs(along[1])>.96?[0,0,1]:[0,1,0]));
-      const up=cross(along,flat);
-      const lateral=flat.map((v,i)=>width*(v*cos(twist)+up[i]*sin(twist)));
-      const q=(p,s)=>p.map((v,i)=>v+s*lateral[i]);
-      const [x,y,w,h]=kind===17?[[.48,.24,.24,.56],[.13,.39,.36,.4],[.62,.48,.31,.35]][variant%3]:
-        kind===19?[[.024,.08,.206,.82],[.245,.016,.21,.754],[.502,.024,.21,.96]][variant%3]:
-        [0,0,.56,.97];
-      this.quadUV(q(base,-1),q(base,1),q(tip,1),q(tip,-1),color,kind,x,y,w,h);
-    }
-    quadUV(a,b,c,d,color,kind,x,y,w,h){
-      const p=[x,y+h,1],q=[x+w,y+h,1],r=[x+w,y,1],s=[x,y,1];
-      this.vertex(a,p,color,kind);this.vertex(b,q,color,kind);this.vertex(c,r,color,kind);
-      this.vertex(a,p,color,kind);this.vertex(c,r,color,kind);this.vertex(d,s,color,kind);
-    }
-    // Unit coordinates in the normal attribute give the shader a soft edge.
-    disc(x,y,z,w,h,color,kind,right=[1,0,0],up=[0,0,1]){
-      for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
-        this.vertex([x+right[0]*w*a+up[0]*h*b,y+right[1]*w*a+up[1]*h*b,z+right[2]*w*a+up[2]*h*b],[a,b,0],color,kind);
-      }
+    // Fit a solid plant model between two points in the current frame.
+    // A record holds origin, axis, half-width vector, tint and lamp energy.
+    plant(model,base,tip,width,color,twist=0){
+      const p=this.point(...base),axis=minus(this.point(...tip),p);
+      const dir=unit(axis),x=unit(cross(dir,Math.abs(dir[1])>.96?[0,0,1]:[0,1,0]));
+      const z=cross(x,dir);
+      const side=x.map((v,i)=>width*(v*cos(twist)+z[i]*sin(twist)));
+      let records=this.instances.get(model);
+      if(!records){records=[];this.instances.set(model,records)}
+      records.push(...p,...axis,...side,color,0);
     }
   }
-  return {Mesh,tint,random,surface,TAU,unit,cross};
+  // Only the transform, color and density type change from frame to frame.
+  // Each batch shares a closed sphere, with fewer sides for tiny droplets.
+  class Atmosphere{
+    constructor(){this.large=[];this.small=[]}
+    reset(){this.large.length=this.small.length=0}
+    puff(x,y,z,r,color,kind){
+      if(r>0)(r>.15?this.large:this.small).push(x,y,z,r,color,kind);
+    }
+  }
+  return {Mesh,Atmosphere,tint,random,surface,TAU,unit,cross,minus};
 })();
 if(typeof module!=='undefined')module.exports=GlenMesh;
