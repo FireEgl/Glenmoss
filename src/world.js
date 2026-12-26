@@ -149,9 +149,35 @@ const Glenmoss = (() => {
   function refreshSeason(w,now){
     return !!w.realSeason&&setSeasonMode(w,w.hemisphere,now);
   }
+  const farmPlots=w=>season(w)==='Winter'?[]:w.crops;
+  const appleCount=t=>t.fruit+(t.windfall?1:0);
+  const readyOrchard=t=>!t.fire&&(t.fruit>=3||!!t.windfall);
+  function clearApples(t){
+    t.fruit=0;
+    delete t.windfall;
+  }
+  function seasonalHarvest(w){
+    const current=season(w);
+    if(current==='Autumn')return;
+    delete w.autumnStart;
+    for(const t of w.trees)delete t.windfall;
+    if(current!=='Winter')return;
+    for(const tree of w.trees)clearApples(tree);
+    for(const plot of w.crops)plot.growth=0;
+    // Release field and orchard claims immediately, even while paused.
+    // Keep visitor orders queued and let any baskets already in transit arrive.
+    for(const a of w.actors){
+      if(['sow','reap','water','tend','pick'].includes(a.task?.job)){
+        a.task=null;a.move=false;a.wait=0;a.action='Leaving the frozen fields';
+      }
+      if(['plant','harvest','water','weed','pick_apples'].includes(a.duty))delete a.conflict;
+    }
+  }
   function transitionSeason(w,before,immediate=false){
     const current=season(w);
+    if(current==='Autumn')w.autumnStart??=w.tick;
     if(current===before)return false;
+    seasonalHarvest(w);
     log(w,current+' came to the valley.','tree');
     if(current==='Winter'){
       w.weather='Snow';w.forecast=w.tick+420;w.changed=w.tick;
@@ -674,6 +700,9 @@ const Glenmoss = (() => {
     if(arrived&&!visit&&w.tick%100===0)effect(w,a,'pollen',10);
   }
   const game=['Rabbit','Deer','Boar'];
+  // On a long winter night, arriving game often beds down at the banks.
+  // Let the ranger take a close shot there while passing on patrol.
+  const winterPatrol=w=>dark(w)&&extended(w)&&season(w)==='Winter';
   // Species speed, preferred range, flight height and natural population
   const species={
     Rabbit:[12,64,0,3], Deer:[10,96,0,2], Hen:[7,40,0,2], Sheep:[7,65,0,1],
@@ -686,6 +715,13 @@ const Glenmoss = (() => {
   const animals=Object.keys(species).slice(0,12), monsters=Object.keys(species).slice(12);
   const sites=[-143,125,-322,344,-485,534];
   const fruitTrees=[-229,-56,175,-398,451];
+  // The canopy and the place an apple lands share the same tree geometry.
+  // Use a private seed so measuring a tree never advances the valley RNG.
+  const treeHeights={'-229':103,'-249':84,'-56':66,'-202':53,'175':62,'269':88,'-274':130};
+  const treeHeight=({x})=>treeHeights[x]??(62+Math.floor(rand({seed:x*x+1})*47));
+  const appleOffsets=[-.26,.24,-.09,.32,.09,-.32];
+  const appleX=(tree,slot)=>tree.x+appleOffsets[slot]*treeHeight(tree)*tree.size;
+  const windfallX=tree=>appleX(tree,tree.windfall.slot);
   // Keep nests in the world even when the hens migrate or are killed.
   // Stable ids also let older saves add them without renumbering actors.
   const newNests=()=>[-182,185,380].map((x,i)=>({id:'nest'+i,x,eggs:0}));
@@ -1102,6 +1138,8 @@ const Glenmoss = (() => {
     }
     w.mine??=newMine(w.tick);
     w.nests??=newNests();
+    // Apply frost to pre-1.40 saves before the real calendar can thaw them.
+    seasonalHarvest(w);
     if(w.localClock)refreshClock(w,now);
     if(w.localClock||w.timeLock)w.phaseStart??=w.tick;
     refreshSeason(w,now);
@@ -1804,13 +1842,17 @@ const Glenmoss = (() => {
         a.cd=3;
       }
     }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
-      const tree=nearest(w.trees,a.x,t=>!t.fire&&t.fruit>0,45);
+      const tree=nearest(w.trees,a.x,suitableSite.pick_apples,45);
       const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);
       const food=tree||crop;
       if(food){
         a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
-        if(walk(a,food.x+(a.id%5-2)*2,v,4)){
-          if(tree)tree.fruit--;else crop.growth-=.28; a.goal=a.home;
+        const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
+        if(walk(a,target,v,4)){
+          if(tree?.windfall)delete tree.windfall;
+          else if(tree)tree.fruit--;
+          else crop.growth-=.28;
+          a.goal=a.home;
           effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
           if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
         }
@@ -1870,7 +1912,7 @@ const Glenmoss = (() => {
     rebuild:h=>h.burnedAt!==undefined,
     repair:h=>needsRepair(h)||h.build===10&&!h.fire&&h.health<100,
     chop_wood:t=>!t.fire&&t.size>=1&&!t.protected,
-    pick_apples:t=>!t.fire&&t.fruit>=1,
+    pick_apples:t=>!t.fire&&appleCount(t)>0,
     collect_eggs:n=>n.eggs>0,
     harvest:c=>c.growth>=harvestGrowth,
     plant:c=>c.growth===0,
@@ -1899,16 +1941,20 @@ const Glenmoss = (() => {
     const repair=breach||nearest(w.houses,a.x,damaged);
     const find=(sites,id)=>nearest(sites,a.x,b=>suitableSite[id](b)&&open(b));
     const tree=find(w.trees,'chop_wood');
-    const ripe=(directed||needsFood(w))&&find(w.crops,'harvest');
-    const dry=directed?find(w.crops,'water'):nearest(w.crops,a.x,c=>open(c)&&c.water<.43&&growing(c));
-    const empty=find(w.crops,'plant');
-    const orchard=directed?find(w.trees,'pick_apples'):needsFood(w)&&nearest(w.trees,a.x,t=>!t.fire&&open(t)&&t.fruit>=3);
+    const plots=farmPlots(w);
+    const ripe=(directed||needsFood(w))&&find(plots,'harvest');
+    const dry=directed?find(plots,'water'):nearest(plots,a.x,c=>open(c)&&c.water<.43&&growing(c));
+    const empty=find(plots,'plant');
+    const orchard=directed?find(w.trees,'pick_apples'):needsFood(w)&&nearest(w.trees,a.x,t=>readyOrchard(t)&&open(t));
     const nest=(directed||needsFood(w))&&find(w.nests,'collect_eggs');
-    const bed=find(w.crops,'weed');
+    const bed=find(plots,'weed');
     const jobs={};
     const offer=(duty,target,label)=>jobs[duty]=siteTask(w,duty,target,label);
     if(ripe)offer('harvest',ripe,'Harvesting '+ripe.type.toLowerCase());
-    if(orchard)offer('pick_apples',orchard,'Picking apples');
+    if(orchard){
+      const task=offer('pick_apples',orchard,orchard.fruit?'Picking apples':'Gathering a fallen apple');
+      if(!orchard.fruit)task.x=windfallX(orchard);
+    }
     if(nest)offer('collect_eggs',nest,'Collecting eggs');
     if(empty)offer('plant',empty,'Planting '+empty.type.toLowerCase());
     if(dry)offer('water',dry,'Watering '+dry.type.toLowerCase());
@@ -2078,7 +2124,7 @@ const Glenmoss = (() => {
     else if(id==='light_lantern')targets=lanterns(w).filter(l=>reachableLamp(w,l));
     else if(suitableSite[id]){
       const sites=['build','rebuild','repair'].includes(id)?w.houses:
-        id==='collect_eggs'?w.nests:['pick_apples','chop_wood'].includes(id)?w.trees:w.crops;
+        id==='collect_eggs'?w.nests:['pick_apples','chop_wood'].includes(id)?w.trees:farmPlots(w);
       targets=sites.filter(suitableSite[id]);
       if(id==='build')targets=targets.slice(0,1);
     }else return;
@@ -2143,6 +2189,7 @@ const Glenmoss = (() => {
       projects.push({cottage:h.style+1,job,...projectCost(h,job),
         progress:job==='build'?h.build*10:h.health});
     }
+    const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
     const people=w.actors.filter(p=>p.group==='person'&&!p.dead);
     return {
@@ -2150,10 +2197,11 @@ const Glenmoss = (() => {
       shortages:{food:Math.max(0,9-w.food),timber:gap('timber',w.wood),iron:gap('iron',w.mine.ore)},
       foodPriority:w.food<=8?'low':needsFood(w)?'gather':'full',
       eggsInNests:w.nests.reduce((sum,n)=>sum+n.eggs,0),
-      fields:{ripe:w.crops.filter(c=>c.growth>=harvestGrowth).length,
-        dry:w.crops.filter(c=>growing(c)&&c.water<.43).length,empty:w.crops.filter(c=>!c.growth).length},
+      fields:{ripe:plots.filter(suitableSite.harvest).length,
+        dry:plots.filter(c=>growing(c)&&c.water<.43).length,empty:plots.filter(suitableSite.plant).length,
+        frozen:w.crops.length-plots.length},
       trees:{canFell:w.trees.filter(t=>!t.fire&&t.size>=1&&!t.protected).length,
-        appleBaskets:w.trees.filter(t=>!t.fire&&t.fruit>=3).length},
+        appleBaskets:w.trees.filter(readyOrchard).length},
       safeCottages:w.houses.filter(safeHome).length,projects,
       lanterns:lampReport(w),
       mine:{blocked:!!w.mine.blockage,occupied:people.some(inShaft),queue:mineLine(w).map(p=>p.kind)},
@@ -2186,7 +2234,8 @@ const Glenmoss = (() => {
       // leaving the patrol route for a distant animal. Defense still wins.
       const night=dark(w);
       if(w.tick>=w.nextHunt&&(!night||extended(w)&&w.food<=8)){
-        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<310,
+        const limit=winterPatrol(w)?edge:310;
+        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<limit,
           night?crossbowRange:380);
         if(prey)return a.task={job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
       }
@@ -2335,7 +2384,7 @@ const Glenmoss = (() => {
   }
   function ignite(w,b){
     b.fire=isTree(b)?30:60;b.fireAge=0;
-    if(isTree(b))b.fruit=0;
+    if(isTree(b))clearApples(b);
     else b.scorch=true;
     // Cancel work on this object before anyone can fell or repair it.
     for(const p of w.actors){
@@ -2370,7 +2419,7 @@ const Glenmoss = (() => {
   function burnDown(w,b){
     if(!isTree(b))return collapse(w,b);
     delete b.fire;delete b.fireAge;delete b.spread;
-    b.burnedAt=w.tick;b.size=0;b.age=0;b.fruit=0;
+    b.burnedAt=w.tick;b.size=0;b.age=0;clearApples(b);
     log(w,'Fire left a charred stump where '+fireName(b)+' stood.','fire',b);
   }
   function scatterEmbers(w,source){
@@ -2862,7 +2911,7 @@ const Glenmoss = (() => {
     if(t.job==='mine'){mineWork(w,a);return}
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
-      if(!prey||Math.abs(prey.x)>336){a.task=null;return}
+      if(!prey||Math.abs(prey.x)>(winterPatrol(w)?edge:336)){a.task=null;return}
       if(aimCrossbow(w,a,prey,23,t.work>=13)){
         a.action='Aiming at a '+prey.kind.toLowerCase();
         t.work=(t.work||0)+1;
@@ -2935,7 +2984,7 @@ const Glenmoss = (() => {
         }
         break;
       case 'fell':
-        b.size=0;b.age=0;carry(w,a,'wood',5);
+        b.size=0;b.age=0;clearApples(b);carry(w,a,'wood',5);
         log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
         effect(w,b,'leaf',32,'timber');break;
       case 'reap':
@@ -2943,7 +2992,9 @@ const Glenmoss = (() => {
         w.stats.harvests++;b.growth=0;
         carry(w,a,'food',b.type==='Wheat'?1:2,b.type==='Wheat'?1:0,'harvest');
         log(w,a.kind+' gathered a basket of '+b.type.toLowerCase()+'.','leaf',b);break;
-      case 'pick':if(b.fruit)carry(w,a,'food',b.fruit,0,'pick_apples');b.fruit=0;break;
+      case 'pick':
+        if(appleCount(b))carry(w,a,'food',appleCount(b),0,'pick_apples');
+        clearApples(b);break;
       case 'gather':{
         if(!b?.eggs)break;
         const count=Math.min(3,b.eggs);
@@ -3014,7 +3065,8 @@ const Glenmoss = (() => {
     }
     for(const c of w.crops){
       c.water=clamp(c.water+(wet(w)?.055:dark(w)?-.002:-.011),0,1);
-      if(c.growth)c.growth=Math.min(1,c.growth+(dark(w)?.001:.008)*(.25+c.water)*(winter?.24:seasonNow==='Summer'?1.3:1));
+      if(winter)c.growth=0;
+      else if(c.growth)c.growth=Math.min(1,c.growth+(dark(w)?.001:.008)*(.25+c.water)*(seasonNow==='Summer'?1.3:1));
     }
     for(const t of w.trees){
       if(t.fire)continue;
@@ -3024,7 +3076,13 @@ const Glenmoss = (() => {
       }
       t.age++;
       if(t.size<1)t.size=Math.min(1,t.size+(wet(w)?.006:.003));
-      if(t.type==='Apple'&&t.size>=.8&&!winter&&t.age%(seasonNow==='Autumn'?12:26)===0)t.fruit=Math.min(6,t.fruit+1);
+      if(t.type!=='Apple'||t.size<.8||winter)continue;
+      // A single autumn harvest, even with a frozen clock. Stagger drops
+      // by tree, leaving time to gather each apple before it spoils.
+      if(t.windfall&&(w.tick-t.windfall.tick)*step>=30)delete t.windfall;
+      if(seasonNow==='Autumn'&&(w.tick-w.autumnStart)*step>=36){
+        if(t.fruit&&(t.age+t.id*17)%36===0)t.windfall={slot:--t.fruit,tick:w.tick};
+      }else if(t.age%(seasonNow==='Autumn'?12:26)===0)t.fruit=Math.min(6,t.fruit+1);
     }
     generations(w);
     // Lanterns change both arrival rolls, never the population cap or the
@@ -3161,7 +3219,7 @@ const Glenmoss = (() => {
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     restLoss,
-    aidTicks,funeralQuiet,funeralGather,suitableSite,projectCost,canReachPatient,clearProcession,
-    create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
+    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,
+    create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

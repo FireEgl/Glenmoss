@@ -128,13 +128,17 @@ Turn on **Settings → Real-world seasons** to follow the calendar. Choose **Nor
 
 With the time zone set to **Automatic**, seasons use your device’s local date in the standalone edition and the server’s local date in Node.js. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
 
-The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Each cottage keeps its original timber or stone walls and roofline through all four seasons.
+The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Both timber and stone cottages keep the same low roof pitch year-round, with their chimneys above the gables.
+
+Apple trees ripen their last fruit early in autumn. After 36 seconds at 1×, the trees start dropping apples one by one at different times. Each fallen apple lasts 30 seconds unless a villager gathers it or an animal eats it first. A locked autumn still has just one harvest.
+
+Winter clears the branches and the ground of apples and kills every standing crop. The plots stay frozen even on clear days. Villagers need to sow again in spring. The first frost leaves food in storage, grain at the mill and baskets already on their way home untouched. These rules also apply when switching seasons in Settings or opening an old winter save.
 
 ### Watching a long day or night
 
 When you lock the clock or sync local time, the village adapts after 99 seconds of continuous darkness or 117 seconds of continuous daylight at 1×. Higher speeds reach those thresholds sooner. Sunrise and sunset reset the routine.
 
-- On long nights, adults take staggered shifts to farm, repair, mine and deliver supplies. Sleeping villagers use less food. Rangers can hunt within crossbow range when food drops to eight or less. They still defend the village first.
+- On long nights, adults take staggered shifts to repair, mine, deliver supplies and work any unfrozen fields. Rangers can hunt within crossbow range when food drops to eight or less. In winter they can also shoot nearby game at the outer ends of their patrol, where animals often bed down. They still defend the village first.
 - New settlers can arrive and couples can marry at a safe cottage during a long night. Monsters still enter only after dark. Their arrivals spread out to give the village time to recover between attacks.
 - In either extended period, villagers give low food stores priority and pause new mining trips once they have at least 12 iron. A miner can finish a load or clear a blocked shaft. Late daylight still allows weddings and returning trout when there is enough time before sunset.
 

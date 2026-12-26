@@ -55,6 +55,10 @@ const GlenmossBackup=(()=>{
     if(w.timeLock!==undefined&&(!Number.isSafeInteger(w.timeLock?.seconds)||w.timeLock.seconds<0||
        !bounded(w.timeLock.wick,0,Number.MAX_SAFE_INTEGER)))invalid();
     if(w.phaseStart!==undefined&&(!Number.isSafeInteger(w.phaseStart)||!bounded(w.phaseStart,0,w.tick)))invalid();
+    if(w.autumnStart!==undefined&&(!Number.isSafeInteger(w.autumnStart)||!bounded(w.autumnStart,0,w.tick)))invalid();
+    for(const {windfall:f} of w.trees)if(f!==undefined){
+      if(!Number.isInteger(f?.slot)||!bounded(f.slot,0,5)||!Number.isSafeInteger(f.tick)||!bounded(f.tick,0,w.tick))invalid();
+    }
     for(const b of w.family.bodies??[]){
       if(!bounded(b.x,-2048,2048)||typeof b.name!=='string'||![-1,1].includes(b.dir)||
          !Number.isInteger(b.style)||!bounded(b.style,0,7)||!Number.isInteger(b.look)||!bounded(b.look,0,7))invalid();

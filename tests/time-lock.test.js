@@ -156,6 +156,17 @@ test('a long winter night allows a short hunt only when stores are low',()=>{
   }
 });
 
+test('a hungry winter patrol can finish a close hunt at the bank without chasing distant game',()=>{
+  for(const [month,distance,job] of [[0,60,'hunt'],[0,160,'patrol'],[6,60,'patrol']]){
+    const w=locked(0),guard=w.actors[2],rabbit=w.actors.find(a=>a.kind==='Rabbit');
+    w.tick=1100;w.food=8;
+    v.setSeasonMode(w,'north',new Date(Date.UTC(2030,month,15)));
+    w.actors=[guard,rabbit];guard.x=600-distance;rabbit.x=600;
+    run(w,2);
+    assert.equal(guard.task.job,job);
+  }
+});
+
 test('a lock near dawn keeps frogs active and an invalid lock cannot enter a backup',()=>{
   const w=v.create(7),now=at(5,35,59);
   v.setClockMode(w,'local',now,'UTC');

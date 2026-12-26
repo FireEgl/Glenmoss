@@ -94,6 +94,8 @@ Each adult hen can lay one egg per village day. `get_resources.eggsInNests` coun
 
 **Passive breaks.** `auto` alternates between reading and strolling when safe spots are available. The visitor walks to a reading spot or takes a short walk and stops to enjoy the view. They spend 12 simulation seconds there, then return to their normal idle routine. Hunger and fatigue still increase, and they still flee danger. The assignment reports `activity` as `read` or `stroll`. Finishing the break credits only `completedCycles.auto`.
 
+Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. Any of these orders can wait for spring. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
+
 An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen, and a rescuer can stand by for the next injury. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
 
 ### Waiting for a duty

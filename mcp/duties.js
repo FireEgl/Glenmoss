@@ -162,9 +162,10 @@ function context(w,a,id){
     service:w.funeral?.name??null,mourning:!!w.funeral?.quiet,
     pathClear:w.funeral?v.clearProcession(w,a,w.funeral):undefined};
   if(id==='guard'||id==='auto')return;
-  const sites=(id==='pick_apples'||id==='chop_wood'?w.trees:w.crops).filter(v.suitableSite[id]);
+  const orchard=id==='pick_apples'||id==='chop_wood';
+  const sites=(orchard?w.trees:v.farmPlots(w)).filter(v.suitableSite[id]);
   const occupied=sites.map(b=>({x:b.x,worker:owner(b)})).filter(b=>b.worker);
-  return {matchingSites:sites.length,occupied};
+  return {matchingSites:sites.length,occupied,...(!orchard&&v.season(w)==='Winter'?{frozen:true}:{})};
 }
 
 function duties(w,visitor,only){

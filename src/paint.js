@@ -304,11 +304,7 @@ const Paint=(()=>{
   function branch(x,y,u,v,d,c){
     line(x,y,u,v,c,d);line(x,y,u,v,'#905137',Math.max(1,d*.6));line(x,y,u,v,'#ce8340',1);
   }
-  const treeHeights={'-229':103,'-249':84,'-56':66,'-202':53,'175':62,'269':88,'-274':130};
-  function treeHeight({x}){
-    // Match the painter's first seeded draw without advancing the drawing RNG.
-    return treeHeights[x]??(62+F(nextSeed(x*x+1)/4294967296*47));
-  }
+  const {treeHeight}=Glenmoss;
   function treeArt(tree,season){
     const {x,type}=tree;
     const id='tree'+x+season,colors=landscape[season];
@@ -378,6 +374,18 @@ const Paint=(()=>{
       }
     });
   }
+  const appleHeights=[.52,.64,.85,.49,.72,.74];
+  function apple(tree,index,elapsed=0){
+    const u=Glenmoss.appleX(tree,index);
+    let v=G(tree.x)-appleHeights[index]*treeHeight(tree)*tree.size;
+    if(elapsed>0){
+      const ground=G(u)-3;
+      const fall=Math.min(1,elapsed/.7),bounce=clamp((elapsed-.7)/.25,0,1);
+      v+=(ground-v)*fall*fall-12*bounce*(1-bounce);
+    }
+    oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
+    dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
+  }
   function trees(w,left,right,season){
     for(const tree of w.trees){
       const {x,size,fruit}=tree;
@@ -410,14 +418,7 @@ const Paint=(()=>{
           rect(x+side*16-1,b-2,3,2,landscape[season].grass[2]);
         }
       }
-      if(fruit){
-        const h=treeHeight(tree)*size;
-        for(let i=0;i<fruit;i++){
-          const u=x+[-.26,.24,-.09,.32,.09,-.32][i]*h,v=y-h*[.52,.64,.85,.49,.72,.74][i];
-          oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
-          dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
-        }
-      }
+      for(let i=0;i<fruit;i++)apple(tree,i);
     }
   }
   function grass(x,y,col){
@@ -805,13 +806,14 @@ const Paint=(()=>{
   }
   // Construction, roof damage, snow and night lighting share these positions.
   // Style comes from the building site and never from the calendar.
+  const roofline={peak:-63,ridge:-56,top:-75,radius:22};
   const cottages=[
-    {gable:-14,peak:-78,ridge:-61,chimney:12,top:-72,radius:24,stone:false},
-    {gable:7,peak:-63,ridge:-56,chimney:14,top:-75,radius:22,stone:true}
+    {...roofline,gable:-14,chimney:12,stone:false},
+    {...roofline,gable:7,chimney:14,stone:true}
   ];
   const profile=h=>cottages[h.style%2]||cottages[0];
   const downstairs={x:-22,y:-24,height:11};
-  for(const p of cottages)p.loft={x:p.gable-5,y:p.stone?-50:-52,height:p.stone?10:12};
+  for(const p of cottages)p.loft={x:p.gable-5,y:-50,height:10};
   function windowLight(x,y,pane){
     const {height}=pane;
     const u=x+pane.x,v=y+pane.y;
@@ -2266,6 +2268,11 @@ const Paint=(()=>{
       ctx.restore();
     }
 
+    // Windfalls land on top of the grass, behind the passing villagers.
+    if(season==='Autumn')for(const tree of w.trees){
+      const f=tree.windfall;
+      if(f&&tree.x>=left-60&&tree.x<=right+60)apple(tree,f.slot,t-f.tick*Glenmoss.step);
+    }
     driftingLeaves(w,t,left,right,season);
     for(const n of w.nests)nest(n);
     for(const g of w.family.graves)grave(g);

@@ -645,8 +645,11 @@
     }
     for(const g of w.family.graves)if(Math.abs(wx-g.x)<7&&dy>=0&&dy<15)
       return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g),grave:g.id};
-    for(const c of w.crops)if(Math.abs(wx-c.x)<4&&dy>0&&dy<17)return {title:c.type,text:Math.round(c.growth*100)+'% grown · '+Math.round(c.water*100)+'% moisture'};
-    for(const b of w.trees)if(Math.abs(wx-b.x)<12&&dy>2&&dy<Math.max(8,b.size*75))return {title:b.type+' tree',text:b.fire?'On fire':b.burnedAt!==undefined?'Charred stump':b.size<1?Math.round(b.size*100)+'% grown':b.type==='Apple'?b.fruit+' apples':'Fully grown'};
+    for(const c of w.crops)if(Math.abs(wx-c.x)<4&&dy>0&&dy<17)return {
+      title:c.type+' plot',text:Glenmoss.season(w)==='Winter'?'Frozen until spring':
+        Math.round(c.growth*100)+'% grown · '+Math.round(c.water*100)+'% moisture'};
+    for(const b of w.trees)if(Math.abs(wx-b.x)<12&&dy>2&&dy<Math.max(8,b.size*75))return {title:b.type+' tree',text:b.fire?'On fire':b.burnedAt!==undefined?'Charred stump':b.size<1?Math.round(b.size*100)+'% grown':b.type==='Apple'?
+      b.fruit+(b.fruit===1?' apple':' apples')+(b.windfall?' · 1 fallen':''):'Fully grown'};
     if(Math.abs(wx-220)<21&&dy>0&&dy<78)return {title:'East windmill',text:w.grain?'Grinding grain':'Waiting for wheat'};
     return null;
   }

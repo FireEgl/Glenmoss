@@ -7,15 +7,21 @@ const Glenmoss=require('../src/world');
 
 // Observe the real painter's layers without adding a canvas dependency to Node.
 function canvas(){
-  const layers=[],colors=new Set();
+  const layers=[],colors=new Set(),tops={roof:Infinity,chimney:Infinity};
   const gradient=()=>({addColorStop(){}});
   const ctx={
     save(){},restore(){},scale(){},rotate(){},translate(){},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,createRadialGradient:gradient,
-    fillRect(){if(typeof this.fillStyle==='string')colors.add(this.fillStyle)},
+    fillRect(x,y){
+      if(typeof this.fillStyle==='string')colors.add(this.fillStyle);
+      // This context omits translation. Both chimney caps start at x >= 10
+      // in cottage coordinates, and both gables have a finial to the left.
+      const side=x<10?'roof':'chimney';
+      if(y<tops[side])tops[side]=y;
+    },
     drawImage(image,...args){layers.push({image,args})}
   };
-  return {width:528,height:237,colors,layers,getContext:()=>ctx};
+  return {width:528,height:237,colors,layers,tops,getContext:()=>ctx};
 }
 const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
@@ -82,4 +88,18 @@ test('snow follows construction and disappears from burning or destroyed roofs',
   const [,,width,height,,,drawWidth,drawHeight]=foundation.args;
   assert.deepEqual([drawWidth,drawHeight],[width,height]);
   assert.ok(width>0&&width<65&&height===8);
+});
+
+test('all six cottages have equally low gables with clearance for the chimney cap',()=>{
+  const w=Glenmoss.create(9);
+  const h=w.houses[0];
+  w.houses=[h];
+  const peaks=new Set();
+  for(let i=0;i<6;i++){
+    h.style=i;
+    const {roof,chimney}=render(w).houses[0].image.tops;
+    assert.ok(chimney<roof&&roof<0);
+    peaks.add(roof);
+  }
+  assert.equal(peaks.size,1);
 });
