@@ -2,6 +2,8 @@
 
 Glenmoss is an autonomous pixel-art life simulator. People watch a living valley and can follow individuals. Preserve the ability to leave it running unattended. Check the relevant section of `README.md` and the closest tests before changing behavior.
 
+Use the [design history](docs/design-history.md#where-to-start) to find the reason for a rule and the tests that cover it. Check later entries for revisions, especially for monster retreat, lantern fuel and idle visitors. When a change supersedes an earlier decision, record what changed and why in the history.
+
 ## Working locally
 
 - Run commands from the repository root. Use Node.js 24 for development. Run `npm ci` for the full test suite and optional visitor server. Keep the normal Node server and offline viewer usable without installing dependencies.

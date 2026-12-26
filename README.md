@@ -260,6 +260,8 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 
 ## Source
 
+The [design history](docs/design-history.md) traces Glenmoss from its first Mossvale release and explains why its rules changed. The [topic index](docs/design-history.md#where-to-start) links each system to its regression tests.
+
 - `src/world.js` contains the shared simulation and its seeded random generator.
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.

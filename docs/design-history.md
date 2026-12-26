@@ -1,0 +1,197 @@
+# Glenmoss design history
+
+Glenmoss began with a question. If you left a little valley running in the corner of your desktop, what would you see when you looked back? The villagers should have made decisions, done visible work and changed each other’s lives. The viewer can follow someone or leave the camera alone. The village must keep working either way.
+
+This is the history of the software. For the stories of people in a particular valley, open **Journal → History**. For current controls and rules, see the [README](../README.md). For visitor tools, see the [MCP guide](mcp.md).
+
+## Where to start
+
+The entries run oldest first. Later decisions supersede earlier ones. For example, to change how monsters retreat, read 1.18.0 for the original idea, 1.19.0 for the one-shot threshold, 1.25.0 for cornering and 1.26.0 for the only ways they recover health.
+
+| If you are changing… | A distinction to preserve | Relevant tests |
+| --- | --- | --- |
+| [Movement and work](#a-valley-worth-watching) | Picking something up and delivering it are separate events. Entering the valley takes time even in Fit view. | [World](../tests/world.test.js), [wildlife](../tests/wildlife.test.js), [eggs](../tests/eggs.test.js) |
+| [Audio](#finding-the-source-of-the-audio-gaps) | A missing effect, an interrupted loop and a browser blocking playback have different fixes. | [Sound](../tests/sound.test.js) |
+| [Shelter and iron](#shelter-fire-and-families) | A breached cottage is unsafe at 5% and destroyed at zero. Paid work survives interruptions. | [Siege](../tests/siege.test.js), [cave-ins](../tests/cavein.test.js) |
+| [Daylight and lanterns](#lanterns-projectiles-and-milestones) | The simulation, calendar and real seconds can advance at different rates. | [Lanterns](../tests/lanterns.test.js), [clock](../tests/clock.test.js), [seasons](../tests/seasons.test.js), [fireworks](../tests/fireworks.test.js) |
+| [Danger and defense](#local-time-danger-and-memory) | Night controls new arrivals. Daybreak leaves survivors in play. Retreat alone restores no health. | [Monsters](../tests/monsters.test.js), [crossbow](../tests/crossbow.test.js), [rescue](../tests/rescue.test.js) |
+| [The viewer and saves](#moving-to-glenmoss) | A camera change belongs to the viewer. A clock change belongs to the shared world. | [Camera](../tests/camera.test.js), [backups](../tests/backup.test.js) |
+| [Aging and loss](#what-happens-when-a-day-lasts-hours) | Going down, dying, being discovered and having a funeral can happen at four different times. | [Families](../tests/families.test.js), [history](../tests/history.test.js), [valley](../tests/valley.test.js) |
+| [Long days and nights](#what-happens-when-a-day-lasts-hours) | Locking the sky leaves work, danger and basic needs running. | [Time lock](../tests/time-lock.test.js), [needs](../tests/needs.test.js) |
+| [AI visitors](#who-decides-what-a-visitor-does) | Residents plan for themselves. A visitor’s client makes the decisions. A tool can return while the job continues. | [Visitors](../tests/visitors.test.js), [MCP](../tests/mcp.test.js) |
+
+The first Git commit contains Mossvale 1.13.1. Earlier entries come from the original release snapshots and the problems observed while watching them. Versions below refer to the application. The save format has its own version numbers. From 1.13.1 onward, the short IDs work with `git show` in a clone.
+
+## A valley worth watching
+
+**1.0.0 · Mossvale.** A side-view pixel landscape brought together seasons, weather, farming, forestry, fishing, a working mill, cottage construction, twelve animal species and eight monster types. Bees helped crops, animals ate fruit, foxes hunted hens and winter slowed growth. These connections gave the valley something to do without quests or player commands.
+
+The Node server could keep the same world running after the last viewer closed. A self-contained HTML edition let someone watch offline with a separate browser save. The two editions share the [seeded simulation](../src/world.js). Keeping the random state in the save lets a resumed valley continue its story.
+
+**1.1.0 · Make individual lives legible.** The opening scene was crowded, the workers seemed to walk aimlessly and danger was easy to miss. The starting population fell from six residents and 41 animals to three residents and 20 animals. The resident ceiling fell from twelve to six. Only the original save format gets that reduction, once, with a backup.
+
+Pip harvests and replants, Rowan builds the second cottage and Ash hunts. Loads and activity labels show what each person is bringing home. Clicking a monster alert takes the viewer to the attack. Fireflies stopped drifting across the screen by day. They gather and wander locally on dry nights outside winter. Early versions deliberately showed a threat at the start. **1.19.0 removed those opening attacks.**
+
+**1.2.0 · See the whole world.** The 75% zoom floor hid the ends of the valley. Fit now frames both banks without panning and adapts to the window. More detailed monster sprites match the rest of the scene. The viewer targets 60 frames per second while the world takes ten fixed steps per second at 1×. A faster display must never make a miner dig faster.
+
+Mining became a real trip underground, starting just west of the bridge. One miner descends a ladder, cuts five branches over three levels, carries ore back up and can wait below a dangerous entrance. The seams still yield iron after excavation finishes. Initially iron bought optional braces. **1.18.0 made it a building material.**
+
+**1.2.0–1.2.1 · Fear needs commitment.** Workers abandon tasks, sound the alarm and look for a reachable safe door. A moving monster once made a trapped villager switch between cowering and fleeing several times a second. A villager in cover now waits for a clear route, a closing threat or a sprint that would gain real distance.
+
+## Finding the source of the audio gaps
+
+**1.2.0** separated ambient and action sounds. The follow-up work came from audible pauses in Firefox on Linux, even with a stationary camera. The pauses occurred in both the downloaded HTML and live viewer. The same HTML sounded fine in Chrome. The exact cause remained uncertain.
+
+- **1.2.2** scheduled effects ahead on the audio clock. A slow frame, duplicate snapshot or worker switching to hauling could otherwise bunch up, repeat or lose a pickaxe strike.
+- **1.2.3** kept background layers running independently, blended loop seams and scheduled wildlife phrases ahead. The gaps were still audible.
+- **1.2.4** isolated the waterfall as a steady stereo loop with its own slider, independent of camera movement and loud effects. That made it possible to listen to each layer alone.
+- **1.2.5** tried **Buffered waterfall** through the browser’s media player. That switch alone made little difference. The remaining skips could be heard on the combined weather and wildlife channel.
+- **1.2.6** expanded **Buffered ambience** to the other background sounds and split Weather from Wildlife. That was the configuration reported to sound good. Firefox on Linux defaults to it. Preserve the saved choice and independent levels.
+
+If the gaps return, isolate one channel at a time in [the mixer](../src/sound.js). Check an actual recording of browser audio. Playwright captures the hammer strike on screen. Its video has no audio track.
+
+## Shelter, fire and families
+
+**1.2.7 · Let arrivals travel.** Seeing a monster appear in the middle of the screen broke the illusion, especially at full zoom. New monsters, settlers and incoming wildlife now approach from beyond either bank. An osprey can bring a trout and drop it into the water. Founders are already present, and children can be born at home. A save mid-approach must resume at the same position.
+
+**1.3.0 · Weather has consequences.** Gusts tear off shingles. Lightning can scorch or ignite roofs, forcing evacuation and water trips. Deeper night shadows and less snow haze keep the action readable. Turning off flashes changes what is drawn while storms retain their effects.
+
+**1.4.0 · Fire spreads.** Wind can carry embers from a roof to a tree and onward to another cottage. Wet weather slows a fire. Residents fetch water from the stream and prioritize cottages, which need two buckets each. One saves a tree. Soaking buys 38 seconds of protection. Unattended cottages can burn to ruins and trees regrow from charred stumps. The mill accepts deliveries when the last safe home falls so recovery remains possible.
+
+**1.4.1 and 1.5.0 · Recovery takes work.** Repairs were too quick to watch. First repairs, then rebuilding, changed to one percentage point per second of hammering at 1×. A repair uses one timber. A full rebuild uses ten, one per 10% section, and takes 100 seconds on site plus travel and interruptions. New construction has its own pace. Preserve partial strikes and paid materials through flight, handoff and reload.
+
+**1.5.0 · Light comes from things in the scene.** Cottage windows warm the ground, wisps cast a moving glow, people carry torches and miners wear lamps. Firefighters put their torches away. These cues let the viewer track people in the dark without lifting the brightness of the whole scene.
+
+**1.6.0 · Generations.** A permanent cast gave the valley little long-term change. Courtship, marriage, births, learning a trade, bereavement and old age gave it a family history. Births need food, housing and room. Ancestry checks prevent close relatives pairing. Children explore at two, become teens at 13 and adults at 18. A year lasts 24 simulation seconds. Natural lifespans range from 72 to 88. Settlers can replace a lost workforce.
+
+**1.7.0 · Animals find beds.** Birds roost, insects settle on flowers, trout rest near the bed of the stream and land animals seek cover. Threats wake them and a lost tree forces a new choice of bed. Frogs became the deliberate nighttime exception in **1.22.0**.
+
+**1.8.0 · Pursuit and escape.** Ash traded the bow for a flatter, longer-range crossbow, initially reaching 120 world pixels. All eight monster types can pursue wildlife. Nightwings and marsh wisps also hunt airborne prey. Trout remain safe underwater. A fox commits to a long escape even after pursuit ends, avoiding the old dance just outside a predator’s reach.
+
+**1.9.0 · A breach can become a collapse.** Monsters used to stop at 5% integrity. That threshold now forces evacuation and can cost supplies. Attackers can continue to zero. The cottage accumulates one point of damage per second of contact **across all attackers**, so a crowd cannot instantly erase a home. Iron braces halve the next three monster blows or damaging gusts.
+
+## Lanterns, projectiles and milestones
+
+**1.10.0 · A nightly chore.** Path and porch lamps gained dark states, smoke and a visible relighting trip. Initially just one or two lamps were selected to go out during the day. Several revisions followed because individual lights could stay on for days.
+
+**1.11.0 · A shot can go wrong.** A bolt follows its own trajectory. The first exposed creature it intersects takes the hit, even if it moved into the path after release. A shot can also miss. Sheltered and underground villagers are protected. An accidental wildlife kill yields no meat.
+
+- **1.11.1** moved random outages to the night and thinned the morning fog so the village stayed visible.
+- **1.11.2** ended the dawn relighting rounds. Lamps that have gone out stay dark through the day. Rounds start at 17:36, one hour before dark. After dark, residents still outside can help on the way home. Sheltered residents stay in.
+- **1.11.3** replaced the lottery. Every ignition draws an independent **8–10 village hours** of fuel. Dawn, midnight and reload preserve the remaining fuel. Old saves use recorded ignitions where possible. This also means a late lighting can legitimately last past sunrise.
+
+**1.12.0 · Mining carries risk.** Each loaded ascent gets one 5% cave-in roll. A collapse kills the miner, buries that load and blocks the shaft. The next miner clears ten layers of rubble. The excavated tunnels and stored iron survive. Reloading must preserve the roll and clearing progress.
+
+**1.13.0 · Mark the passage of time.** Starting at midnight on Day 100 and every hundredth day thereafter, villagers launch twelve fireworks. Adults prepare racks beforehand. Timed fuses let the display continue if they take shelter. The journal records it and the flash setting leaves the trails visible.
+
+**1.13.1 · Unobstructed viewing** (`a659a32`). A visible Hide UI control made the existing keyboard feature discoverable. Controls, labels, notices and pointer disappear together without changing sound, speed or camera. This is the first version published to GitHub as Mossvale.
+
+## Local time, danger and memory
+
+**1.14.0 · Seasons** (`e4ae9d6`). A desktop valley could now reflect the season outside. The optional calendar uses month boundaries and reverses seasons for the southern hemisphere. The default remains three valley days per season. Weather, crops, wildlife and foliage all need the same answer.
+
+**1.15.0 · Local time** (`de25491`). A normal day takes 216 seconds at 1×. Local sync lets the sun rise and set according to the viewer’s clock. The sky, animal routines, fuel and midnight events follow local time. Speed still changes work, movement and aging. A synced clock can catch up across pause or restart without simulating hours of missed work.
+
+**1.16.0 · Time zones** (`41caf6a`). A computer set to UTC could show a dark valley at local noon. A searchable region picker lets the clock and calendar follow the chosen place, including daylight saving rules. A zone change can move the sun without counting a midnight, rewriting history or spending lantern fuel. Everyone watching the same Node world shares its clock.
+
+**1.16.1 · Respond to alarms** (`435a857`). At walking speed the ranger could trail a moving monster forever without getting a shot. A defending ranger now sprints into range, stops and fires. Tracking game remains a walk.
+
+**1.17.0 · A fallen neighbor needs help** (`3d2fd22`). Automatic recovery made injury inconsequential. A badly wounded villager drops their load and has 45 simulation seconds to live. The nearest available adult must reach them safely and provide 2.5 seconds of care. The deadline pauses during treatment and resumes if interrupted. Assigning a helper alone saves nobody.
+
+The same release scaled new attacks **down** from the old rate. Each of six full cottages contributes one sixth. A damaged safe home contributes proportionally less. Unfinished, burning, breached and ruined homes contribute zero. This gives a struggling village breathing room without removing existing attackers. The old opening attacks initially bypassed the rule.
+
+**1.18.0 · A village remembers** (`44a3fb1`). Deaths gained graveside gatherings, flowers and seven seconds of silence. Personal life stories record family ties, teaching, rescues, work and losses. The valley chronicle preserves shared milestones after routine events scroll away. History stays bounded for unattended worlds. Older saves can recover recorded milestones without inventing past achievements.
+
+Mining also became essential. Founders bring two iron. Each build, rebuild or repair now costs **one iron per project**, paid with the first timber. The builder fits the braces when the work is complete. The payment belongs to the site across workers and saves. Ore reaches stores only after delivery. The mill fallback matters most when all homes are gone and iron is needed to restore the first one.
+
+**1.19.0 · Follow the same threat across sunrise** (`50f4dda`). In 1.18.0 a monster headed off the map after any hit it survived. Some creatures also paced near the banks. Three changes made a fight easier to follow.
+
+- A new valley opens at 08:00 without monsters. New ones enter only at night, from 18:36 to 05:36, even in storms. Survivors stay after dawn and roam deeper into the valley.
+- A monster remembers whoever actually hurt it, even on a stray shot by someone other than the ranger. It retaliates while it can reach the attacker.
+- At one or two HP, one more two-damage bolt would kill it. Only then does it retreat. It stays within the valley, remains vulnerable and lies low for 30 simulation seconds before returning. Waiting restores no HP. See 1.25.0 for cornering and 1.26.0 for feeding.
+
+Graveside mourning also moved to daylight. At dusk or when the cemetery becomes dangerous, a service waits for safe conditions. Losing someone should not force the remaining villagers into a night raid.
+
+## Moving to Glenmoss
+
+**1.20.0 · Rename without losing a valley** (`0965663`). Another game already used Mossvale. We chose another short, one-word village name and renamed the project, repository, offline file and public viewer together. The remaining references to Mossvale preserve compatibility. The browser reads older storage keys, the server accepts `MOSSVALE_SAVE` when `GLENMOSS_SAVE` is unset, and the simulation updates old journal text without replaying events.
+
+The public viewer had already made it possible to watch without repeatedly signing into a development preview. A change of site address also changes browser storage. Export, import and restore previous world began as a way to move the live valley to its new address. They stayed because portable backups are useful on their own. Browser exports include viewing preferences. A shared Node world uses its own `valley.json`.
+
+**1.21.0 · Patrol the valley** (`97710e8`). Standing in the middle left both woods unwatched. Between jobs the ranger began patrolling from one end of the valley to the other. Removing the dedicated Mine button reduced clutter. The shaft, **B** shortcut and journal still open the mine.
+
+**1.22.0 · Hear what is happening** (`372bd64`). Frogs now hunt, hop and call at night. People watching with loud waterfall and weather channels muted still needed to hear the valley. Wildlife, tools, the mill, doors, footsteps, fire and combat gained local sounds that follow the camera in stereo. Repeated effects are spaced out in crowds.
+
+**1.23.0 · Footsteps** (`b3fbf94`). Walking dominated the mix. Quieter steps got their own slider so a viewer could turn them down and keep doors and tools audible.
+
+**1.24.0 · Softer sounds and remembered zoom** (`d962929`). Lower gain alone left the steps too intrusive. Short scuffs now vary by surface. Master volume scales all five channels, including buffered audio, without changing the mix. The chosen zoom, including Fit, survives refresh.
+
+**1.25.0 · Resume the view** (`6a3676e`). Zoom alone brought the viewer back to the wrong place. The viewer now restores horizontal position, depth, following when possible, mine view and roaming. The ranger’s predictable shuttle gained variable pacing, waypoints, pauses and reversals. Alarms can interrupt a stop. A cornered or intercepted monster turns to fight instead of running against the boundary.
+
+**1.25.1 · Sound after a tap** (`ae7dfa5`). On Android Firefox, toggling buffering could be the first gesture that actually started sound. Saved audio now retries on completed taps, clicks and keys. The viewer should not need to change a sound preference to unlock playback.
+
+## What happens when a day lasts hours
+
+**1.26.0 · Watch a life unfold** (`5890bcf`). The roaming camera now eases into and out of a pan. After a delayed frame the camera continues from the last visible position. More transparent rain keeps the subject visible. Four other changes affect what the viewer sees over time.
+
+- **Discovery.** Outdoors includes the doorstep of a cottage in the middle of the village. A body stays where the person died until a conscious passerby finds it. Death indoors or underground goes straight to the cemetery. A population drop can precede a funeral.
+- **Monster health.** A kill or a crop meal earns one HP, capped at eight. A wound alone earns nothing. The living attacker gets credit if the victim dies of that wound. This is the exception to the earlier no-healing rule.
+- **Walking speed.** Keep full speed through age **30**. Subtract one percentage point per year to half speed at 80. Emergency sprints keep their pace.
+- **Food.** Above 30 food, residents stop starting harvests, fruit picking, hunting and fishing so other work gets a turn. At 30 they can gather again. They still finish deliveries and retrieve game already killed. Egg collection later adopted this rule.
+
+**1.27.0 · Work suited to the situation** (`c1fba32`). Rangers retire at 65. An eligible adult under 65 can succeed them or the post can remain vacant. A ripe crop, at 94% growth, needs neither weeding nor watering, even while residents defer harvesting. Settings now shows the package version so someone reporting a problem can identify their build.
+
+**1.28.0 · Lock the sky, keep life moving** (`9e852b7`). Local sync exposed assumptions that daylight or darkness would end in a couple of minutes. A locked clock made those conditions repeatable. The lock holds the sky, day number and fuel. Work, weather, aging and combat continue. Real-world seasons still follow the calendar. Unlocking rejoins the selected clock without charging for frozen fuel or replaying missed celebrations.
+
+After 99 simulation seconds of darkness or 117 of daylight, residents adapt. During a long night adults stagger shifts and can welcome settlers or marry. Rangers defend first and can hunt nearby at eight food or less. Attacks spread out. In either long phase, low food takes priority and new mining trips generally stop at 12 iron. More than three pending overnight services can share a daylight memorial, avoiding an endless queue.
+
+For balance changes, run `node scripts/balance.js midnight 2 8` and compare with `noon`, `dusk`, `winter` or `sync`. Look at time without food or safe housing across seeds. A village can appear healthy at the final tick after spending much of the run hungry.
+
+## Who decides what a visitor does
+
+**1.29.0 · Visitors in the same valley** (`0527a6d`). The optional Node.js Model Context Protocol server let an agent log in by name, inspect resources, list and choose duties, check status and leave. A violet cloak and floating crystal distinguish visitors. They walk in from the edge, use real supplies and face real threats. One session owns one visitor. Up to six can join alongside the residents without taking a family or ranger slot. Completed work survives a restart. The server omits visitors from disk saves so nobody inherits an abandoned character.
+
+Both Streamable HTTP and the stdio bridge reach the same local world. Keep MCP opt-in and on loopback, with optional bearer authentication. The ordinary viewer, public site and offline file work without an agent. Pi can edit the repository without joining the village. A visitor interacting through MCP alone needs no source access.
+
+**1.30.0 · Let the client plan** (`47b236a`). The first list hid unavailable work. Clients now see every duty and can order one at night, during storms or above normal stock targets. A missing material or occupied site can still delay execution. Conservative `estimatedSeconds` cover travel, work and the return trip at the current speed. They help a client decide when to check back. They cannot predict a fire or a long wait for iron.
+
+This version introduced sleep and a rest meter. A nap initially resumed the previous assignment. That undermined the client’s choice to stop.
+
+**1.31.0 · One order, one cycle** (`dc84fbe`). New visitors start idle. One harvest means one load delivered. One firefighting order can take two buckets for the same roof. The visitor returns to `sleep` afterward, even at full rest, until given another order. A pending duty can wait for a target. A new assignment must allow an existing haul or trip underground to finish safely.
+
+Firefighting, rescue and funeral attendance became explicit choices. Residents never delay a funeral for an absent or late visitor. The old `waitingFor` text gave way to observations in `context`, such as materials on hand, the next cost and the current worker. The agent should be able to infer the problem and choose its response.
+
+**1.31.1 · Trust the server when following a visitor** (`9961cd5`). Selecting an idle visitor could show jumps or jobs the client never chose. Only the server sees all MCP orders. While visitors are present the [viewer](../src/view.js) animates confirmed states, including the position used for selection. A stale tab must not run a competing decision loop.
+
+**1.31.2 · No waiting outdoors for sleep** (`040729e`). An idle visitor heads for one safe cottage and rests inside. With no safe home they can read outdoors, then head inside when shelter opens. Idle reading earns no work credit. Keep `idle` and `sleeping` distinct. Danger can interrupt either routine.
+
+## Needs, progress and evidence
+
+**1.32.0 · Give decisions consequences** (`d1389e0`). Lighting a lantern and eating supper became visitor duties. A visitor can light a lamp at midday even though residents wait for dusk. Both duties affect survival. Crossbow combat changed in the same release.
+
+- **Protection.** Each lit path or safe porch lantern subtracts 5% of the cottage-based arrival rate. Three intact cottages and four lamps give `(3 / 6) × (1 − 4 × 0.05) = 0.40` of the original rate. Apply this once to both raids and roaming arrivals. Lights leave the population limit and existing monsters alone.
+- **Needs.** `restPercent` is remaining energy, from 100 down to zero. We removed `sleepRecommended` so clients could decide when to rest. A full bar lasts 144 seconds awake and refills in 72 seconds asleep at 1×. Hunger rises even during sleep. Residents manage meals and naps. Visitors need an explicit `eat_supper` order. Zero rest or 100 hunger incapacitates either kind of villager and starts the same rescue deadline as a wound. A rescuer can descend the mine.
+- **Crossfire.** A friendly-fire victim who can stand flees the line of fire. Bolts used to vanish just short of moving targets. Range increased 25%, from 120 to 150 world pixels, and a bolt can continue past its original aim point.
+
+**1.33.0 · Wait without losing the job** (`56337a4`). Repeated polling was wasteful, but some clients time out after 60 seconds. By default `select_duty` now waits for completion or interruption. With `_meta.progressToken` it reports progress every 20 **real** seconds, including while paused. Without a token, a long call returns `in_progress` after 50 seconds and work continues. `wait:false` returns immediately. Cancelling the wait leaves the order intact. Check status before issuing it again.
+
+A sleep call can report completion after the minimum nap and full recovery. **The visitor keeps sleeping.** The tool’s waiting period and the character’s activity have different end conditions. See [the wait implementation](../mcp/watch.js) and [client examples](mcp.md#waiting-for-a-duty).
+
+**1.34.0 · Explain what changed between calls** (`50a8586`). Feedback from agents exposed several things a spectator could see that a client could only guess at.
+
+- **Duplicate output.** Each successful tool result carries one compact JSON string in `content[0].text`. A second structured copy used context for no extra information.
+- **Vanishing residents.** `get_events` provides a cursor through recent incidents. A death can reduce the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. Multiple events can share a tick.
+- **Changing lamp totals.** `lit` counts currently burning eligible lamps across the village. Unsafe porches drop out and fuel runs down. At 10×, a wick lasts only 7.2–9 real seconds in the short cycle. Use `lastLantern` and `completedCycles.light_lantern` for personal results, and `nextBurnout` to anticipate a change. A time lock freezes fuel.
+- **Competing workers.** Exclusive claims include the walk to the site. Conflicts become events. Eligible mining visitors queue in request order. A miner below ground keeps the shaft. Other gathering sites can be released before delivery. Several helpers can still fight a fire. See the [duty descriptions and estimates](../mcp/duties.js).
+- **Measuring a day.** `get_daily_summary` and the journal share per-person deliveries, gross HP lost, completed cycles, midnights survived and average actual time minus estimate. A negative error means an early finish. Today and yesterday persist. The report rolls over at village midnight, so a time lock holds it open.
+- **Visible intent.** An optional public `reason` of up to 120 characters appears above the visitor and in the journal while the order is active.
+
+**1.35.0 · Keep the challenge** (`82d3250`). Originally `auto` delegated decisions indefinitely, then it delegated one job. Even one free choice let a client avoid planning. Today `auto` means one passive reading break or stroll, then idle. No chores, free supper or unattended emergency work. Hunger, fatigue and danger still apply. The book was turned to face the reader.
+
+## Eggs and local development
+
+**1.36.0 · Food you can follow** (`811004c`). Hens gained a role in the food supply. An adult walks to a straw nest and can lay once per displayed village day. A startled hen can try again. A locked morning cannot produce unlimited eggs. Eggs remain in the nest until collected. A worker carries up to three from one nest, and each becomes one food on delivery to a cottage or the mill. Residents observe the pantry threshold. A visitor can choose `collect_eggs` at night. This brought the menu to 19 duties.
+
+**Pi starter kit** (`169eb7d`, still 1.36.0). The aim was to continue development on a local Linux computer and see what an agent tested. The [project instructions](../AGENTS.md), [optional tools](../tools/pi/README.md) and [browser skill](../.pi/skills/glenmoss-check/SKILL.md) let Pi exercise Firefox in a disposable world. Playwright stays separate from the normal viewer.
+
+To check that delivery still matters, follow an egg from nest to pantry. Read the journal screenshot, inspect successive frames, compare the nest counts with `report.json` and use the [egg tests](../tests/eggs.test.js) to check delivery. The recording shows what was visible. The tests establish when the village was credited. This distinction also matters for ore, timber and rescues.
