@@ -5,6 +5,8 @@
 # Local configuration and development files
 .env
 .env.*
+/.pi/mcp.json
+/.pi/settings.json
 node_modules/
 coverage/
 *.log

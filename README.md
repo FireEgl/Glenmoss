@@ -37,6 +37,20 @@ Click a visitor to follow their walk home. While visitors are present, the viewe
 
 See the [agent setup guide](docs/mcp.md) for Codex, stdio clients, tool arguments, session lifetime and optional authentication. MCP is off by default and available only on the local Node.js server.
 
+## Develop with Pi
+
+The optional [Pi starter kit](tools/pi/README.md) lets a coding agent run Glenmoss in Firefox, capture a recording and compare screenshots with the simulation. It starts its own temporary world. You can use it without a visitor account or MCP server.
+
+With Node.js 24, FFmpeg and [Pi](https://pi.dev/) installed, run these commands from the repository root.
+
+```sh
+npm ci
+(cd tools/pi && npm ci --ignore-scripts && npx playwright install firefox)
+pi
+```
+
+Pi reads [AGENTS.md](AGENTS.md) for project guidance. Review and trust the project to enable the [browser check skill](.pi/skills/glenmoss-check/SKILL.md), then type `/skill:glenmoss-check` in Pi. To watch the same check yourself, run `node tools/pi/check.mjs --headed` in a terminal.
+
 ## Open the standalone edition
 
 Double-click **Glenmoss.html** or open it in your browser. This copy runs offline, including the artwork, fonts and sound. It saves a separate world in browser storage when available. Use one tab and the same browser, file name and location to resume. Browsers can slow down hidden tabs and may restrict storage for local files. Closing the page stops village activity.
