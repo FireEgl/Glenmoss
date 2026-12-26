@@ -552,7 +552,6 @@
   }
   function identity(a){
     if(a.group==='monster')return a.kind+' · '+a.life+' HP';
-    if(a.agent)return a.kind+' · AI villager';
     return a.role?a.kind+' · '+a.role+' · '+a.age:a.kind;
   }
   function familyDetail(p){

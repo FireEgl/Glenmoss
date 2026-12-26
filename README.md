@@ -29,6 +29,10 @@ Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. 
 
 Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
+Visitors arrive at 25 and age one year every 24 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
+
+A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over. Visitors leave family and trade slots open for residents.
+
 `select_duty` waits for one cycle by default. Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply.
 
 Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. The first worker to claim the shaft keeps it until they surface or release it. Other visitors line up, and the journal reports competing claims. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
@@ -262,7 +266,8 @@ The village gains the iron once the miner delivers it to a safe cottage or, if n
 
 The [design history](docs/design-history.md) traces Glenmoss from its first Mossvale release and explains why its rules changed. The [topic index](docs/design-history.md#where-to-start) links each system to its regression tests.
 
-- `src/world.js` contains the shared simulation and its seeded random generator.
+- `src/world.js` contains the shared simulation and its seeded random generator. Residents choose their work and visitors follow orders. Both use the same work sites and task execution.
+- `src/work.js` defines movement speeds, task durations and mine travel calculations shared by the simulation and MCP estimates.
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
 - `src/sound.js` synthesizes local stereo sound with Web Audio.

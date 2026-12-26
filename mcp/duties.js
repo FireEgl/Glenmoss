@@ -1,8 +1,10 @@
 'use strict';
 const v=require('../src/world');
+const Work=require('../src/work');
+const {speed,workTicks}=Work;
 
 // Describe the unit of work behind each estimate, including duties that
-// have no target yet. All durations below use simulation seconds.
+// have no target yet.
 const cycles={
   auto:['Passive break only. Read a book or take a stroll.','one reading break or stroll, with no village work'],
   guard:['Patrol and defend the village','one patrol leg'],
@@ -24,67 +26,68 @@ const cycles={
   rescue:['Help a wounded or collapsed villager up','one villager rescued'],
   attend_funeral:['Attend a funeral','the end of a service reached in time']
 };
-// Even a hungry visitor walks a little faster than 15 units per second.
-const walk=(x,y)=>Math.abs(x-y)/15;
-const delivery=(w,x)=>walk(x,v.deliveryX(w,x))+v.workTicks.deliver*v.step;
-
-function mineSeconds(w,a,t){
-  const m=w.mine,phase=t?.phase||'approach';
-  const d=m.drives[t?.index]||m.drives.at(-1);
-  const length=Math.abs(d.offset),depth=a.depth||0;
-  // Budget a strike every six ticks, plus movement between strikes.
-  const climb=y=>Math.ceil(Math.max(0,y)/1.65)*v.step;
-  const strikes=n=>Math.ceil(Math.max(0,n))*6*v.step;
-  let seconds=delivery(w,v.pitX)+climb(phase==='up'?depth:d.level);
-  if(phase==='up'||phase==='collapse')return seconds;
-  if(phase==='return')return seconds+walk(a.x,v.pitX);
-  seconds+=length/16+22*v.step;
-  if(phase==='extract')return seconds;
-  seconds+=Math.max(0,length-(phase==='dig'?Math.abs(a.x-v.pitX):0))/18+
-    strikes((length-d.dug)/7);
-  if(phase==='dig')return seconds;
-  seconds+=climb(d.level-(phase==='down'?depth:0))+strikes((d.level-m.depth)/6);
-  if(m.blockage)seconds+=strikes((100-m.blockage.cleared)/10);
-  return seconds+(phase==='approach'?walk(a.x,v.pitX):0);
+// Plan in simulation ticks and convert to real seconds only at the boundary.
+// Each leg uses the same walking speed as the worker, including birthdays en route.
+function mineTicks(w,a,t,delay=0){
+  return Work.mineTripTicks(w.mine,a,t,{
+    entrance:v.pitX,drop:v.deliveryX(w,v.pitX),
+    travel:(distance,rate,elapsed)=>Work.travelTicks(w,a,distance,rate,delay+elapsed)
+  });
 }
-
-function duration(w,a,id,t,hauling){
-  const work=t?.work||0;
-  if(hauling)return delivery(w,a.x);
-  if(id==='auto')return walk(a.x,t.x)+Math.max(0,v.workTicks.leisure-work)*v.step;
+function duration(w,a,id,t,hauling,delay=0){
+  // A new arrival walks to the edge before switching to the job's pace.
+  if(Math.abs(a.x)>v.edge){
+    const x=Math.sign(a.x)*v.edge;
+    const entry=Work.travelTicks(w,a,a.x-x,speed.home,delay);
+    return entry+duration(w,{...a,x},id,t,hauling,delay+entry);
+  }
+  const done=t?.work||0;
+  const walk=(from,to,rate,elapsed=0)=>Work.travelTicks(w,a,to-from,rate,delay+elapsed);
+  const pace=Work.workSpeed(speed.walk,a.hunger);
+  const delivery=(x,elapsed)=>walk(x,v.deliveryX(w,x),pace,elapsed)+workTicks.deliver;
+  if(hauling)return walk(a.x,t.x,pace)+Math.max(0,workTicks.deliver-done);
+  if(id==='auto')return walk(a.x,t.x,speed.leisure)+Math.max(0,workTicks.leisure-done);
+  if(id==='mine')return mineTicks(w,a,t,delay);
   if(id==='fight_fire'){
-    // A bucket is a single trip from the stream to a burning tree or house.
-    const stream=25;
-    const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):t;
-    const leg=fire?Math.abs(stream-fire.x)/33:v.entry/33;
-    const first=t?.phase==='carry'?Math.abs(a.x-(fire?.x??t.x))/33+1.1:
-      Math.abs(a.x-stream)/35+leg+2;
-    return first+((fire?.fire??60)>30?2*leg+2:0);
+    const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):undefined;
+    const stream=Work.streamX(a.style),target=fire?Work.douseX(fire,a.style):-v.entry;
+    const carrying=t?.phase==='carry';
+    let ticks=carrying?walk(a.x,target,speed.bucket):
+      walk(a.x,stream,speed.toWater)+Math.max(0,workTicks.fill-done);
+    if(!carrying)ticks+=walk(stream,target,speed.bucket,ticks);
+    ticks+=Math.max(0,workTicks.douse-(carrying?done:0));
+    if((fire?.fire??60)>30){
+      ticks+=walk(target,stream,speed.toWater,ticks)+workTicks.fill;
+      ticks+=walk(stream,target,speed.bucket,ticks)+workTicks.douse;
+    }
+    return ticks;
   }
   if(id==='rescue'){
     const patient=t&&w.actors.find(p=>p.id===t.id);
+    const aid=Math.max(0,v.aidTicks-done);
     if(patient?.depth){
-      const approach=a.depth?0:walk(a.x,v.pitX);
-      return approach+Math.max(0,patient.depth-(a.depth||0))/16+walk(v.pitX,patient.x)+v.aidTicks*v.step;
+      const approach=a.depth?0:walk(a.x,v.pitX,speed.run);
+      return approach+Work.climbTicks(patient.depth-(a.depth||0))+
+        walk(a.depth?a.x:v.pitX,patient.x,speed.run)+aid;
     }
     const distance=t?Math.abs(a.x-t.x)+14:v.entry*2;
-    return distance/35+Math.max(0,v.aidTicks-work)*v.step;
+    return walk(0,distance,speed.run)+aid;
   }
   if(id==='attend_funeral'){
     const f=w.funeral;
     const gathering=f?Math.max(0,f.start+v.funeralGather-w.tick):v.funeralGather;
-    const travel=t?(Math.abs(a.x-t.x)+112)/22:v.entry*2/22;
-    return Math.max(travel,gathering*v.step)+(v.funeralQuiet-(f?.quiet||0))*v.step;
+    // Leave room for the mourner's spot on the far side of the grave.
+    const travel=walk(0,t?Math.abs(a.x-t.x)+112:v.entry*2,speed.procession);
+    return Math.max(travel,gathering)+v.funeralQuiet-(f?.quiet||0);
   }
   if(id==='guard'){
-    // Patrol legs vary from 66 to 188 units. A new arrival walks in first.
-    const distance=a.route?.x===undefined?188:Math.abs(a.x-a.route.x);
-    return distance/12+Math.max(0,Math.abs(a.x)-610)/22+3.5;
+    const rate=Work.workSpeed(t.pace??a.route.pace,a.hunger);
+    return walk(a.x,t.x,rate);
   }
-  if(id==='mine')return mineSeconds(w,a,t);
   if(id==='eat_supper'||id==='light_lantern'){
-    const travel=t?walk(a.x,t.x):walk(-v.entry,v.entry);
-    return travel+Math.max(0,v.workTicks[v.dutyJobs[id]]-work)*v.step;
+    const rate=id==='light_lantern'?speed.lantern:pace;
+    const travel=t?walk(a.x,t.x,rate):walk(-v.entry,v.entry,rate);
+    return travel+Math.max(0,workTicks[v.dutyJobs[id]]-done);
   }
   const house=w.houses.find(h=>h.id===t?.id);
   // Without a target, allow for the farthest potential site and its return
@@ -92,18 +95,22 @@ function duration(w,a,id,t,hauling){
   const fruit=id==='pick_apples'||id==='chop_wood';
   const supplies=fruit||id==='harvest'||id==='collect_eggs';
   const sites=fruit?w.trees:id==='collect_eggs'?w.nests:['build','repair','rebuild','sleep'].includes(id)?w.houses:w.crops;
-  const trip=x=>walk(a.x,x)+(supplies?delivery(w,x):0);
+  const work=workTicks[v.dutyJobs[id]]||0;
+  const trip=x=>{
+    const outward=walk(a.x,x,id==='sleep'?speed.home:pace);
+    return outward+(supplies?delivery(x,outward+work-done):0);
+  };
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
-    const deficit=Math.min(v.restMax,v.restMax-a.rest+Math.ceil(travel/v.step));
-    return travel+Math.max(v.minNap-work,Math.ceil(deficit/2))*v.step;
+    const deficit=Math.min(v.restMax,v.restMax-a.rest+travel);
+    return travel+Math.max(v.minNap-done,Math.ceil(deficit/Work.restGain));
   }
-  if(id==='repair'||id==='rebuild')return travel+Math.max(1,100-(house?.health||0));
-  if(id==='build'){
-    const sections=10-(house?.build||0);
-    return travel+sections*(v.workTicks.build*v.step+.4)-work*v.step;
+  if(id==='repair'||id==='rebuild'){
+    const strikes=Math.max(1,Math.ceil(100-(house?.health||0)));
+    return travel+strikes*workTicks.repair-(house?.repairTicks||0);
   }
-  return travel+(v.workTicks[v.dutyJobs[id]]-work)*v.step;
+  if(id==='build')return travel+(10-(house?.build||0))*workTicks.build-done;
+  return travel+Math.max(0,work-done);
 }
 
 // New orders given underground or while hauling start from the drop-off.
@@ -113,9 +120,9 @@ function afterTrip(w,a){
   const mining=t?.job==='mine'&&t.phase!=='approach';
   if(!mining&&t?.job!=='deliver')return {a,delay:0};
   const x=mining?v.deliveryX(w,v.pitX):t.x;
-  const delay=mining?mineSeconds(w,a,t):walk(a.x,x)+v.workTicks.deliver*v.step;
-  return {a:{...a,x,depth:0,cargo:null,task:null,rest:Math.max(0,a.rest-delay/v.step),
-    hunger:Math.min(100,a.hunger+delay/v.step*v.awakeHunger)},delay};
+  const delay=mining?mineTicks(w,a,t):duration(w,a,a.cargo?.duty,t,true);
+  return {a:{...a,x,depth:0,cargo:null,task:null,rest:Math.max(0,a.rest-delay),
+    hunger:Math.min(100,a.hunger+delay*v.awakeHunger)},delay};
 }
 
 // Report observations alongside the assignment so clients can weigh their
@@ -161,7 +168,7 @@ function context(w,a,id){
 function duties(w,visitor,only){
   // Before login use the next entry bank, without creating an actor.
   const joined=visitor&&!visitor.dead;
-  const a=joined?visitor:{agent:true,x:w.next%2?v.entry:-v.entry,rest:v.restMax,life:10};
+  const a=joined?visitor:{agent:true,age:Work.visitorAge,style:5,hunger:0,x:w.next%2?v.entry:-v.entry,rest:v.restMax,life:10};
   const next=afterTrip(w,a);
   const jobs=v.dutyTasks(w,next.a,true);
   const hold=v.dutyHold(a);
@@ -175,9 +182,10 @@ function duties(w,visitor,only){
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
     const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!t&&!hold&&a.travel===undefined;
     const showActivity=outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);
-    const seconds=resting?60:active?duration(w,a,id,t,hauling):next.delay+duration(w,next.a,id,t,false);
+    const ticks=resting?60/v.step:active?duration(w,a,id,t,hauling):
+      next.delay+duration(w,next.a,id,t,false,next.delay);
     // Round up after allowing for positioning, target checks and tick latency.
-    const estimatedSeconds=Math.ceil((seconds*1.25+2)/w.speed)+1;
+    const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,activity:id==='auto'?t.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,conflict:id===a.duty?a.conflict:undefined,
       description:id==='auto'?label:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,

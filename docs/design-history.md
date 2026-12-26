@@ -195,3 +195,11 @@ A sleep call can report completion after the minimum nap and full recovery. **Th
 **Pi starter kit** (`169eb7d`, still 1.36.0). The aim was to continue development on a local Linux computer and see what an agent tested. The [project instructions](../AGENTS.md), [optional tools](../tools/pi/README.md) and [browser skill](../.pi/skills/glenmoss-check/SKILL.md) let Pi exercise Firefox in a disposable world. Playwright stays separate from the normal viewer.
 
 To check that delivery still matters, follow an egg from nest to pantry. Read the journal screenshot, inspect successive frames, compare the nest counts with `report.json` and use the [egg tests](../tests/eggs.test.js) to check delivery. The recording shows what was visible. The tests establish when the village was credited. This distinction also matters for ore, timber and rescues.
+
+## Shared work and aging
+
+**1.37.0 · A lifetime for visitors.** Visitors used to stay 25 because the birthday check ran only for potential family members. Everyone now ages on simulation ticks, including during locked days and nights. A visitor who lives to 72–88 can die of old age. The same rules for discovery, burial and funerals apply. Death ends a pending order, releases claims and leaves undelivered supplies out of the village stores. A fresh login starts a new life.
+
+Residents choose jobs according to trade, hunger, weather and village needs. A visitor’s client still chooses each order, including meals and emergency work. [The simulation](../src/world.js) now builds work tasks for both groups in one place. The visitor’s cloak and temporary use of a crossbow never fill a trade or family slot. The resident ranger retires at 65. Visitors can still take a single patrol after 65.
+
+**Why estimates changed.** The same long walk to supper used to get a 68-second estimate at every age. In a test it took 41 seconds at 25 and 80 seconds at 80. [Work and movement rules](../src/work.js) now supply the speeds and durations used by the simulation and [duty estimates](../mcp/duties.js). A forecast allows for birthdays en route, remaining work and hauling. A patrol preview uses a copy of the route so asking about the next leg cannot change it. A blocked site or emergency can still extend a job. See the [visitor](../tests/visitors.test.js) and [MCP session](../tests/mcp.test.js) tests.

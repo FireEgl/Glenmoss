@@ -155,20 +155,30 @@ test('visitors guard, take damage and need help like residents',()=>{
   assert.ok(w.family.bodies[0].agent);
 });
 
-test('an agent on guard does not occupy the ranger vacancy or join the family tree',()=>{
+test('turning 65 on guard leaves the resident ranger vacancy open and keeps visitor orders working',()=>{
   const w=v.create(3),[p,q,r]=w.actors;
   const recruit={...v.create(44).actors[0],id:w.next++,role:'Forester',kind:'Sky',style:2};
   const a=v.joinVillage(w,'Nova');
   w.actors=[p,q,r,recruit,a];
-  w.tick=9;r.age=64;r.birthday=10-65*240;
+  v.setTimeLock(w,true);
+  w.tick=9;
+  for(const guard of [a,r]){guard.age=64;guard.birthday=10-65*240}
   assert.ok(v.selectDuty(w,a,'guard'));
   v.tick(w);
+  assert.equal(a.age,65);
   assert.equal(recruit.role,'Ranger');
   assert.equal(r.role,'Retired ranger');
   assert.equal(a.role,'AI villager');
   assert.equal(v.resources(w).residents,4);
   assert.equal(v.resources(w).visitors,1);
   assert.equal(a.spouse,undefined);
+  for(let i=0;i<350&&!a.completedCycles.guard;i++)v.tick(w);
+  assert.equal(a.completedCycles.guard,1);
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.retiredAt,undefined);
+  assert.ok(!w.events.some(e=>e.msg.includes('Nova retired')));
+  assert.ok(v.selectDuty(w,a,'guard'));
+  assert.equal(a.duty,'guard');
 });
 
 test('every duty is selectable even with no targets, a full pantry, storms and a locked night',()=>{
@@ -197,10 +207,11 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   assert.equal(a.completedCycles.plant,1);
 });
 
-test('estimates allow for travel, mine excavation, patrols, supper, lamps and hauling at different speeds',()=>{
+// An older visitor starts closer so even a full rebuild fits in one rest bar.
+for(const [age,x] of [[25,610],[80,0]])test('all duty estimates allow for travel and work at age '+age+' and different speeds',()=>{
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
-    a.x=610;a.hunger=id==='guard'?80:22;a.rest=v.restMax;
+    Object.assign(a,{age,birthday:-age*240,lifespan:88,x,hunger:id==='guard'?80:22});
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.seed=1;w.mine.blockage={index:4,y:41,cleared:0};
     if(id==='plant')w.crops[0].growth=0;
@@ -485,4 +496,127 @@ test('one fire order covers both buckets for a cottage and stops before a second
   run(w,30);
   assert.equal(a.duty,'sleep');
   assert.equal(other.fire,30);
+});
+
+test('a visitor shares resident birthdays on a locked day without joining the household or getting a trade',()=>{
+  const w=v.create(11);
+  v.setTimeLock(w,true);
+  w.forecast=1e6;
+  const p=w.actors.find(p=>p.role==='Farmer'),a=v.joinVillage(w,'Winter');
+  assert.equal(a.age,25);
+  assert.ok(a.lifespan>=72&&a.lifespan<=88);
+  const age=p.age;
+  run(w,239);
+  assert.equal(a.age,25);
+  run(w,241);
+  assert.equal(a.age,27);
+  assert.equal(p.age,age+2);
+  assert.equal(v.time(w),8);
+  assert.equal(a.spouse,undefined);
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.role,'AI villager');
+  assert.equal(w.family.match?.pair.includes(a.id)??false,false);
+});
+
+test('old age follows the normal discovery and burial rules and releases the mine without delivering ore',()=>{
+  for(const place of ['surface','cottage','mine']){
+    const {w,a}=workshop();
+    const b=v.joinVillage(w,'Sky');
+    a.age=a.lifespan-1;a.birthday=10-a.lifespan*240;
+    w.tick=9;
+    const ore=w.mine.ore;
+    if(place==='cottage')a.inside=true;
+    if(place==='mine'){
+      v.selectDuty(w,a,'mine');
+      a.depth=42;a.task.phase='up';a.load='ore';a.cargo={amount:2,grain:0};
+      v.selectDuty(w,b,'mine');
+      assert.equal(v.resources(w).mine.queue[0],'Sky');
+    }
+    v.tick(w);
+    assert.ok(a.dead);
+    assert.equal(a.age,a.lifespan);
+    assert.equal(w.stats.deaths,1);
+    assert.ok(!w.actors.includes(a));
+    assert.equal(w.mine.ore,ore);
+    if(place==='mine')assert.equal(v.workClaim(w,b).site,'mine');
+    if(place==='surface'){
+      assert.equal(w.family.bodies[0].id,a.id);
+      assert.equal(w.family.graves.length,0);
+      b.x=a.x;delete b.travel;
+      v.tick(w);
+    }
+    assert.equal(w.family.graves[0].cause,'old age');
+    assert.equal(w.family.graves[0].age,a.lifespan);
+    assert.equal(v.dailySummary(w).villagers.find(p=>p.id===a.id).outcome,'died');
+  }
+});
+
+test('travel estimates follow aging across a duty while rescue sprints stay at full speed',()=>{
+  const times=[];
+  for(const age of [25,80]){
+    const {w,a}=workshop();
+    Object.assign(a,{age,birthday:-age*240,lifespan:88,x:610});
+    assert.ok(v.selectDuty(w,a,'eat_supper'));
+    const before=JSON.stringify(w);
+    const estimate=duties(w,a,'eat_supper')[0].estimatedSeconds;
+    assert.equal(JSON.stringify(w),before);
+    for(let i=0;i<1000&&!a.completedCycles.eat_supper;i++)v.tick(w);
+    assert.equal(a.completedCycles.eat_supper,1);
+    assert.ok(w.tick*v.step<=estimate,age+' years, '+w.tick+' ticks, estimate '+estimate);
+    const p=v.joinVillage(w,'Pine');
+    Object.assign(p,{down:v.woundTicks,life:0,x:200,travel:undefined});
+    times.push({estimate,actual:w.tick,rescue:duties(w,a,'rescue')[0].estimatedSeconds});
+  }
+  assert.ok(times[1].actual>times[0].actual*1.9);
+  assert.ok(times[1].estimate>times[0].estimate*1.8);
+  assert.equal(times[0].rescue,times[1].rescue);
+});
+
+test('a resident and an equally old visitor follow the same nest claim, pickup and delivery',()=>{
+  function collect(visitor){
+    const w=v.create(11),p=w.actors.find(p=>p.role==='Farmer');
+    v.setTimeLock(w,true);
+    w.actors=[];
+    const a=visitor?v.joinVillage(w,'Nova'):p;
+    w.actors=[a];w.forecast=w.nextAttack=w.mine.next=1e6;
+    Object.assign(a,{x:150,travel:undefined,hunger:0,age:60,birthday:-60*240});
+    const nest=w.nests[0];
+    nest.eggs=2;
+    const food=w.food;
+    if(visitor)v.selectDuty(w,a,'collect_eggs');
+    v.tick(w);
+    assert.equal(a.task.job,'gather');
+    assert.equal(a.task.id,nest.id);
+    const path=[];
+    for(let i=0;i<800&&w.food===food;i++){
+      path.push([a.x,a.action,nest.eggs,a.load]);
+      if(a.load)assert.equal(v.dailySummary(w).villagers.find(row=>row.id===a.id).completedCycles,0);
+      v.tick(w);
+    }
+    assert.equal(w.food,food+2);
+    assert.equal(nest.eggs,0);
+    const row=v.dailySummary(w).villagers.find(row=>row.id===a.id);
+    assert.equal(row.completedCycles,1);
+    assert.equal(row.delivered.food,2);
+    if(visitor)assert.equal(a.duty,'sleep');
+    return path;
+  }
+  assert.deepEqual(collect(true),collect(false));
+});
+
+test('previewing the next patrol is read-only and matches the leg taken after entry',()=>{
+  const w=v.create(11);
+  v.setTimeLock(w,true);
+  const a=v.joinVillage(w,'Nova');
+  for(let i=0;i<3;i++){
+    const before=JSON.stringify(w);
+    const guard=duties(w,a,'guard')[0];
+    assert.equal(JSON.stringify(w),before);
+    v.selectDuty(w,a,'guard');
+    const start=w.tick;
+    while(w.tick-start<1000&&(a.completedCycles.guard||0)===i)v.tick(w);
+    assert.equal(a.completedCycles.guard,i+1);
+    assert.ok(Math.abs(a.x-guard.x)<=1);
+    assert.ok((w.tick-start)*v.step<=guard.estimatedSeconds);
+  }
 });

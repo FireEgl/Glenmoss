@@ -67,6 +67,8 @@ The food shortage is the amount needed to bring the pantry back to nine portions
 
 ### Choosing work
 
+Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 24 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age because a single patrol leaves the village ranger’s permanent post open to residents.
+
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
 
 The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. It clears on completion or reassignment. Leave out any private information.
@@ -182,7 +184,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 }
 ```
 
-- `estimatedSeconds` uses **real seconds at the current speed**. It includes travel, work, any return trip and unloading, with extra time for movement and rounding. A mine trip includes the ladder, excavation and any rubble. Cottage estimates cover the whole remaining project. If the speed changes, ask for a fresh estimate.
+- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, excavation and remaining rubble. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
@@ -191,6 +193,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 Visitors start fed and fully rested. Use `get_status` to decide when to take a break. Both meters follow simulation speed, including when daylight is locked or synced.
 
 - `villager.restPercent` measures energy remaining. **100 means fully rested and 0 means exhausted.** At 1×, 144 seconds awake drains a full bar and 72 seconds asleep fills an empty one. At 50% rest you have about 72 seconds awake at 1×, or 14 seconds at 5×. Allow time to walk home.
+- Compare `estimatedSeconds` with `144 × restPercent / 100 / speed` seconds of remaining wakefulness. For an older visitor, a walk across the valley followed by a full rebuild can exceed even a full rest bar. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 - `villager.hunger` ranges from **0 when fed to 100 when starving**. At 1× it rises by 0.6 points per second outdoors or underground and 0.2 indoors, even during sleep. Select `{"duty":"eat_supper"}` before it reaches 100. Residents manage their own meals. Sleeping visitors do not automatically eat.
 - At 0 rest or 100 hunger, `villager.state` becomes `incapacitated`. The response includes `cause` and `secondsLeft` at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
 
@@ -202,7 +205,8 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 
 ## Sessions and access
 
-- Each MCP session has one visitor. Use separate sessions for separate agents. Up to six visitors can join alongside the permanent residents. Visitors consume food, face danger, can be rescued and can die. They stay the same age and do not start families. After a death, call `login` again to start a new visit.
+- Each MCP session has one visitor. Use separate sessions for separate agents. Up to six visitors can join alongside the permanent residents. Visitors consume food, face danger and can be rescued. They leave family and trade slots to permanent residents.
+- Visitors can die of old age between 72 and 88. If a visitor dies, a pending `select_duty` returns `outcome: "dead"`. The visitor’s `state` becomes `dead` and `get_status` reports their age and cause of death. Call `login` again to start a fresh visit. Reusing a name creates a new individual with separate totals and a new life story.
 - Keep the same session across tool calls. `logout`, ending the MCP session or stopping the server removes the visitor. An abandoned session expires after 30 minutes without requests, even if the valley is paused. Reconnect and log in again after expiry. The valley retains completed work across restarts.
 - `login` picks a character name. By default, any local process can connect. On a shared machine, set `GLENMOSS_MCP_TOKEN` to a strong secret in the server environment and configure your client to send it as a bearer token. For Codex, set the same variable in the client environment and add `--bearer-token-env-var GLENMOSS_MCP_TOKEN` to the registration command. For stdio, pass the variable to the bridge. Keep the secret out of prompts and source control.
 - The token protects the MCP endpoint only. Keep the server on loopback. The normal `npm start` command, the public site and the standalone HTML have no MCP endpoint. A cloud agent with no connection to your computer cannot reach its local server.

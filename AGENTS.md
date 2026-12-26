@@ -18,7 +18,8 @@ Use the [design history](docs/design-history.md#where-to-start) to find the reas
 - `server.js` owns the shared clock and disk save. `src/view.js` handles browser controls and communication. Check `src/camera.js` for framing, `src/backup.js` for import/export, and `index.html` and `src/style.css` for UI.
 - `src/paint.js` and `src/monsters.js` draw pixel art. Inspect sprites at native size and enlarged with nearest-neighbor scaling. Keep animation smooth between ticks. Preserve the offline assets, Web Audio controls and buffered ambience in `src/sound.js`.
 - The optional visitor MCP server is local to Node. Check `mcp/tools.js`, `mcp/duties.js`, `mcp/watch.js` and `docs/mcp.md` together. Preserve loopback restrictions and session ownership. Visitors leave the save on shutdown while the results of their work persist.
-- Visitors choose one work cycle per order. Idle visitors seek safe rest and `auto` means passive leisure. Keep regular residents autonomous. Preserve compact tool responses, estimates and progress behavior.
+- `src/work.js` supplies movement and work timings to the simulation and MCP estimates. Keep shared job execution in `src/world.js`. Check estimates against real trips for both younger and older visitors, including queued deliveries.
+- Visitors age and die under the same rules as residents. Only permanent residents marry, fill trades or retire from the ranger post. Visitors choose one work cycle per order. Idle visitors seek safe rest and `auto` means passive leisure. Keep regular residents autonomous. Preserve compact tool responses, estimates and progress behavior.
 
 ## Verify the change
 

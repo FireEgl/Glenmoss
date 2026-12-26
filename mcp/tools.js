@@ -3,6 +3,7 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
+const {visitorAge,yearTicks}=require('../src/work');
 const duties=require('./duties');
 const watchDuty=require('./watch');
 
@@ -11,6 +12,7 @@ const instructions='You are a visiting villager in Glenmoss. Call login once, th
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
   'Check outcome and completedDuty. Use wait:false to return immediately, then get_status to check completedCycles. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
+  'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
   'restPercent is energy remaining (100 fully rested, 0 exhausted). Hunger grows even during sleep. At 0 rest or 100 hunger, someone else must rescue you. '+
@@ -52,7 +54,7 @@ const tools={
     readOnly:true
   },
   get_status:{
-    description:'Check assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
+    description:'Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
       'restPercent is remaining energy from 100 (fully rested) to 0 (exhausted). At 1× it drains in 144 seconds awake and refills in 72 seconds asleep. '+
       'Hunger ranges from 0 (fed) to 100 (starving). At 1× it rises by '+(v.awakeHunger/v.step).toFixed(1)+' per second outside and '+(v.shelteredHunger/v.step).toFixed(1)+' indoors, including sleep. '+
       'At 0 rest or 100 hunger, the villager collapses and needs rescue. If dead, login again.',
@@ -102,8 +104,8 @@ function events(w,{after,limit=6,category='all'}={}){
 }
 function status(a,w){
   if(!a)return {state:'not_logged_in'};
-  if(a.dead)return {state:'dead',name:a.kind};
-  return {name:a.kind,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
+  if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
+  return {name:a.kind,age:a.age,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
     ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),

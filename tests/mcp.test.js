@@ -747,3 +747,27 @@ test('a delayed MCP reader can detect journal rollover without replaying entries
   assert.equal(second.events[0].id,nextAfter+1);
   assert.equal(second.truncated,undefined);
 });
+
+test('MCP reports birthdays, ends the pending order on natural death and allows a fresh visit',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Birch');
+  assert.equal((await call('get_status')).villager.age,25);
+  run(240);
+  assert.equal((await call('get_status')).villager.age,26);
+  const waiting=call('select_duty',{duty:'fight_fire'});
+  await until(()=>a.duty==='fight_fire');
+  a.age=a.lifespan-1;a.birthday=w.tick+10-a.lifespan*240;
+  run(10);
+  const result=await waiting;
+  assert.equal(result.outcome,'dead');
+  assert.equal(result.completedDuty,undefined);
+  assert.equal(result.villager.age,a.lifespan);
+  assert.equal(result.villager.cause,'old age');
+  assert.equal((await call('get_status')).villager.state,'dead');
+  assert.ok((await call('get_events',{category:'people'})).events.some(e=>/Birch died of old age/.test(e.text)));
+  const again=await call('login',{name:'Birch'});
+  assert.equal(again.villager.age,25);
+  assert.equal(again.villager.duty,'sleep');
+  assert.deepEqual(again.villager.completedCycles,{});
+  assert.ok(w.actors.some(p=>p.agent&&p.id!==a.id));
+});
