@@ -205,6 +205,8 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   const {client,call}=await connect(t,'http://127.0.0.1:'+server.address().port);
   const tool=(await client.listTools()).tools.find(t=>t.name==='get_status');
   assert.match(tool.description,/restPercent.*100.*fully rested.*0.*exhausted/);
+  assert.match(tool.description,/240 seconds awake.*72 seconds asleep/);
+  assert.match(tool.description,/300 seconds outdoors/);
   await call('login',{name:'Juniper'});
   const a=w.actors[0];
   delete a.travel;a.x=home.x;a.rest=v.restMax/2;a.hunger=80;
@@ -224,7 +226,7 @@ test('MCP explains the rest scale, serves supper, lights one lantern and reports
   assert.equal(w.food,9);
   assert.equal((await call('get_resources')).lanterns.monsterSpawnReductionPercent,45);
   await call('select_duty',{wait:false,duty:'guard'});
-  a.rest=1;w.speed=5;v.tick(w);
+  a.rest=v.restLoss;w.speed=5;v.tick(w);
   const {villager}=await call('get_status');
   assert.equal(villager.state,'incapacitated');
   assert.equal(villager.cause,'exhaustion');
@@ -425,7 +427,7 @@ test('waiting orders can be superseded, interrupted or ended by logout',{timeout
   await call('select_duty',{duty:'unknown'},true);
   const guard=call('select_duty',{duty:'guard'});
   assert.equal((await standby).outcome,'reassigned');
-  a.rest=1;run(1);
+  a.rest=v.restLoss;run(1);
   const interrupted=await guard;
   assert.equal(interrupted.outcome,'incapacitated');
   assert.equal(interrupted.villager.cause,'exhaustion');

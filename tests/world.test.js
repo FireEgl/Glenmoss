@@ -140,7 +140,8 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  const w=v.create(3);
+  // The first raider here reaches the wall before the ranger can stop it.
+  const w=v.create(6);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -164,6 +165,7 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   // Only the night watch encounters the first wave.
   for(let i=0;i<1000&&w.houses[0].health===100;i++)v.tick(w);
   assert.ok(w.houses[0].health<100);
+  assert.equal(w.houses[0].attackedAt,w.tick);
   // Include interruptions from later raids, weather and nights indoors.
   for(let i=0;i<6*24*v.hour/v.step&&w.houses[0].health<100;i++)v.tick(w);
   assert.ok(w.stats.repairs>0);

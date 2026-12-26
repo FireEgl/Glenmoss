@@ -207,11 +207,12 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   assert.equal(a.completedCycles.plant,1);
 });
 
-// An older visitor starts closer so even a full rebuild fits in one rest bar.
-for(const [age,x] of [[25,610],[80,0]])test('all duty estimates allow for travel and work at age '+age+' and different speeds',()=>{
+// Start at the far edge for both ages, including the deepest blocked shaft
+// and a full rebuild. Test an actual cycle as well as the preview.
+for(const age of [25,80])test('all duty estimates allow for travel and work at age '+age+' and different speeds',()=>{
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
-    Object.assign(a,{age,birthday:-age*240,lifespan:88,x,hunger:id==='guard'?80:22});
+    Object.assign(a,{age,birthday:-age*240,lifespan:88,x:610,hunger:id==='guard'?80:22});
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.seed=1;w.mine.blockage={index:4,y:41,cleared:0};
     if(id==='plant')w.crops[0].growth=0;
@@ -317,7 +318,7 @@ test('idle visitors read outside only while no cottage is safe and return as soo
   assert.equal(a.x,a.bed.x);
   assert.equal(a.duty,'sleep');
   assert.deepEqual(a.completedCycles,{});
-  assert.equal(a.rest,60);
+  assert.equal(a.rest,84);
   home.build=10;
   v.tick(w);
   assert.ok(!a.resting&&!a.bed);

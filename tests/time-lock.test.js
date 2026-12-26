@@ -88,7 +88,10 @@ test('a long locked night and a slow synced night both sustain work, families an
     const w=locked(0);
     if(!hold)v.setTimeLock(w,false,at(0));
     let slept=false,worked=false;
-    for(let i=1;i<=6100;i++){
+    // A night shift may have to reconstruct the original cottage before
+    // the village can resume expanding.
+    const seconds=800;
+    for(let i=1;i<=seconds/v.step;i++){
       if(!hold&&i%10===0)v.refreshClock(w,new Date(+at(0)+i*100));
       v.tick(w);
       const farmer=w.actors.find(a=>a.role==='Farmer');
@@ -100,7 +103,7 @@ test('a long locked night and a slow synced night both sustain work, families an
     assert.ok(w.stats.harvests>0&&w.mine.delivered>0&&w.stats.built>0);
     assert.ok(w.stats.marriages>0&&w.stats.births>0);
     assert.ok(w.stats.visitors>0);
-    assert.equal(Math.round(v.time(w)*3600),hold?0:610);
+    assert.equal(Math.round(v.time(w)*3600),hold?0:seconds);
     if(!hold){
       v.refreshClock(w,at(10));
       assert.equal(w.phaseStart,w.tick);

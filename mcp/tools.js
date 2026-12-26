@@ -3,7 +3,7 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
-const {visitorAge,yearTicks}=require('../src/work');
+const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,outdoorSeconds,indoorSeconds}=require('../src/work');
 const duties=require('./duties');
 const watchDuty=require('./watch');
 
@@ -55,8 +55,8 @@ const tools={
   },
   get_status:{
     description:'Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
-      'restPercent is remaining energy from 100 (fully rested) to 0 (exhausted). At 1× it drains in 144 seconds awake and refills in 72 seconds asleep. '+
-      'Hunger ranges from 0 (fed) to 100 (starving). At 1× it rises by '+(v.awakeHunger/v.step).toFixed(1)+' per second outside and '+(v.shelteredHunger/v.step).toFixed(1)+' indoors, including sleep. '+
+      'restPercent is remaining energy from 100 (fully rested) to 0 (exhausted). At 1× it drains in '+awakeSeconds+' seconds awake and refills in '+sleepSeconds+' seconds asleep. '+
+      'Hunger ranges from 0 (fed) to 100 (starving). At 1× going from fed to starving takes '+outdoorSeconds+' seconds outdoors or underground, or '+indoorSeconds+' seconds indoors, including sleep. '+
       'At 0 rest or 100 hunger, the villager collapses and needs rescue. If dead, login again.',
     readOnly:true
   },

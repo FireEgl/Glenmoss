@@ -1,7 +1,21 @@
 /* Rules used by both the simulation and the Node visitor estimates.
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
-  const step=.1,yearTicks=240,visitorAge=25,restGain=2;
+  const step=.1,yearTicks=240,visitorAge=25;
+  // Keep the energy scale of existing saves. These are simulation seconds
+  // to drain or refill a complete bar, independent of the calendar clock.
+  const restMax=1440,awakeSeconds=240,sleepSeconds=72,outdoorSeconds=300,indoorSeconds=500;
+  const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
+  const awakeHunger=100/(outdoorSeconds/step),shelteredHunger=100/(indoorSeconds/step);
+  // A third of a hunger point per second and fractional energy use can
+  // otherwise leave a sliver at a threshold and delay collapse by a tick.
+  function afterAwake(rest,ticks=1){
+    return Math.max(0,Math.round((rest-ticks*restLoss)*10)/10);
+  }
+  function hungerAfter(hunger,rate,ticks=1){
+    const value=Math.min(100,hunger+rate*ticks),whole=Math.round(value);
+    return Math.abs(value-whole)<1e-9?whole:value;
+  }
   const speed={
     walk:19,guard:21,run:40,home:22,leisure:15,lantern:25,procession:28,
     toWater:37,bucket:34,toMine:20,tunnel:18,haul:16
@@ -83,7 +97,8 @@ const GlenmossWork=(()=>{
     walk(drop-entrance,speed.walk);
     return ticks+workTicks.deliver;
   }
-  return {step,yearTicks,visitorAge,restGain,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+  return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,outdoorSeconds,indoorSeconds,
+    awakeHunger,shelteredHunger,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,walkTicks,travelTicks};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWork;

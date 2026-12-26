@@ -34,12 +34,15 @@ function mineTicks(w,a,t,delay=0){
     travel:(distance,rate,elapsed)=>Work.travelTicks(w,a,distance,rate,delay+elapsed)
   });
 }
+function afterTravel(a,x,ticks){
+  return {...a,x,rest:Work.afterAwake(a.rest,ticks),hunger:Work.hungerAfter(a.hunger,v.awakeHunger,ticks)};
+}
 function duration(w,a,id,t,hauling,delay=0){
   // A new arrival walks to the edge before switching to the job's pace.
   if(Math.abs(a.x)>v.edge){
     const x=Math.sign(a.x)*v.edge;
     const entry=Work.travelTicks(w,a,a.x-x,speed.home,delay);
-    return entry+duration(w,{...a,x},id,t,hauling,delay+entry);
+    return entry+duration(w,afterTravel(a,x,entry),id,t,hauling,delay+entry);
   }
   const done=t?.work||0;
   const walk=(from,to,rate,elapsed=0)=>Work.travelTicks(w,a,to-from,rate,delay+elapsed);
@@ -102,7 +105,7 @@ function duration(w,a,id,t,hauling,delay=0){
   };
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
-    const deficit=Math.min(v.restMax,v.restMax-a.rest+travel);
+    const deficit=v.restMax-Work.afterAwake(a.rest,travel);
     return travel+Math.max(v.minNap-done,Math.ceil(deficit/Work.restGain));
   }
   if(id==='repair'||id==='rebuild'){
@@ -121,8 +124,7 @@ function afterTrip(w,a){
   if(!mining&&t?.job!=='deliver')return {a,delay:0};
   const x=mining?v.deliveryX(w,v.pitX):t.x;
   const delay=mining?mineTicks(w,a,t):duration(w,a,a.cargo?.duty,t,true);
-  return {a:{...a,x,depth:0,cargo:null,task:null,rest:Math.max(0,a.rest-delay),
-    hunger:Math.min(100,a.hunger+delay*v.awakeHunger)},delay};
+  return {a:{...afterTravel(a,x,delay),depth:0,cargo:null,task:null},delay};
 }
 
 // Report observations alongside the assignment so clients can weigh their

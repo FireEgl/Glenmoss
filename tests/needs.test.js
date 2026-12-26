@@ -63,7 +63,7 @@ test('old residents receive a full rest bar once and a mid-nap reload preserves 
 test('an older miner saves enough energy to come back from a deep drive',()=>{
   const w=quiet(),p=w.actors[0];
   w.actors=[p];w.mine.next=0;w.mine.ore=0;
-  p.age=73;p.x=0;p.rest=660;p.hunger=10;
+  p.age=73;p.x=0;p.rest=660*v.restLoss;p.hunger=10;
   for(const d of w.mine.drives.slice(0,-1))d.loads=1;
   v.tick(w);
   assert.notEqual(p.task?.job,'mine');
@@ -79,7 +79,7 @@ for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
     const p=agent?v.joinVillage(w,'Nim'):resident;
     w.actors=[p];p.x=50;delete p.travel;
     if(cause==='hunger'){w.food=0;p.hunger=99.99}
-    else p.rest=1;
+    else p.rest=v.restLoss;
     v.tick(w);
     assert.equal(p.downCause,cause);
     assert.equal(p.down,v.woundTicks);
@@ -125,7 +125,7 @@ test('a rescuer descends the shaft, reaches a fallen miner and both return via t
   v.selectDuty(w,p,'mine');
   for(let i=0;i<200&&Math.abs(p.x-v.pitX)<30;i++)v.tick(w);
   assert.ok(p.depth>=42);
-  p.rest=1;
+  p.rest=v.restLoss;
   v.tick(w);
   assert.equal(p.downCause,'exhaustion');
   v.selectDuty(w,p,'sleep');
@@ -146,4 +146,62 @@ test('a rescuer descends the shaft, reaches a fallen miner and both return via t
   }
   assert.ok(met&&!p.down&&!p.depth&&!helper.depth);
   assert.equal(w.stats.rescues,1);
+});
+
+test('everyone spends half a rest bar and gains 40 hunger in 120 seconds outdoors',()=>{
+  const w=quiet(),resident=w.actors[0];
+  const visitor=v.joinVillage(w,'Maple');
+  v.selectDuty(w,visitor,'fight_fire');
+  w.actors=[resident,visitor];
+  for(const p of w.actors)Object.assign(p,{x:0,travel:undefined,hunger:0,wait:400});
+  run(w,1200);
+  for(const p of [resident,visitor]){
+    assert.equal(p.rest,v.restMax/2);
+    assert.equal(p.hunger,40);
+    assert.ok(!p.inside&&!p.down);
+  }
+});
+
+test('a full rest bar lasts exactly 240 seconds awake at normal speed',()=>{
+  const w=quiet(),a=v.joinVillage(w,'Maple');
+  w.actors=[a];
+  delete a.travel;a.x=0;
+  v.selectDuty(w,a,'fight_fire');
+  run(w,2399);
+  assert.ok(!a.down&&a.rest>0);
+  v.tick(w);
+  assert.equal(a.rest,0);
+  assert.equal(a.hunger,80);
+  assert.equal(a.downCause,'exhaustion');
+});
+
+test('starvation takes exactly 300 seconds outdoors if rested and 500 seconds in shelter',()=>{
+  for(const inside of [false,true]){
+    const w=quiet(),a=v.joinVillage(w,'Maple');
+    w.actors=[a];delete a.travel;a.x=w.houses[0].x;a.inside=inside;
+    if(!inside)v.selectDuty(w,a,'fight_fire');
+    run(w,1500);
+    if(!inside)a.rest=v.restMax; // isolate hunger from the shorter exhaustion timer
+    run(w,(inside?5000:3000)-1501);
+    assert.ok(!a.down&&a.hunger<100);
+    v.tick(w);
+    assert.equal(a.hunger,100);
+    assert.equal(a.downCause,'hunger');
+  }
+});
+
+test('existing saves keep their rest percentage and a full refill still takes 72 seconds',()=>{
+  const w=quiet(),p=w.actors[0];
+  p.rest=720; // half the energy capacity in saves before the slower depletion rate
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  assert.equal(copy.actors[0].rest,v.restMax/2);
+  const a=v.joinVillage(w,'Maple');
+  w.actors=[a];delete a.travel;
+  a.x=w.houses[0].x;a.rest=v.restLoss;
+  run(w,719);
+  assert.ok(a.inside&&a.rest<v.restMax&&!a.down);
+  v.tick(w);
+  assert.equal(a.rest,v.restMax);
+  assert.equal(a.completedCycles.sleep,1);
+  assert.ok(a.inside&&a.duty==='sleep');
 });

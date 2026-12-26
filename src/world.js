@@ -2,6 +2,7 @@
 const Glenmoss = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,yearTicks,visitorAge,walkingPace,speed,workTicks,dutyJobs,exclusive,siteTask}=Work;
+  const {restMax,restLoss,awakeHunger,shelteredHunger}=Work;
   const hour=9,edge=610;
   // The camera never sees past these banks, even in whole-valley mode.
   // Leave space beyond them for the widest monster sprite and its glow.
@@ -776,7 +777,7 @@ const Glenmoss = (() => {
       travel:(distance,rate)=>Work.walkTicks(distance,rate,a.age)
     });
     const budget=Math.max(65/step,trip+workTicks.eat+10);
-    if(a.rest<=budget||a.hunger>60||a.hunger+budget*awakeHunger>=100)return false;
+    if(a.rest<=budget*restLoss||a.hunger>60||a.hunger+budget*awakeHunger>=100)return false;
     a.task=task;
     return true;
   }
@@ -1930,7 +1931,7 @@ const Glenmoss = (() => {
     rescue:'Standing by to help the fallen',attend_funeral:'Waiting for a funeral',
     light_lantern:'Checking the lanterns',eat_supper:'Waiting for supper'};
   const responds=(a,duty)=>!a.agent||a.duty===duty;
-  const restMax=16*hour/step,minNap=hour/step;
+  const minNap=hour/step;
   function idle(a){
     a.duty='sleep';a.style=5;a.wait=0;
     delete a.order;delete a.conflict;delete a.ticket;
@@ -2724,7 +2725,7 @@ const Glenmoss = (() => {
     if(a.travel!==undefined||a.cargo||a.task?.job==='collect'||w.court?.pair.includes(a.id))return false;
     // Allow enough energy to reach the door, including a slower elderly walk.
     const trip=home?Math.abs(a.x-home.x)/(Work.personSpeed(a.age,speed.home)*step):0;
-    if(!a.napping&&a.rest>restMax*.15+trip)return false;
+    if(!a.napping&&a.rest>restMax*.15+trip*restLoss)return false;
     if(!home){
       // A settlement with no roof still needs someone awake to rebuild.
       // Short outdoor naps provide no protection against attacks or fire.
@@ -2734,7 +2735,7 @@ const Glenmoss = (() => {
       if(a.hunger>65&&w.food){
         const trip=Math.ceil(Math.abs(220-a.x)/(15*walkingPace(a.age)*step));
         const eaten=a.task?.job==='eat'?a.task.work||0:0;
-        if(a.rest>trip+workTicks.eat-eaten+3){delete a.napping;return false}
+        if(a.rest>(trip+workTicks.eat-eaten+3)*restLoss){delete a.napping;return false}
       }
       a.camping=true;a.napping=true;a.move=false;a.task=null;a.wait=0;
       a.action='Napping outdoors';
@@ -3099,13 +3100,10 @@ const Glenmoss = (() => {
       w.nextAttack=w.tick;
     }
   }
-  const awakeHunger=.06,shelteredHunger=.02;
-  // A normal 16 hours awake uses a full rest bar. Eight hours asleep
-  // restores it, even when the daylight clock is locked or synced.
   function updateNeeds(w,a){
     if(a.down||a.dead||a.task?.phase==='collapse')return;
     const sleeping=a.camping||a.inside&&!a.fear&&(a.task?.job==='sleep'||a.napping||a.age<2||dark(w));
-    a.rest=clamp(a.rest+(sleeping?Work.restGain:-1),0,restMax);
+    a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(a.hunger>=100||!a.rest){
       knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
@@ -3142,7 +3140,7 @@ const Glenmoss = (() => {
         if(!a.down){
           if(a.task?.phase!=='collapse'&&(a.hunger>=100||a.rest===0))
             knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
-          else a.hunger=Math.min(100,a.hunger+(a.inside||a.camping?shelteredHunger:awakeHunger));
+          else a.hunger=Work.hungerAfter(a.hunger,a.inside||a.camping?shelteredHunger:awakeHunger);
         }
         worker(w,a);
         updateNeeds(w,a);
@@ -3162,7 +3160,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    awakeHunger,shelteredHunger,
+    restLoss,awakeHunger,shelteredHunger,
     aidTicks,funeralQuiet,funeralGather,suitableSite,projectCost,canReachPatient,clearProcession,
     create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
