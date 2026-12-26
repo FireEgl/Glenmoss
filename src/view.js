@@ -982,7 +982,7 @@
   document.onfullscreenchange=()=>setButton($('#full'),document.fullscreenElement?'shrink':'full',document.fullscreenElement?'Exit full screen':'Full screen','F');
   $('#journal').onclick=()=>toggle('diary','journal');
   $('#life').onclick=()=>showStory(following);
-  $('#settings').onclick=()=>toggle('options','settings');
+  $('#settings').onclick=()=>{toggle('options','settings');resetMeter()};
   $('#full').onclick=screenMode;$('#drop').onclick=()=>stopFollowing();
   $('#hideView').onclick=$('#hideUI').onclick=()=>setUIHidden(true);
   $('#reveal').onclick=()=>{setUIHidden(false);$('#hideView').focus()};
@@ -1166,21 +1166,41 @@
   document.addEventListener('touchend',audioGesture,{passive:true});
   document.addEventListener('click',audioGesture,true);
   document.addEventListener('keydown',audioGesture);
-  let last=performance.now(),nextFrame=last,frame=0,roamIndex=0;
+  const {rates,pace}=GlenmossFrames;
+  const fpsSlider=$('#fpsLimit'),fpsStatus=$('#fpsStatus'),options=$('#options');
+  let drawDue,meterStart,draws;
+  function resetMeter(){
+    meterStart=performance.now();draws=0;
+    fpsStatus.textContent=w.paused?'Paused':'';
+  }
+  function frameLimit(rate){
+    drawDue=pace(rate);
+    const label=rate?rate+' FPS':'Uncapped';
+    fpsSlider.setAttribute('aria-valuetext',label);
+    $('#fpsValue').value=label;
+    resetMeter();
+  }
+  fpsSlider.max=rates.length-1;
+  fpsSlider.value=rates.indexOf(rates.includes(viewSettings.fpsLimit)?viewSettings.fpsLimit:60);
+  frameLimit(rates[fpsSlider.valueAsNumber]);
+  fpsSlider.oninput=()=>{
+    viewSettings.fpsLimit=rates[fpsSlider.valueAsNumber];
+    frameLimit(viewSettings.fpsLimit);
+    store('settings',viewSettings);
+  };
+  let last=performance.now(),lastDraw=last,nextUI=last,roamIndex=0;
   function loop(now){
     requestAnimationFrame(loop);
     if(popout){
       if(!popout.closed)return;
       w=saved('world',null)||w;
       popout=null;document.body.inert=false;
-      dirty=true;last=now;$('#notice').hidden=true;update();
+      dirty=true;last=lastDraw=now;$('#notice').hidden=true;update();
     }
-    // Pace drawing independently of the 10 Hz simulation. Allow for rounded rAF timestamps.
-    if(now<nextFrame-.8)return;
-    nextFrame=(now-nextFrame>17?now:nextFrame)+1000/60;
-    const dt=clamp((now-last)/1000,0,.3);last=now;
+    // A low drawing limit must never delay simulation ticks or their sounds.
+    const elapsed=clamp((now-last)/1000,0,.3);last=now;
     if(ready&&!w.paused){
-      fraction+=dt*w.speed;
+      fraction+=elapsed*w.speed;
       if(visitorPlayback)fraction=Math.min(fraction,syncInterval*w.speed/1000);
       else while(fraction>=.1){
         Glenmoss.tick(w);fraction-=.1;
@@ -1188,6 +1208,8 @@
       }
       dirty=true;
     }
+    if(!drawDue(now))return;
+    const dt=clamp((now-lastDraw)/1000,0,.3);lastDraw=now;
     t=w.tick*.1+(w.paused?0:fraction);
     if(following&&observe())target=bounds(drawnX(observe()));
     else if(atMine){
@@ -1236,8 +1258,16 @@
       }
       Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline,renderScale);
       dirty=false;
+      if(!options.hidden)draws++;
     }
-    if(frame++%5===0){update();tooltip()}
+    if(now>=nextUI){
+      nextUI=now+80;
+      update();tooltip();
+      if(!options.hidden&&now-meterStart>=1000){
+        fpsStatus.textContent=w.paused?'Paused':'Live '+Math.round(draws*1000/(now-meterStart))+' FPS';
+        meterStart=now;draws=0;
+      }
+    }
     if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,viewWidth);
   }
   resize();restoreCamera();update();
@@ -1252,7 +1282,7 @@
   addEventListener('visibilitychange',()=>{
     mixAudio();
     if(document.hidden){clearTimeout(syncTimer);saveCamera();persist()}else if(connected)sync();else checkCalendar();
-    last=performance.now();dirty=true;
+    last=lastDraw=performance.now();resetMeter();dirty=true;
   });
   requestAnimationFrame(loop);
 })();

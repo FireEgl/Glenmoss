@@ -106,7 +106,13 @@ The version number appears at the bottom of **Settings**, below **Open in a smal
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
-The journal shows the season, weather and last 90 events. Drawing targets 60 frames per second, depending on your screen and browser. The simulation advances in fixed tenths of a second.
+The journal shows the season, weather and last 90 events.
+
+### Choosing a frame rate
+
+Open **Settings → Frame rate limit**. The slider defaults to **60 FPS**. Try 30 FPS for a background window, 15 or 20 to save more power, or 120 or 144 on a high-refresh display. The last two stops are 240 FPS and **Uncapped**. Uncapped draws on every frame the browser offers. Your screen, browser and the complexity of the scene can still limit the rate. The live reading counts frames drawn over about a second while Settings is open.
+
+The limit only affects this viewer. Each browser remembers its choice, and world exports include the setting. Lower rates draw fewer intermediate poses. The simulation still advances in fixed tenths of a second at 1×, with sound effects tied to those steps. For repeatable tests on your own computer, see the [Firefox benchmark](tools/pi/README.md#benchmark-the-renderer).
 
 ### Daylight and seasons
 
@@ -277,7 +283,7 @@ The [design history](docs/design-history.md) traces Glenmoss from its first Moss
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
 - `src/sound.js` synthesizes local stereo sound with Web Audio.
-- `src/camera.js` controls the speed and easing of camera pans.
+- `src/camera.js` controls the speed and easing of camera pans. `src/frames.js` sets the available frame rates and paces drawing.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - `mcp/` connects MCP clients to the live world. Run `npm ci` once, then `npm test` to check the simulation, MCP tools and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.

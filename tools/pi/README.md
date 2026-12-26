@@ -48,6 +48,20 @@ The [check script](check.mjs) starts a fresh Node server on an available loopbac
 
 The check closes its server and browser. The files stay in the printed directory for inspection. Copy any evidence you want to keep. You can select a seed and duration, e.g. `--seed 26 --seconds 20`. Repeating the seed reproduces the simulation at a given tick. Browser startup and frame timing can vary. This is a smoke test. Inspect the actual pixels before judging a drawing or animation.
 
+### Benchmark the renderer
+
+After installing the kit, run these commands in the repository root.
+
+```bash
+npm run build
+node tools/pi/benchmark.mjs
+node tools/pi/benchmark.mjs --limit 30 --seconds 5
+```
+
+The benchmark launches an isolated headless Firefox with the display timing limit removed. It loads the standalone HTML offline with the same seed and six cottages in each run. It measures the village, a roaming view, a night storm and two full-valley views. No changes are made to your Firefox profile. The default is three seconds per scene after a warmup. Use `--limit` with a slider value or `0` for uncapped.
+
+Compare runs on the same machine while other workloads are idle. The `fps` column counts canvas draws per second. `renderMs` measures time spent inside the painter per frame and can exclude work the browser finishes later. `ticksPerSecond` should stay near 10. Headless FPS measures rendering capacity. To check your normal display, use the live reading in Settings. Measuring power requires separate hardware or operating system data.
+
 ## 2. Give Pi vision
 
 Pi needs a model that accepts images and a server that forwards them. For autonomous coding, check that the model and its chat template support tool calls too. Use your existing local backend if it works.

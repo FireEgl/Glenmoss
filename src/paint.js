@@ -17,6 +17,22 @@ const Paint=(()=>{
     ctx.fillStyle=c;
     for(let i=0;i<=n;i++)ctx.fillRect(R(x+(u-x)*i/n),R(y+(v-y)*i/n),s,s);
   }
+  // Crop stems and raindrops are one pixel wide and nearly vertical.
+  // Join consecutive pixels in each column without snapping the slope.
+  function streak(x,y,u,v,c){
+    const dy=v-y,n=Math.abs(dy);
+    if(!Number.isInteger(n)||n<Math.abs(u-x)||n===0)return line(x,y,u,v,c);
+    ctx.fillStyle=c;
+    const step=Math.sign(dy),top=R(y);
+    let column=R(x),start=0;
+    for(let i=1;i<=n;i++){
+      const next=R(x+(u-x)*i/n);
+      if(next===column)continue;
+      ctx.fillRect(column,top+(step>0?start:1-i),1,i-start);
+      column=next;start=i;
+    }
+    ctx.fillRect(column,top+(step>0?start:-n),1,n+1-start);
+  }
   function oval(x,y,w,h,c){
     ctx.fillStyle=c;
     for(let j=-F(h);j<=h;j++){
@@ -56,6 +72,26 @@ const Paint=(()=>{
   function get(key,w,h,fn){
     if(!cache[key]){const save=seed; cache[key]=buffer(w,h,fn);seed=save}
     return cache[key];
+  }
+  // Keep a single reusable canvas for values that change on simulation ticks.
+  // Caching every angle or snow depth would grow indefinitely.
+  function latest(w,h,draw){
+    let paper,previous;
+    return value=>{
+      if(!paper||value!==previous){
+        paper??=buffer(w,h,()=>{});
+        const scene=ctx;
+        ctx=paper.getContext('2d');ctx.clearRect(0,0,w,h);ctx.save();
+        draw(value);
+        ctx.restore();ctx=scene;
+        previous=value;
+      }
+      return paper;
+    };
+  }
+  function stamp(key,rows,colors,x=0,y=0){
+    const image=cache[key]||get(key,Math.max(...rows.map(r=>r.length)),rows.length,()=>sprite(rows,colors));
+    blit(image,x,y);
   }
   function cloud(k){
     return get('cloud'+k,164,70,()=>{
@@ -177,7 +213,19 @@ const Paint=(()=>{
       grad(-68,60,['#93b0ba00','#6eaeb873','#8cbcbf']);
     });
   }
-  function lake(t){
+  // The glints move independently, but their starting points and hues
+  // are fixed. Retain the same seeded order where glints overlap.
+  function lakeGlints(){
+    const saved=seed;
+    seed=124;
+    const colors=['#d1f9f5','#9eeced','#55bace','#75d3d7'];
+    const glints=Array.from({length:330},(_,i)=>({x:int(-380,380),y:int(-19,4),
+      width:int(1,12),color:one(colors),phase:i}));
+    seed=saved;
+    return glints;
+  }
+  const glints=lakeGlints();
+  function lake(t,left,right){
     const x=11,y=-53;
     rect(x-1,y,15,38,'#64bfd6');rect(x+1,y,9,38,'#a2e7f2');
     for(let i=0;i<17;i++){
@@ -187,11 +235,16 @@ const Paint=(()=>{
     for(let i=0;i<19;i++)oval(x-3+i,y-1+S(t*1.8+i)*.7,2,1,'#c4f7f3');
     for(let i=0;i<27;i++)oval(x-8+i,-20+S(t*3+i)*1.6,4,2,'#c5f7f3');
     grad(-19,27,['#85e4e8','#53c4d2','#389eb8']);
-    seed=124;
-    for(let i=0;i<330;i++){
-      const a=int(-380,380),b=int(-19,4);
-      rect(a+3*S(i+t*.7),b,int(1,12),1,one(['#d1f9f5','#9eeced','#55bace','#75d3d7']));
+    for(const g of glints)if(g.x>left-16&&g.x<right+4){
+      rect(g.x+3*S(g.phase+t*.7),g.y,g.width,1,g.color);
     }
+  }
+  function disk(moon,sunX,sunY){
+    const sun=moon?'#d6eeff':'#fff89c';
+    glow(sunX,sunY,63,sun+'72');
+    for(let [r,a] of [[25,'22'],[19,'44'],[16,'55']])oval(sunX,sunY,r,r,sun+a);
+    oval(sunX,sunY,13,13,moon?'#d5efff':'#fff399');oval(sunX,sunY-1,12,12,moon?'#fffcea':'#fffedf');
+    if(moon){oval(sunX+4,sunY-5,3,3,'#cde3f3');oval(sunX-3,sunY+5,2,2,'#cde3f3')}
   }
   function sky(w,t,cam,W,H,Y,daylight,dusk){
     const day=landscape[Glenmoss.season(w)].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
@@ -201,6 +254,7 @@ const Paint=(()=>{
       seed=8417;
       for(let i=0;i<225;i++){
         const x=(int(0,1023)-cam*.05+1024)%1024-512+W/2,y=int(0,R(H*.59));
+        if(x<-3||x>W+3)continue;
         ctx.globalAlpha=(1-daylight)*(.66+.32*S(i+t*2));
         dot(x,y,'#fffce2');if(i%17===0){rect(x-1,y,3,1,'#fffcd5');rect(x,y-1,1,3,'#fffcd5')}
       }
@@ -208,11 +262,9 @@ const Paint=(()=>{
     }
     const moon=h<5.9||h>18.5,p=moon?((h+6)%24)/12:(h-6)/12.5;
     const sunX=R((.13+p*.74)*W-cam*.025),sunY=R(H*(.47-.309*Math.pow(Math.max(0,S(PI*p)),.49)));
-    const sun=moon?'#d6eeff':'#fff89c';
-    glow(sunX,sunY,63,sun+'72');
-    for(let [r,a] of [[25,'22'],[19,'44'],[16,'55']])oval(sunX,sunY,r,r,sun+a);
-    oval(sunX,sunY,13,13,moon?'#d5efff':'#fff399');oval(sunX,sunY-1,12,12,moon?'#fffcea':'#fffedf');
-    if(moon){oval(sunX+4,sunY-5,3,3,'#cde3f3');oval(sunX-3,sunY+5,2,2,'#cde3f3')}
+    const transform=ctx.getTransform();
+    if(transform.d>1)disk(moon,sunX,sunY);
+    else blit(get(moon?'moon':'sun',128,128,()=>disk(moon,64,64)),sunX-64,sunY-64);
     if(moon&&daylight<.45){
       glow(sunX,sunY,34,'#bedaed7b');
       const a=(t+6)%29;
@@ -229,12 +281,15 @@ const Paint=(()=>{
       grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
       ctx.globalAlpha=1;
     }
-    const scale=ctx.getTransform().a;
+    const scale=transform.a;
     ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);ctx.scale(1,clamp(H/325,.66,1.46));blit(mountains(),-770,-252);ctx.restore();
-    ctx.save();ctx.translate(R((W/2-cam*.42)*scale)/scale,Y);blit(forest(),-770,-215);lake(t);ctx.restore();
-    ctx.globalAlpha=(1-daylight)*.81;
-    grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
-    ctx.globalAlpha=1;
+    const offset=R((W/2-cam*.42)*scale)/scale;
+    ctx.save();ctx.translate(offset,Y);blit(forest(),-770,-215);lake(t,-offset,W-offset);ctx.restore();
+    if(daylight<1){
+      ctx.globalAlpha=(1-daylight)*.81;
+      grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
+      ctx.globalAlpha=1;
+    }
     if(dusk>0)rect(0,0,W,H,'#fa7764'+R(dusk*63).toString(16).padStart(2,'0'));
   }
 
@@ -410,13 +465,16 @@ const Paint=(()=>{
       ctx.drawImage(treeArt(tree,season),R(x-84*size),R(y-175*size),R(168*size),R(178*size));
       if(Glenmoss.soundTree(tree)){
         const b=y-Glenmoss.roostHeight(tree);
-        for(const side of [-1,1]){
-          line(x+side*3,b+5,x+side*9,b,'#382538',3);
-          line(x+side*9,b,x+side*16,b,'#382538',2);
-          line(x+side*5,b+3,x+side*9,b,'#af693d');
-          line(x+side*9,b,x+side*15,b,'#d38c4c');
-          rect(x+side*16-1,b-2,3,2,landscape[season].grass[2]);
-        }
+        blit(get('perch'+season,40,12,()=>{
+          ctx.translate(19,3);
+          for(const side of [-1,1]){
+            line(side*3,5,side*9,0,'#382538',3);
+            line(side*9,0,side*16,0,'#382538',2);
+            line(side*5,3,side*9,0,'#af693d');
+            line(side*9,0,side*15,0,'#d38c4c');
+            rect(side*16-1,-2,3,2,landscape[season].grass[2]);
+          }
+        }),x-19,b-3);
       }
       for(let i=0;i<fruit;i++)apple(tree,i);
     }
@@ -1004,16 +1062,8 @@ const Paint=(()=>{
     line(2,-95,15,-94,'#e88454');
     dot(5,-93,'#fff0a5',2);
   }
-  function windmill(t,snow){
-    ctx.save();ctx.translate(220,-16);
-    blit(get('mill',88,124,()=>{
-      ctx.translate(44,123);seed=139;millingHouse();
-    }),-44,-123);
-    if(snow){
-      ctx.globalAlpha=snow;
-      for(const side of [-1,1])line(0,-88,side*22,-63,'#e7f4f8',3);
-      rect(-26,-42,52,2,'#eff7f9');ctx.globalAlpha=1;
-    }
+  const rotor=latest(90,90,t=>{
+    ctx.translate(45,104);
     for(let j=0;j<4;j++){
       let r=t+j*PI/2+.36;
       const pt=(u,v)=>[R(C(r)*u-S(r)*v),R(-59+S(r)*u+C(r)*v)];
@@ -1027,6 +1077,18 @@ const Paint=(()=>{
       line(...pt(10,5),...pt(39,8),'#9d5232');line(...pt(0,0),...pt(41,0),wood[0],3);line(...pt(0,0),...pt(41,0),wood[3],1);
     }
     oval(0,-59,5,5,wood[0]);oval(0,-59,3,3,wood[3]);dot(-1,-60,'#f8dd95',2);
+  });
+  function windmill(t,snow){
+    ctx.save();ctx.translate(220,-16);
+    blit(get('mill',88,124,()=>{
+      ctx.translate(44,123);seed=139;millingHouse();
+    }),-44,-123);
+    if(snow){
+      ctx.globalAlpha=snow;
+      for(const side of [-1,1])line(0,-88,side*22,-63,'#e7f4f8',3);
+      rect(-26,-42,52,2,'#eff7f9');ctx.globalAlpha=1;
+    }
+    blit(rotor(t),-45,-104);
     ctx.restore();
   }
   // The same shell highlights follow the eggs from straw to basket.
@@ -1035,29 +1097,42 @@ const Paint=(()=>{
     sprite(['..d..','.dwd.','dwwwd','dwwcd','dwccd','dccsd','.ddd.'],shell,x-2,y-3);
   }
   function nest(n){
-    const x=n.x,y=G(x),straw={d:'#3c2330',b:'#824027',o:'#ca7328',y:'#f6b639',w:'#fff09a'};
+    // Only five eggs are visible. Extra eggs change the count in the tooltip.
+    blit(get('nest'+Math.min(n.eggs,5),20,18,()=>{
+      ctx.translate(10,15);nestArt(n.eggs);
+    }),n.x-10,G(n.x)-15);
+  }
+  function nestArt(eggs){
+    const x=0,y=0,straw={d:'#3c2330',b:'#824027',o:'#ca7328',y:'#f6b639',w:'#fff09a'};
     oval(x,y,9,1,'#29152880');
     sprite(['..y....o.....w..o..','o..oyywowyyoy.oy..w','.yobbbobbbbbbooyyo.','..obdddbdddbdddbo..','..dbbbbbbbbbbbbbd..'],
       straw,x-9,y-8);
     // Draw a second row behind the front clutch. The tooltip gives the exact total.
-    if(n.eggs>3)egg(x-2,y-11);
-    if(n.eggs>4)egg(x+2,y-11);
-    if(n.eggs>1){egg(x-(n.eggs>2?5:3),y-8);egg(x+(n.eggs>2?5:3),y-8)}
-    if(n.eggs===1||n.eggs>2)egg(x,y-8);
+    if(eggs>3)egg(x-2,y-11);
+    if(eggs>4)egg(x+2,y-11);
+    if(eggs>1){egg(x-(eggs>2?5:3),y-8);egg(x+(eggs>2?5:3),y-8)}
+    if(eggs===1||eggs>2)egg(x,y-8);
     sprite(['w..y............o.w','.yoywyo..ywyoywyoy.','..booyywwyoyyooob..','.odyboobboyoobybdo.','...dbbyoobybyobd...','.....ddddddddd.....'],
       straw,x-9,y-6);
   }
-  function crops(w,t){
+  function crops(w,t,left,right){
     seed=651;
     for(let c of w.crops){
-      const {x,type,growth}=c;const y=G(x);
+      const {x,type,growth}=c;
+      if(x<left-9||x>right+9){
+        // Each growing stalk consumes a height and a colour. Keep later
+        // plants identical as the camera pans past their neighbours.
+        if(growth)for(let i=0;i<8;i++)seed=nextSeed(seed);
+        continue;
+      }
+      const y=G(x),sway=S(t*2+x)*1.4;
       rect(x-3,y-2,7,5,'#5d3827');rect(x-3,y-1,7,2,c.water>.28?'#85452c':'#ba6937');
       if(!growth)continue;
       for(let j=-3;j<=3;j+=2){
         const h=R((type==='Wheat'?19:11)*growth*rand()*.5+(type==='Wheat'?13:9)*growth+2);
-        const u=x+j+S(t*2+x)*1.4,b=y-h;
-        line(x+j,y-2,u,b,type==='Wheat'?'#d5801d':'#517826');
-        line(x+j,y-2,u+2,b+3,one(['#7bac26','#85b12a','#9cc42a']));
+        const u=x+j+sway,b=y-h;
+        streak(x+j,y-2,u,b,type==='Wheat'?'#d5801d':'#517826');
+        streak(x+j,y-2,u+2,b+3,one(['#7bac26','#85b12a','#9cc42a']));
         if(growth>.37){
           if(type==='Wheat'){
             rect(u-1,b,2,5,'#f09f26');rect(u,b-1,1,5,'#ffe14c');dot(u+1,b+2,'#fff19f');
@@ -1377,7 +1452,7 @@ const Paint=(()=>{
       sprite(['.....#####','....#Ataa#','....#taav#','...#Aaaav#','...#aavvv#',
         '..#tavvaa#','..#aavva#.', '.#cooccc#.','#vav##va#.','###...##..'],pal,-4+sway,9);
     }
-    sprite([
+    stamp('coat'+k+pal.s+pal.a,[
       '...#Abgaa#..',
       '..#lAbAla#..',
       '..#i#abAa#..',
@@ -1387,7 +1462,7 @@ const Paint=(()=>{
       '...#######..'
     ],pal,0,10);
     if(bow)ctx.translate(reading?1:2,bow);
-    sprite([
+    stamp('face'+hair+pal.S,[
       '...######...',
       '..#HhhHHh#..',
       '.#HHhHhhhJ#.',
@@ -1606,13 +1681,13 @@ const Paint=(()=>{
   function animal(a,t){
     const k=a.kind;
     if(k==='Hen'&&a.nesting?.work){
-      sprite(['.......rrr..','......#wrw#.','w#....#ww#w#','#ww###wwwwoy','.wwwwwwwwr..','.#wwwwwss#..','..#sssss#...','...#####....'],
+      stamp('nestingHen',['.......rrr..','......#wrw#.','w#....#ww#w#','#ww###wwwwoy','.wwwwwwwwr..','.#wwwwwss#..','..#sssss#...','...#####....'],
         pal,-6,-11+R(S(t*5)*.6));
       return;
     }
     if(a.resting&&asleep[k]){
       const pose=asleep[k],colors=k==='Butterfly'&&a.id%2===0?{...pal,p:'#ffb430',o:'#ffef89'}:pal;
-      sprite(pose,colors,-F(pose[0].length/2),-pose.length);
+      stamp('sleep'+k+colors.p,pose,colors,-F(pose[0].length/2),-pose.length);
       return;
     }
     if(k==='Trout'&&a.travel!==undefined&&!a.fall)osprey(t,a.id);
@@ -1623,7 +1698,7 @@ const Paint=(()=>{
       return;
     }
     const s=critters[k],x=-F(s[0].length/2),y=-s.length;
-    sprite(s,pal,x,y);
+    stamp('animal'+k,s,pal,x,y);
     if(k==='Frog'&&!a.move&&a.croak!==undefined){
       const age=t-a.croak*Glenmoss.step;
       if(age>=0&&age<.8){
@@ -1890,7 +1965,7 @@ const Paint=(()=>{
         for(let j=0;j<(storm?530:345);j++){
           const x=(int(0,W)-(t*(storm?68:39))%W+W)%W;
           const y=(int(0,Y)+t*(202+j%35))%Math.max(1,Y+int(-4,15));
-          line(x,y,x-1-(storm?1:0),y+int(3,8),'#caeefb42');
+          streak(x,y,x-1-(storm?1:0),y+int(3,8),'#caeefb42');
         }
         if(flash&&storm&&w.lightning&&w.tick-w.lightning<4){
           // The same bolt touches the same point at every zoom level.
@@ -2144,6 +2219,17 @@ const Paint=(()=>{
     ctx.restore();
   }
 
+  // Keep shadow and snow separate so partial cover blends both layers.
+  // The surface changes only when snow settles or melts. Falling flakes
+  // still use the continuously interpolated weather clock.
+  const snowCover=latest(1400,88,depth=>{
+    for(let x=-700;x<700;x++){
+      const d=1+R(depth*(2+S(x*.16)+C(x*.59)));
+      const y=G(x)-d+36;
+      rect(x+700,y,1,d+2,'#98badd');rect(x+700,y+44,1,d,'#f0faff');
+    }
+  });
+
   function render(canvas,w,t,cam,positions,flash=true,baseline=canvas.height*.741,scale=1){
     ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
     // Extra horizontal samples let the camera pan a screen pixel at a time
@@ -2167,7 +2253,7 @@ const Paint=(()=>{
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
     trees(w,left,right,season);
-    windmill(w.blades,snow);
+    if(left<265&&right>175)windmill(w.blades,snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);
@@ -2234,20 +2320,20 @@ const Paint=(()=>{
       }
       ctx.globalAlpha=1;
     }
-    crops(w,t);
+    crops(w,t,left,right);
     for(const l of w.lighting.posts){
-      const x=l.x-6,y=l.y+20;
-      beam(x,y-28,x,y-1,1);beam(x-1,y-28,x+8,y-28,1);line(x+6,y-28,x+6,y-21,ink);
-      lamp(l.x,l.y,l.lit);
+      if(l.x<left-12||l.x>right+12)continue;
+      blit(get(l.lit?'postOn':'postOff',24,34,()=>{
+        beam(6,4,6,31,1);beam(5,4,14,4,1);line(12,4,12,11,ink);
+        lamp(12,12,l.lit);
+      }),l.x-12,l.y-12);
     }
     blit(yard(season),-700,-88);
     blit(border(season),-700,-83);
     if(snow){
       ctx.save();ctx.globalAlpha=snow;
-      for(let x=F(left);x<=right;x++){
-        const d=1+R(w.snow*(2+S(x*.16)+C(x*.59)));
-        rect(x,G(x)-d,1,d+2,'#98badd');rect(x,G(x)-d,1,d,'#f0faff');
-      }
+      const cover=snowCover(w.snow||0);
+      for(const y of [0,44])ctx.drawImage(cover,0,y,1400,44,-700,-36,1400,44);
       ctx.restore();
     }
 
@@ -2257,7 +2343,7 @@ const Paint=(()=>{
       if(f&&tree.x>=left-60&&tree.x<=right+60)apple(tree,f.slot,t-f.tick*Glenmoss.step);
     }
     driftingLeaves(w,t,left,right,season);
-    for(const n of w.nests)nest(n);
+    for(const n of w.nests)if(n.x>=left-10&&n.x<=right+10)nest(n);
     for(const g of w.family.graves)grave(g);
     mine(w.mine,t,left,right);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
@@ -2276,7 +2362,7 @@ const Paint=(()=>{
     ctx.save();ctx.translate(origin,Y);
     if(light<.96){
       ctx.globalAlpha=1-light;
-      for(const l of w.lighting.posts)if(l.lit){lamp(l.x,l.y,true);glow(l.x,l.y,23,'#ff993172')}
+      for(const l of w.lighting.posts)if(l.lit&&l.x>left-24&&l.x<right+24){lamp(l.x,l.y,true);glow(l.x,l.y,23,'#ff993172')}
       for(const h of w.houses){
         if(!litHouse(h)||h.x<left-56||h.x>right+56)continue;
         const x=h.x,y=G(x);

@@ -12,7 +12,9 @@ function canvas(){
   const ctx={
     save(){},restore(){},scale(){},rotate(){},translate(){},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,createRadialGradient:gradient,
+    fills:0,
     fillRect(x,y){
+      this.fills++;
       if(typeof this.fillStyle==='string')colors.add(this.fillStyle);
       // This context omits translation. Both chimney caps start at x >= 10
       // in cottage coordinates, and both gables have a finial to the left.
@@ -129,5 +131,56 @@ test('simultaneous miners are separately visible on the ladder and stay aligned 
     assert.equal(paint.actorX(a,{x,depth:2}),x+side*2);
     a.x=x+side*100;
     assert.equal(paint.actorX(a),a.x);
+  }
+});
+
+test('the rotor and snow reuse their canvases and redraw only when their inputs change',()=>{
+  const w=Glenmoss.create(7);
+  w.blades=.5;w.snow=.4;
+  const layers=t=>{
+    const {layers}=render(w,t);
+    const image=(width,height)=>layers.find(l=>l.image.width===width&&l.image.height===height).image;
+    return [image(90,90),image(1400,88)];
+  };
+  const [rotor,snow]=layers(1);
+  const fills=paper=>paper.getContext('2d').fills;
+  const first=[fills(rotor),fills(snow)];
+  assert.ok(first.every(n=>n>0));
+  layers(1.03);
+  assert.deepEqual([fills(rotor),fills(snow)],first);
+  w.blades+=.02;
+  assert.equal(layers(1.1)[0],rotor);
+  assert.ok(fills(rotor)>first[0]);
+  assert.equal(fills(snow),first[1]);
+  const angle=fills(rotor);
+  w.snow=.75;
+  assert.equal(layers(1.2)[1],snow);
+  assert.ok(fills(snow)>first[1]);
+  assert.equal(fills(rotor),angle);
+});
+
+test('changing eggs, lanterns and resting animals choose the matching sprite',()=>{
+  const w=Glenmoss.create(9);
+  const hen=w.actors.find(a=>a.kind==='Hen');
+  w.actors=[hen];
+  const n=w.nests.find(n=>Math.abs(n.x)<200),l=w.lighting.posts.find(l=>Math.abs(l.x)<200);
+  function sprites(){
+    const {layers}=render(w);
+    const at=(x,width)=>layers.find(s=>s.args[0]===x&&s.image.width===width).image;
+    const animal=layers.find(s=>s.args[0]<0&&s.args[0]>-9&&s.args[1]===-s.image.height).image;
+    return [at(n.x-10,20),at(l.x-12,24),animal];
+  }
+  n.eggs=0;l.lit=false;hen.resting=false;
+  const first=sprites();
+  n.eggs=5;l.lit=true;hen.resting=true;
+  const changed=sprites();
+  n.eggs=90;
+  const full=sprites();
+  n.eggs=0;l.lit=false;hen.resting=false;
+  const again=sprites();
+  for(let i=0;i<3;i++){
+    assert.notEqual(changed[i],first[i]);
+    assert.equal(changed[i],full[i]);
+    assert.equal(first[i],again[i]);
   }
 });
