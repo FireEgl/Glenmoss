@@ -168,7 +168,11 @@ Use the same connected session. Streamable HTTP clients need the session’s GET
 
 ### Reading the village
 
-**Claims.** `get_resources.claims` lists exclusive worksites with their owner, duty and starting tick. A worker claims a site when assigned, including the walk there. A claim ends when that task finishes or is abandoned. Gathering releases the plot or tree before delivery. A miner retains the shaft underground, even if a new order is queued. Visitors in `mine.queue` get the next turn in request order when eligible. A worker who is down, fleeing or finishing a delivery cannot hold up the line.
+**Claims.** `get_resources.claims` lists exclusive worksites with their owner, duty and starting tick. A worker claims a site when assigned, including the walk there. A claim ends when that task finishes or is abandoned. Gathering releases the plot or tree before delivery. A worker who is down, fleeing or finishing a delivery skips their turn in a queue until they are available.
+
+**Mining.** Two miners can work at once. A `mine` order takes one available tunnel automatically. In `get_resources`, `mine.occupied` means at least one side is in use. Check `mine.tunnels` or the duty’s `context.tunnels` for the two owners. For example, `{"east":"Nova","west":null}` means the west tunnel is free. A miner keeps their side until they surface, including during an underground rescue or a change of orders. The three iron enter the stores on delivery.
+
+When both sides are taken, `conflict.tunnels` names both miners. Visitors in `mine.queue` get the next available tunnel in request order. A queued visitor needs to select `mine` only once.
 
 An assignment can show `claim` or a competing worker's `conflict`. When the last eligible site is occupied, the valley records a conflict in **Journal → Events**. The queued order stays in effect. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
 
@@ -191,7 +195,7 @@ Each row tracks delivered food, wheat, timber and iron, gross HP lost before hea
 }
 ```
 
-`remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miner on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
+`remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miners on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
 
 The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
 
@@ -213,7 +217,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 }
 ```
 
-- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, excavation and remaining rubble. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
+- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, four ore strikes and delivery. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 

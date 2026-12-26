@@ -116,12 +116,16 @@ test('shortages reflect paid sections and unavailable supplies block repair and 
 
 test('a visit can book the mine, safely return with iron and release it on departure',()=>{
   const {w,a}=workshop();
-  w.mine.next=0;w.mine.seed=1;a.x=v.pitX;
+  w.mine.next=0;a.x=v.pitX;
   assert.ok(v.selectDuty(w,a,'mine'));
   const b=v.joinVillage(w,'Quill');
   assert.ok(v.selectDuty(w,b,'mine'));
-  assert.equal(b.task,null);
-  assert.equal(duties(w,b,'mine')[0].state,'waiting');
+  assert.equal(b.task.index,1);
+  assert.equal(duties(w,b,'mine')[0].state,'active');
+  const c=v.joinVillage(w,'Pine');
+  assert.ok(v.selectDuty(w,c,'mine'));
+  assert.equal(c.task,null);
+  assert.equal(duties(w,c,'mine')[0].state,'waiting');
   run(w,12);
   assert.ok(a.depth>0);
   const queued=duties(w,a,'sleep')[0];
@@ -130,7 +134,9 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.ok(v.selectDuty(w,a,'auto'));
   assert.equal(a.task.job,'mine');
   for(let i=0;i<600&&!a.delivered.ore;i++)v.tick(w);
-  assert.ok(a.delivered.ore>=2);
+  assert.equal(a.delivered.ore,3);
+  assert.equal(c.task.index,0);
+  v.leaveVillage(w,c);
   assert.equal(a.depth,0);
   assert.equal(a.completedCycles.mine,1);
   assert.equal(a.duty,'auto');
@@ -207,14 +213,14 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   assert.equal(a.completedCycles.plant,1);
 });
 
-// Start at the far edge for both ages, including the deepest blocked shaft
+// Start at the far edge for both ages, including the longer west tunnel
 // and a full rebuild. Test an actual cycle as well as the preview.
 for(const age of [25,80])test('all duty estimates allow for travel and work at age '+age+' and different speeds',()=>{
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
     Object.assign(a,{age,birthday:-age*240,lifespan:88,x:610,hunger:id==='guard'?80:22});
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
-    w.wood=15;w.mine.seed=1;w.mine.blockage={index:4,y:41,cleared:0};
+    w.wood=15;w.mine.drives[0].loads=1;
     if(id==='plant')w.crops[0].growth=0;
     if(id==='collect_eggs')w.nests[0].eggs=2;
     if(id==='water'||id==='weed'){w.crops[0].growth=.1;w.crops[0].water=.2}
@@ -415,7 +421,7 @@ test('a waiting assignment reports material costs and reservations, then starts 
   assert.equal(occupied.context.sites[0].worker,'Nova');
   assert.deepEqual(occupied.context.sites[0].remaining,{timber:4,iron:0});
   v.selectDuty(w,a,'mine');
-  assert.equal(duties(w,b,'mine')[0].context.miner,'Nova');
+  assert.deepEqual(duties(w,b,'mine')[0].context.tunnels,{east:'Nova',west:null});
   v.selectDuty(w,a,'harvest');
   assert.deepEqual(duties(w,b,'harvest')[0].context,{matchingSites:1,occupied:[{x:w.crops[0].x,worker:'Nova'}]});
 });
@@ -530,6 +536,7 @@ test('old age follows the normal discovery and burial rules and releases the min
     if(place==='mine'){
       v.selectDuty(w,a,'mine');
       a.depth=42;a.task.phase='up';a.load='ore';a.cargo={amount:2,grain:0};
+      v.selectDuty(w,v.joinVillage(w,'Quill'),'mine');
       v.selectDuty(w,b,'mine');
       assert.equal(v.resources(w).mine.queue[0],'Sky');
     }
@@ -539,7 +546,7 @@ test('old age follows the normal discovery and burial rules and releases the min
     assert.equal(w.stats.deaths,1);
     assert.ok(!w.actors.includes(a));
     assert.equal(w.mine.ore,ore);
-    if(place==='mine')assert.equal(v.workClaim(w,b).site,'mine');
+    if(place==='mine')assert.equal(v.workClaim(w,b).site,'east tunnel');
     if(place==='surface'){
       assert.equal(w.family.bodies[0].id,a.id);
       assert.equal(w.family.graves.length,0);

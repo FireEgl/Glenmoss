@@ -3,94 +3,64 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
-const miner=w=>w.actors.find(a=>a.task?.job==='mine');
-// Pin the mine's own random sequence so events above ground cannot
-// change whether the first loaded ascent is safe.
-function firstHaulCollapse(){
+
+// Reproduce old five-drive saves at the points where loading could leave
+// someone stranded, erase a carried load, or replay a fatal cave-in.
+function legacyMine(index,phase,depth,offset=0){
   const w=v.create(12);
-  w.mine.seed=1439009986;
+  v.setTimeLock(w,true);
+  w.forecast=w.nextAttack=w.family.nextCourt=1e5;
+  const routes=[[42,-56],[80,81],[80,-125],[118,155],[118,-175]];
+  w.mine={depth:118,ore:7,delivered:9,used:4,seed:1439009986,next:0,
+    drives:routes.map(([level,offset],i)=>({level,offset,dug:Math.abs(offset),loads:i+1}))};
+  w.actors=w.actors.slice(0,1);
+  const p=w.actors[0];
+  p.task={job:'mine',index,phase,x:v.pitX,work:4,claimedAt:0};
+  p.depth=depth;p.x=v.pitX+offset;
+  if(['return','up','collapse'].includes(phase)){
+    p.load='ore';p.cargo={amount:index<3?2:3,grain:0};
+  }
   return w;
 }
-function until(w,done,limit=1400){
-  while(!done(w)&&limit-->0)v.tick(w);
-  assert.ok(done(w),'Expected mine state by tick '+w.tick);
-}
-
-test('a fatal cave-in survives reload, buries only the carried ore and leaves a memorial',()=>{
-  const w=firstHaulCollapse();
-  until(w,w=>miner(w)?.task.phase==='up');
-  const p=miner(w),mate=w.actors.find(a=>a.role==='Farmer');
-  assert.equal(p.x,v.pitX);
-  assert.equal(p.load,'ore');
-  p.spouse=mate.id;mate.spouse=p.id;
-  w.mine.ore=w.mine.delivered=6;
-  const copy=reload(w);
-  until(copy,w=>miner(w)?.task.phase==='collapse',15);
-  assert.ok(miner(copy).depth>25);
-  const mid=reload(copy);
-  for(const world of [w,copy,mid]){
-    until(world,w=>!!w.mine.blockage,25);
-    assert.ok(!world.actors.some(a=>a.id===p.id));
-    assert.ok(!world.actors.some(a=>a.load==='ore'));
-    assert.equal(world.mine.delivered,6);
-    assert.equal(world.mine.ore,6);
-    assert.equal(world.stats.deaths,1);
-    assert.equal(world.family.graves[0].cause,'mine collapse');
-    assert.equal(world.family.graves[0].id,p.id);
-    assert.match(world.family.history[0].msg,/Rowan died in a mine collapse/);
-    const survivor=world.actors.find(a=>a.id===mate.id);
-    assert.equal(survivor.spouse,undefined);
-    assert.equal(survivor.widowed,p.kind);
-    assert.ok(survivor.mourning>world.tick);
-    assert.ok(world.events.some(e=>e.icon==='mine'&&e.msg.includes('collapsed')));
-  }
-  assert.equal(JSON.stringify(mid),JSON.stringify(w));
-  assert.equal(JSON.stringify(copy),JSON.stringify(w));
-});
-
-test('the next miner clears ten layers from above, then returns to the existing tunnel',()=>{
-  let w=firstHaulCollapse();
-  until(w,w=>!!w.mine.blockage);
-  const {index,y}=w.mine.blockage,dug=w.mine.drives[index].dug;
-  const deceased=w.family.graves[0].id;
-  const progress=[];
-  // Allow for the funeral and a night indoors before the next shift.
-  for(let i=0;i<2500&&w.mine.blockage;i++){
-    const b=w.mine.blockage,p=miner(w);
-    if(p){
-      assert.notEqual(p.id,deceased);
-      assert.equal(p.task.index,index);
-      assert.ok((p.depth||0)<=y-22+b.cleared*.2);
-    }
-    assert.equal(w.mine.drives[index].dug,dug);
-    assert.equal(w.mine.delivered,0);
-    const last=b.cleared;
-    v.tick(w);
-    if(b.cleared!==last){
-      assert.equal(p.swing,w.tick);
-      progress.push(b.cleared);
-      if(b.cleared===50)w=reload(w);
-    }
-  }
-  assert.deepEqual(progress,[10,20,30,40,50,60,70,80,90,100]);
+function delivered(w,amount){
+  for(let i=0;i<600&&w.mine.delivered===9;i++)v.tick(w);
+  assert.equal(w.mine.delivered,9+amount);
+  assert.equal(w.mine.ore,7+amount);
+  assert.equal(w.stats.deaths,0);
+  assert.equal(w.actors[0].depth,0);
   assert.ok(!w.mine.blockage);
-  assert.ok(w.events.some(e=>e.msg.includes('reopened the mine')));
-  until(w,w=>w.mine.delivered>0);
-  assert.equal(w.mine.delivered,2);
-  assert.equal(w.stats.deaths,1);
+}
+test('a miner saved in falling rock resumes the ascent and delivers the original load',()=>{
+  const w=legacyMine(0,'collapse',35);
+  Object.assign(w.actors[0].task,{fallTick:0,caveDepth:36});
+  const copy=reload(w),p=copy.actors[0];
+  assert.equal(p.task.phase,'up');
+  assert.equal(p.depth,35);
+  assert.equal(p.task.index,1);
+  assert.equal(p.task.fallTick,undefined);
+  assert.equal(p.task.caveDepth,undefined);
+  assert.equal(copy.mine.seed,undefined);
+  assert.equal(copy.mine.used,4);
+  assert.deepEqual(copy.mine.drives.map(d=>d.loads),[4,5]);
+  assert.deepEqual(reload(copy),copy);
+  delivered(copy,2);
 });
 
-test('a safe ascent gets only one roll and retains its outcome at any speed',()=>{
-  const w=v.create(12345);
-  w.mine.seed=3346271299;
-  until(w,w=>miner(w)?.task.phase==='up');
-  const seed=w.mine.seed;
-  assert.equal(miner(w).task.caveDepth,undefined);
-  for(const speed of [1,2,5,10]){
-    const copy=reload(w);copy.speed=speed;
-    until(copy,w=>w.mine.delivered>0);
-    assert.equal(copy.mine.seed,seed);
-    assert.equal(copy.stats.deaths,0);
+test('a blocked shaft opens immediately and workers resume on the correct side',()=>{
+  for(const [index,phase,depth,x,expected] of [
+    [0,'down',18,0,'down'],[1,'dig',80,25,'tunnel'],[2,'extract',80,-125,'tunnel'],
+    [1,'return',80,29,'return'],[3,'extract',118,155,'extract'],[4,'up',60,0,'up']
+  ]){
+    const w=legacyMine(index,phase,depth,x);
+    if(phase==='down')w.mine.blockage={index,y:40,cleared:50};
+    if(phase==='up')w.actors[0].task.caveDepth=55;
+    const copy=reload(w),p=copy.actors[0];
     assert.equal(copy.mine.blockage,undefined);
+    assert.equal(p.task.phase,expected);
+    assert.equal(p.task.index,[1,0,1,0,1][index]);
+    assert.equal(p.x,v.pitX+x);
+    assert.equal(p.depth,x?118:depth);
+    assert.deepEqual(reload(copy),copy);
+    delivered(copy,phase==='return'?2:3);
   }
 });

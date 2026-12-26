@@ -37,7 +37,7 @@ A visitor can still take a `guard` order at 65 or older. This is a single patrol
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. For either early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
-Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. The first worker to claim the shaft keeps it until they surface or release it. Other visitors line up, and the journal reports competing claims. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
+Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
 Click a visitor to follow their walk home. While visitors are present, the viewer shows the positions and activities reported by the Node.js server. If no cottage is safe, idle visitors find a quiet spot to read under a tree or in the grass. They put the book away as soon as a cottage opens, danger approaches or their client gives them a job. When upgrading from v1.31.0 or earlier, refresh any open viewer tabs once after restarting the server.
 
@@ -67,7 +67,7 @@ Quit the old version first. To keep a Node.js world, copy its `valley.json` into
 
 To keep a browser world, open the updated file in the same browser at the same location. Glenmoss reads the previous name’s saves and preferences automatically and leaves the originals in place. Some browsers isolate local saves by filename. If needed, put the new HTML at the exact path and filename you used before, export the world, then import it into **Glenmoss.html**.
 
-Existing worlds retain their terrain, day, stocks, journal and construction. Villagers from older saves start as adults in their existing trades. The mine appears beside the bridge on the first visit. Only saves from version 1.0 undergo the population reduction and get a backup in `valley.json.v1` or the browser storage key `glenmoss.world.v1`.
+Existing worlds retain their terrain, day, stocks, journal and construction. Villagers from older saves start as adults in their existing trades. The mine beside the bridge opens at its full depth, including in older worlds. A miner on an upper branch resumes on the same side of the lowest level. Carried loads and stored iron are preserved. Only saves from version 1.0 undergo the population reduction and get a backup in `valley.json.v1` or the browser storage key `glenmoss.world.v1`.
 
 ### Move between browsers, site addresses or offline files
 
@@ -140,7 +140,7 @@ When you lock the clock or sync local time, the village adapts after 99 seconds 
 
 - On long nights, adults take staggered shifts to repair, mine, deliver supplies and work any unfrozen fields. Rangers can hunt within crossbow range when food drops to eight or less. In winter they can also shoot nearby game at the outer ends of their patrol, where animals often bed down. They still defend the village first.
 - New settlers can arrive and couples can marry at a safe cottage during a long night. Monsters still enter only after dark. Their arrivals spread out to give the village time to recover between attacks.
-- In either extended period, villagers give low food stores priority and pause new mining trips once they have at least 12 iron. A miner can finish a load or clear a blocked shaft. Late daylight still allows weddings and returning trout when there is enough time before sunset.
+- In either extended period, villagers give low food stores priority and pause new mining trips once stored iron and incoming loads total at least 12. Miners finish their current trips. Late daylight still allows weddings and returning trout when there is enough time before sunset.
 
 ### Fireworks and sound
 
@@ -256,19 +256,17 @@ Funerals take place in daylight. If someone dies at night, the villagers wait un
 
 Select a villager and choose **Life story**, click a gravestone, or open **Journal → History**. Life stories record marriages, births, teaching, changes of trade, family losses, funerals, rescues and work around the valley. The totals count monsters slain, lives saved, homes completed, repairs and iron delivered. Select the name at the top to follow a living villager or visit a recent grave.
 
-**Journal → History → Valley chronicle** records the first wedding and birth, major fires, cave-ins, rebuilding, funerals and centennial celebrations. Select an entry to visit its location.
+**Journal → History → Valley chronicle** records the first wedding and birth, major fires, rebuilding, funerals and centennial celebrations. Select an entry to visit its location.
 
 For long-running worlds, Glenmoss keeps 48 entries per life, including the opening entry, and 48 events in the chronicle. After the three recent graves, the archive holds another 32 life stories. Older saves retain identifiable family milestones from the journal. Detailed totals begin when you upgrade.
 
 ## Follow a mining shift
 
-Press **B**, select the timber frame just west of the bridge, or choose **Journal → Village → Iron mine**. Villagers take turns extending a ladder shaft and cutting five branching tunnels across three levels. A miner walks to the exposed rock, breaks out iron ore and brings it up the ladder. If a monster is close to the entrance, the miner waits below ground until it moves away.
+Press **B**, select the timber frame just west of the bridge, or choose **Journal → Village → Iron mine**. The ladder goes straight to the old lowest level. The east and west tunnels are open from the start and the mine never collapses.
 
-Each trip up the ladder with ore has a 5% chance of a cave-in. Falling rock kills the miner and buries the load. Stored ore is safe. The family records the loss in **Journal → Families**, and a surviving spouse mourns.
+Two villagers can share the ladder and work opposite ends of the mine. Residents and visiting miners follow the same rule of one worker per tunnel. Each miner takes four swings at the rock and carries three iron back to the ladder. If a monster is guarding the entrance, the miner waits below ground. Once they surface, another worker can take that tunnel.
 
-A red sign at the entrance marks a blocked shaft. The next miner clears the rubble in ten pickaxe strikes before resuming work. Check **Journal → Village** for progress. The mine keeps its tunnels and any clearing work through a save and reload.
-
-The village gains the iron once the miner delivers it to a safe cottage or, if no cottage is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. The seams keep yielding ore after the tunnels reach their full length. Open **Journal → Village** to check ore in storage and see who is working. Select the miner’s name to follow them.
+Iron enters the stores when the miner reaches a safe cottage or, when none is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. Both seams keep yielding ore. Open **Journal → Village** to check the stock and see who is working on each side.
 
 ## Source
 

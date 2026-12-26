@@ -25,13 +25,13 @@ function canvas(){
 }
 const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
-function render(w){
+function render(w,t=1){
   const screen=canvas();
-  paint.render(screen,w,1,0);
+  paint.render(screen,w,t,0);
   // Each cottage and its snow overlay share a canvas size and an origin.
   const houses=screen.layers.filter(({image})=>image.width===124&&image.height===106);
   const trees=screen.layers.filter(({image})=>image.width===168&&image.height===178);
-  return {houses,trees};
+  return {houses,trees,layers:screen.layers};
 }
 
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
@@ -102,4 +102,32 @@ test('all six cottages have equally low gables with clearance for the chimney ca
     peaks.add(roof);
   }
   assert.equal(peaks.size,1);
+});
+
+test('the mine and bridge reuse the same artwork across loads, seasons and saves',()=>{
+  const w=Glenmoss.create(12);
+  const cached=scene=>{
+    const layer=(x,y)=>scene.layers.find(({args})=>args[0]===x&&args[1]===y).image;
+    const mine=layer(Glenmoss.pitX-175-34,-26),bridge=layer(-24,-24);
+    assert.ok(mine.colors.has('#ffd394')&&mine.colors.has('#181625'));
+    assert.ok(bridge.colors.has('#27484a'));
+    return {mine,bridge};
+  };
+  const original=cached(render(w));
+  w.mine.ore+=3;w.mine.drives[1].loads++;
+  Glenmoss.setSeasonMode(w,'north',new Date(2026,0,15));
+  const later=cached(render(Glenmoss.restore(structuredClone(w)),9));
+  assert.equal(original.mine,later.mine);
+  assert.equal(original.bridge,later.bridge);
+});
+
+test('simultaneous miners are separately visible on the ladder and stay aligned with the ore',()=>{
+  const x=Glenmoss.pitX;
+  for(const [index,side] of [[0,1],[1,-1]]){
+    const a={x,depth:55,task:{job:'mine',index}};
+    assert.equal(paint.actorX(a),x+side*6);
+    assert.equal(paint.actorX(a,{x,depth:2}),x+side*2);
+    a.x=x+side*100;
+    assert.equal(paint.actorX(a),a.x);
+  }
 });

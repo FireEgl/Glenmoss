@@ -75,7 +75,7 @@ test('incomplete, unrelated and unsafe files are refused before an import',()=>{
   assert.deepEqual(backup.read(file,sim).settings,{flash:false});
   for(const bad of ['{}','null','not JSON',file.slice(0,-50),file.replace('"version":1','"version":3'),
     file.replace('"speed":1','"speed":-1'),file.replace('"speed":1','"speed":1e400'),
-    file.replace('"actors":','"missing":'),file.replace('"depth":12','"depth":10000000')]){
+    file.replace('"actors":','"missing":'),file.replace(/"depth":\d+/,'"depth":10000000')]){
     assert.throws(()=>backup.read(bad,sim));
   }
 });

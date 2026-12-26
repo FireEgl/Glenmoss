@@ -12,7 +12,8 @@ The entries run oldest first. Later decisions supersede earlier ones. For exampl
 | --- | --- | --- |
 | [Movement and work](#a-valley-worth-watching) | Picking something up and delivering it are separate events. Entering the valley takes time even in Fit view. | [World](../tests/world.test.js), [wildlife](../tests/wildlife.test.js), [eggs](../tests/eggs.test.js) |
 | [Audio](#finding-the-source-of-the-audio-gaps) | A missing effect, an interrupted loop and a browser blocking playback have different fixes. | [Sound](../tests/sound.test.js) |
-| [Shelter and iron](#shelter-fire-and-families) | A breached cottage is unsafe at 5% and destroyed at zero. Paid work survives interruptions. | [Siege](../tests/siege.test.js), [cave-ins](../tests/cavein.test.js) |
+| [Shelter and iron](#shelter-fire-and-families) | A breached cottage is unsafe at 5% and destroyed at zero. Paid work survives interruptions. | [Siege](../tests/siege.test.js), [legacy mine saves](../tests/cavein.test.js) |
+| [Two miners](#the-deep-mine) | Each tunnel is a separate worksite. Surfacing releases a claim and delivery credits the iron. | [Mining](../tests/mine.test.js), [visitors](../tests/visitors.test.js), [scenery](../tests/highlands.test.js) |
 | [Daylight and lanterns](#lanterns-projectiles-and-milestones) | The simulation, calendar and real seconds can advance at different rates. | [Lanterns](../tests/lanterns.test.js), [clock](../tests/clock.test.js), [seasons](../tests/seasons.test.js), [fireworks](../tests/fireworks.test.js) |
 | [Danger and defense](#local-time-danger-and-memory) | Night controls new arrivals. Daybreak leaves survivors in play. Retreat alone restores no health. | [Monsters](../tests/monsters.test.js), [crossbow](../tests/crossbow.test.js), [rescue](../tests/rescue.test.js) |
 | [The viewer and saves](#moving-to-glenmoss) | A camera change belongs to the viewer. A clock change belongs to the shared world. | [Camera](../tests/camera.test.js), [backups](../tests/backup.test.js) |
@@ -80,7 +81,7 @@ If the gaps return, isolate one channel at a time in [the mixer](../src/sound.js
 - **1.11.2** ended the dawn relighting rounds. Lamps that have gone out stay dark through the day. Rounds start at 17:36, one hour before dark. After dark, residents still outside can help on the way home. Sheltered residents stay in.
 - **1.11.3** replaced the lottery. Every ignition draws an independent **8–10 village hours** of fuel. Dawn, midnight and reload preserve the remaining fuel. Old saves use recorded ignitions where possible. This also means a late lighting can legitimately last past sunrise.
 
-**1.12.0 · Mining carries risk.** Each loaded ascent gets one 5% cave-in roll. A collapse kills the miner, buries that load and blocks the shaft. The next miner clears ten layers of rubble. The excavated tunnels and stored iron survive. Reloading must preserve the roll and clearing progress.
+**1.12.0 · Mining carries risk.** Each loaded ascent gets one 5% cave-in roll. A collapse kills the miner, buries that load and blocks the shaft. The next miner clears ten layers of rubble. The excavated tunnels and stored iron survive. At the time, reloading preserved the roll and clearing progress. [Version 1.41.0](#the-deep-mine) removed cave-ins.
 
 **1.13.0 · Mark the passage of time.** Starting at midnight on Day 100 and every hundredth day thereafter, villagers launch twelve fireworks. Adults prepare racks beforehand. Timed fuses let the display continue if they take shelter. The journal records it and the flash setting leaves the trails visible.
 
@@ -225,3 +226,11 @@ The renderer follows the simulation’s existing season, whether it comes from t
 Removing winter crops exposed a problem on long nights. Migrating animals often sleep near the banks, outside the old central hunting area. When stores run low on an extended winter night, rangers can now hunt close game anywhere along the patrol. The [night tests](../tests/time-lock.test.js) cover the range and food limits.
 
 The timber gables used to rise above their chimneys. They now share the stone cottages’ lower pitch. The loft, rafters, roof snow and lighting follow the same profile throughout construction. Each cottage retains its original wall materials and window placement along the frontage. The [Highlands tests](../tests/highlands.test.js) compare the gables and chimney caps of all six styles.
+
+## The deep mine
+
+**1.41.0 · Two miners on one level.** The old mine grew over several shifts, but the interesting part to watch was the work at the rock face and the journey home. The shaft now leads straight to the original deepest level. Both tunnels start fully open. Cave-ins and rubble clearing are retired. On loading older worlds, a living miner caught in falling rock resumes climbing with the same load. Upper-level workers continue on the corresponding side below. Existing graves and history stay in the world.
+
+The two faces can support two workers. Residents and visitors claim one tunnel each and share the ladder. A miner in need of rescue holds their side while a helper comes down. Surfacing frees the tunnel for the next eligible visitor, even while the previous miner walks home with the ore. The village only receives iron on delivery. On extended days and nights the planner counts incoming loads toward its stock target so two miners can finish their shifts without starting unnecessary trips. The [MCP tests](../tests/mcp.test.js) check handoffs, queue order and visible conflicts.
+
+The fixed layout lets the painter reuse the mine and bridge on every frame. The lamps still flicker, the winch turns, water moves and the iron pile reflects current stocks. Miners use separate sides of the ladder so they remain visible even when two shifts start together. This keeps the 2D view inexpensive to draw while the world runs unattended.

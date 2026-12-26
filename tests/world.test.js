@@ -54,10 +54,9 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
-  let peakResidents=0,collapses=0;
+  let peakResidents=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
-    if(w.mine.blockage?.t===w.tick)collapses++;
     if(i%50!==0)continue;
     seasons.add(v.season(w));weather.add(w.weather);
     for(const a of w.actors){
@@ -77,7 +76,7 @@ test('ecosystem remains active through a full seasonal cycle and every species a
   assert.equal(weather.size,6);
   assert.ok(w.stats.built>=2&&w.stats.repairs>0&&w.stats.harvests>0);
   assert.ok(w.stats.losses>0&&w.stats.hunts>5);
-  assert.ok(collapses>=2&&w.stats.deaths>=collapses);
+  assert.ok(w.stats.deaths>0);
   assert.ok(peakResidents>3);
   assert.ok(w.actors.some(p=>p.role&&p.age>=18));
   // Allow extra seasons for rare encounters if the patrol intercepts a raid.
@@ -141,7 +140,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(6);
+  const w=v.create(166);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -270,7 +269,7 @@ test('a wounded ranger withdraws to safety and a miner waits under a guarded ent
   const ranger=w.actors.find(a=>a.role==='Ranger'),miner=w.actors.find(a=>a.role==='Farmer'),m=makeMonster(w);
   w.actors=[ranger,miner,m];
   ranger.life=2;ranger.x=-95;m.x=v.pitX;miner.x=v.pitX;
-  w.mine.depth=42;miner.depth=24;miner.load='ore';miner.cargo={amount:2,grain:0};
+  miner.depth=24;miner.load='ore';miner.cargo={amount:2,grain:0};
   miner.task={job:'mine',phase:'up',index:0};
   run(w,5);
   assert.ok(ranger.x< -95&&ranger.fear);
@@ -285,20 +284,21 @@ test('a wounded ranger withdraws to safety and a miner waits under a guarded ent
   assert.equal(w.mine.delivered,2);
 });
 
-test('all five tunnels are excavated and ore moves up the ladder before it reaches stores',()=>{
+test('both deep tunnels stay fully open and ore moves up the ladder before it reaches stores',()=>{
   const w=v.create(12345),m=w.mine;
-  m.seed=3346271299; // Keep these mining shifts free of cave-ins.
+  assert.equal(m.depth,118);
+  assert.deepEqual(m.drives.map(d=>[d.level,d.offset,d.dug]),[[118,155,155],[118,-175,175]]);
   const phases=new Set();
   let walkedHome=false,delivered=0,sawBraces=false;
   for(let i=0;i<11000;i++){
-    const depth=m.depth,dug=m.drives.map(d=>d.dug);
     v.tick(w);
-    const miners=w.actors.filter(a=>a.depth>0);
-    assert.ok(miners.length<=1);
-    assert.ok(m.depth>=depth&&m.depth-depth<=6);
-    m.drives.forEach((d,j)=>assert.ok(d.dug>=dug[j]&&d.dug-dug[j]<=7&&d.dug<=Math.abs(d.offset)));
+    assert.equal(m.depth,118);
+    assert.ok(m.drives.every(d=>d.level===118&&d.dug===Math.abs(d.offset)));
+    const miners=w.actors.filter(a=>a.task?.job==='mine');
+    assert.ok(miners.length<=2);
+    assert.equal(new Set(miners.map(a=>a.task.index)).size,miners.length);
     for(const a of miners){
-      assert.equal(a.task.job,'mine');
+      if(!a.depth)continue;
       phases.add(a.task.phase);
       assert.ok(a.depth<=m.depth);
       if(a.x!==v.pitX){
@@ -318,7 +318,7 @@ test('all five tunnels are excavated and ore moves up the ladder before it reach
     assert.equal(m.ore+m.used,m.delivered+2);
     if(w.houses.some(h=>h.armor>0))sawBraces=true;
   }
-  assert.deepEqual([...phases],['down','dig','extract','return','up']);
+  assert.deepEqual([...phases],['down','tunnel','extract','return','up']);
   assert.ok(m.drives.every(d=>d.dug===Math.abs(d.offset)&&d.loads>0));
   assert.ok(delivered>=12&&sawBraces&&m.used>0);
 });
@@ -327,7 +327,7 @@ test('previous settlements acquire a mine and can resume in the middle of haulin
   const w=v.create(12345);
   delete w.mine;
   v.restore(w);
-  assert.equal(w.mine.drives.length,5);
+  assert.equal(w.mine.drives.length,2);
   for(let i=0;i<1200&&!w.actors.some(a=>a.depth&&a.load==='ore');i++)v.tick(w);
   assert.ok(w.actors.some(a=>a.depth&&a.load==='ore'));
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
@@ -368,7 +368,8 @@ test('a full pantry leaves the ranger on patrol and the villagers free for other
 });
 
 test('every new arrival starts beyond the widest camera and moves continuously',()=>{
-  const w=v.create(12345),sides=new Set(),groups=new Set(),raiders=new Set();
+  // Both banks send raiders and a new resident arrives within this window.
+  const w=v.create(6),sides=new Set(),groups=new Set(),raiders=new Set();
   assert.ok(v.entry>v.valleyWidth/2+32);
   assert.ok(w.actors.filter(a=>a.group==='monster').every(a=>Math.abs(a.x)===v.entry));
   let young=false,landed=false;

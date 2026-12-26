@@ -805,7 +805,6 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(a.croak===w.tick&&ready('croak',t,1.35))wild('Frog',a.x);
       if(a.startled===w.tick&&a.hurt!==w.tick&&ready('startle',t,.25))wild(a.kind,a.x);
       if(a.alarm===w.tick)emit('alarm',a.x);
-      if(a.task?.fallTick===w.tick)emit('collapse',a.x);
       if(a.leap===w.tick)wild('plip',a.x);
       if(a.shot===w.tick-7&&!a.down&&!a.inside)emit('reload',a.x);
       if(a.task?.job==='fish'&&a.task.work===1)emit('cast',a.x);

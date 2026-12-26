@@ -24,8 +24,7 @@ const GlenmossWork=(()=>{
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
     pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
-  const mine={ladderStep:1.65,shaftStep:6,tunnelStep:7,rubbleStep:10,
-    strikePeriod:6,firstStrike:4,extractionStrikes:4};
+  const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:4,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
   const dutyJobs={
     auto:'leisure',guard:'patrol',harvest:'reap',pick_apples:'pick',collect_eggs:'gather',plant:'sow',
@@ -44,7 +43,6 @@ const GlenmossWork=(()=>{
   const douseX=(fire,style)=>fire.x-Math.sign(fire.x)*(fire.size!==undefined?25:35+style%2*6);
   const extractionTicks=mine.firstStrike+(mine.extractionStrikes-1)*mine.strikePeriod;
   const climbTicks=depth=>Math.ceil(Math.max(0,depth)/mine.ladderStep);
-  const digTicks=(distance,increment)=>Math.ceil(Math.max(0,distance)/increment)*mine.strikePeriod;
 
   // Only the choice of work differs. The same task carries the claim, location
   // and action label whether the order comes from a resident or an MCP client.
@@ -73,24 +71,20 @@ const GlenmossWork=(()=>{
   }
   // Budget the same phases used by mineWork, starting at the current phase.
   // The caller supplies its walking forecast (current pace or future birthdays).
-  function mineTripTicks(m,a,t,{entrance,drop,travel,cleared=m.blockage?.cleared||0}){
+  function mineTripTicks(m,a,t,{entrance,drop,travel}){
     const phase=t?.phase||'approach',d=m.drives[t?.index]||m.drives.at(-1);
     const length=Math.abs(d.offset),depth=a.depth||0;
     let ticks=0;
     const walk=(distance,rate)=>{ticks+=travel(distance,rate,ticks)};
     if(phase==='approach')walk(a.x-entrance,speed.toMine);
-    if(phase==='approach'||phase==='down'){
-      ticks+=climbTicks(d.level-depth)+digTicks(d.level-m.depth,mine.shaftStep);
-      if(m.blockage)ticks+=digTicks(100-cleared,mine.rubbleStep);
+    if(phase==='approach'||phase==='down')ticks+=climbTicks(d.level-depth);
+    if(['approach','down','tunnel'].includes(phase)){
+      walk(phase==='tunnel'?entrance+d.offset-a.x:length,speed.tunnel);
     }
-    if(['approach','down','dig'].includes(phase)){
-      walk(Math.max(0,length-(phase==='dig'?Math.abs(a.x-entrance):0)),speed.tunnel);
-      ticks+=digTicks(length-d.dug,mine.tunnelStep);
-    }
-    if(!['return','up','collapse'].includes(phase)){
+    if(phase!=='return'&&phase!=='up'){
       ticks+=Math.max(0,extractionTicks-(phase==='extract'?t.work||0:0));
     }
-    if(phase!=='up'&&phase!=='collapse'){
+    if(phase!=='up'){
       walk(phase==='return'?a.x-entrance:length,speed.haul);
       ticks+=climbTicks(d.level);
     }else ticks+=climbTicks(depth);

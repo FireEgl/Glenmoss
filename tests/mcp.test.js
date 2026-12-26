@@ -656,34 +656,43 @@ for(const stdio of [false,true]){
   });
 }
 
-test('mine leases are exclusive, ordered by request time, and handed on without a second selection',async t=>{
+test('two tunnel claims are exclusive and pass in request order without a second selection',async t=>{
   const {w,join,run}=await manualValley(t);
   const first=await join('Thyme 8'),last=await join('Sky'),next=await join('Nova',true);
+  const west=await join('Hazel');
   const claim=c=>c.call('select_duty',{duty:'mine',wait:false,reason:'Iron for the mill'});
   const {assignment,villager}=await claim(first);
   assert.equal(villager.reason,'Iron for the mill');
-  assert.deepEqual(assignment.claim,{site:'mine',duty:'mine',owner:'Thyme 8',sinceTick:0});
+  assert.deepEqual(assignment.claim,{site:'east tunnel',duty:'mine',owner:'Thyme 8',sinceTick:0});
+  const other=await claim(west);
+  assert.equal(other.assignment.claim.site,'west tunnel');
+  assert.equal(other.assignment.conflict,undefined);
   const start=(await next.call('get_events')).nextAfter;
-  const second=await claim(next);
-  assert.deepEqual(second.assignment.conflict,assignment.claim);
+  const waiting=await claim(next);
+  const tunnels={east:'Thyme 8',west:'Hazel'};
+  assert.deepEqual(waiting.assignment.conflict,{site:'mine',duty:'mine',tunnels});
   await claim(last);await claim(next);
   run(10);
   const resources=await first.call('get_resources');
-  assert.equal(resources.claims.filter(c=>c.site==='mine').length,1);
+  assert.equal(resources.claims.filter(c=>c.duty==='mine').length,2);
+  assert.deepEqual(resources.mine.tunnels,tunnels);
   assert.deepEqual(resources.mine.queue,['Nova','Sky']);
   const {events}=await last.call('get_events',{after:start,category:'claims'});
   assert.equal(events.length,2);
-  assert.match(events[0].text,/Nova.*mine.*Thyme 8/);
+  assert.match(events[0].text,/Nova.*mine.*Thyme 8.*Hazel/);
   assert.equal(w.events.filter(e=>e.conflict).length,2);
   await first.call('logout');
   assert.equal(next.a.task.job,'mine');
   assert.equal((await next.call('get_status')).assignment.conflict,undefined);
-  assert.equal((await last.call('get_status')).assignment.conflict.owner,'Nova');
+  assert.deepEqual((await last.call('get_status')).assignment.conflict.tunnels,{east:'Nova',west:'Hazel'});
   await next.call('select_duty',{duty:'guard',wait:false});
   assert.equal(last.a.task.job,'mine');
   assert.equal(next.a.order.reason,undefined);
-  assert.equal(w.actors.filter(a=>a.task?.job==='mine').length,1);
+  assert.equal(w.actors.filter(a=>a.task?.job==='mine').length,2);
+  assert.equal(last.a.task.index,0);
   await last.call('logout');
+  assert.deepEqual((await next.call('get_resources')).mine.tunnels,{east:null,west:'Hazel'});
+  await west.call('logout');
   assert.equal((await next.call('get_resources')).mine.occupied,false);
 });
 

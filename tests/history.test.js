@@ -168,7 +168,7 @@ for(const job of ['build','rebuild','repair'])test(job+' requires both timber an
 test('a village with no shelter or iron can mine, deliver to the mill and rebuild',()=>{
   const w=quiet(),a=w.actors[0],h=w.houses[0];
   w.actors=[a];w.wood=10;w.mine.ore=0;w.mine.next=0;
-  w.mine.seed=3346271299;a.x=v.pitX;
+  a.x=v.pitX;
   Object.assign(h,{build:0,health:0,burnedAt:0});
   run(w,1);assert.equal(a.task.job,'mine');
   for(let i=0;i<3000&&h.build<10;i++)v.tick(w);

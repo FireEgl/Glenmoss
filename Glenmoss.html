@@ -519,7 +519,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.40.0</footer>
+    <footer id="version">Glenmoss v1.41.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -569,8 +569,7 @@ const GlenmossWork=(()=>{
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
     pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
-  const mine={ladderStep:1.65,shaftStep:6,tunnelStep:7,rubbleStep:10,
-    strikePeriod:6,firstStrike:4,extractionStrikes:4};
+  const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:4,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
   const dutyJobs={
     auto:'leisure',guard:'patrol',harvest:'reap',pick_apples:'pick',collect_eggs:'gather',plant:'sow',
@@ -589,7 +588,6 @@ const GlenmossWork=(()=>{
   const douseX=(fire,style)=>fire.x-Math.sign(fire.x)*(fire.size!==undefined?25:35+style%2*6);
   const extractionTicks=mine.firstStrike+(mine.extractionStrikes-1)*mine.strikePeriod;
   const climbTicks=depth=>Math.ceil(Math.max(0,depth)/mine.ladderStep);
-  const digTicks=(distance,increment)=>Math.ceil(Math.max(0,distance)/increment)*mine.strikePeriod;
 
   // Only the choice of work differs. The same task carries the claim, location
   // and action label whether the order comes from a resident or an MCP client.
@@ -618,24 +616,20 @@ const GlenmossWork=(()=>{
   }
   // Budget the same phases used by mineWork, starting at the current phase.
   // The caller supplies its walking forecast (current pace or future birthdays).
-  function mineTripTicks(m,a,t,{entrance,drop,travel,cleared=m.blockage?.cleared||0}){
+  function mineTripTicks(m,a,t,{entrance,drop,travel}){
     const phase=t?.phase||'approach',d=m.drives[t?.index]||m.drives.at(-1);
     const length=Math.abs(d.offset),depth=a.depth||0;
     let ticks=0;
     const walk=(distance,rate)=>{ticks+=travel(distance,rate,ticks)};
     if(phase==='approach')walk(a.x-entrance,speed.toMine);
-    if(phase==='approach'||phase==='down'){
-      ticks+=climbTicks(d.level-depth)+digTicks(d.level-m.depth,mine.shaftStep);
-      if(m.blockage)ticks+=digTicks(100-cleared,mine.rubbleStep);
+    if(phase==='approach'||phase==='down')ticks+=climbTicks(d.level-depth);
+    if(['approach','down','tunnel'].includes(phase)){
+      walk(phase==='tunnel'?entrance+d.offset-a.x:length,speed.tunnel);
     }
-    if(['approach','down','dig'].includes(phase)){
-      walk(Math.max(0,length-(phase==='dig'?Math.abs(a.x-entrance):0)),speed.tunnel);
-      ticks+=digTicks(length-d.dug,mine.tunnelStep);
-    }
-    if(!['return','up','collapse'].includes(phase)){
+    if(phase!=='return'&&phase!=='up'){
       ticks+=Math.max(0,extractionTicks-(phase==='extract'?t.work||0:0));
     }
-    if(phase!=='up'&&phase!=='collapse'){
+    if(phase!=='up'){
       walk(phase==='return'?a.x-entrance:length,speed.haul);
       ticks+=climbTicks(d.level);
     }else ticks+=climbTicks(depth);
@@ -1039,7 +1033,7 @@ const Glenmoss = (() => {
       if(q===p||q.dead||q.group!=='person')continue;
       const bond=q===mate?'spouse':q.parents.some(r=>r.id===p.id)?'parent':
         q.children.some(r=>r.id===p.id)?'child':p.parents.some(r=>q.parents.some(k=>k.id===r.id))?'sibling':null;
-      if(bond)memory(w,q,'Lost their '+bond+' '+p.kind+' to '+(cause==='mine collapse'?'a cave-in':cause)+'.','memorial');
+      if(bond)memory(w,q,'Lost their '+bond+' '+p.kind+' to '+cause+'.','memorial');
     }
     if(mate){
       delete mate.spouse;delete mate.married;
@@ -1048,17 +1042,16 @@ const Glenmoss = (() => {
     if(w.court?.pair.includes(p.id))delete w.court;
     if(w.family.match?.pair.includes(p.id))delete w.family.match;
     p.dead=true;p.deathCause=cause;w.stats.deaths++;
-    memory(w,p,'Died '+(cause==='mine collapse'?'in a mine collapse':'of '+cause)+' at '+p.age+'.','memorial');
+    memory(w,p,'Died of '+cause+' at '+p.age+'.','memorial');
     const record={id:p.id,name:p.kind,age:p.age,role:p.role,story:p.story,...stamp(w),cause};
-    if(!p.inside&&!p.depth&&cause!=='mine collapse'){
+    if(!p.inside&&!p.depth){
       // A body is scenery, never a worker, target or patient. Keep the death
       // date and appearance even if the body isn't found for several days.
       Object.assign(record,{x:p.x,dir:p.dir,style:p.style,look:p.look??p.style});
       if(p.agent)record.agent=true;
       w.family.bodies.unshift(record);
     }else bury(w,record);
-    const death=cause==='mine collapse'?' died in a mine collapse at age ':' died of '+cause+' at age ';
-    remember(w,p.kind+death+p.age+'.',record,'memorial');
+    remember(w,p.kind+' died of '+cause+' at age '+p.age+'.',record,'memorial');
   }
   function bury(w,record){
     const graves=w.family.graves;
@@ -1265,8 +1258,6 @@ const Glenmoss = (() => {
   // Birthdays follow simulation time, even during a locked day or a visit.
   function advanceAges(w,people){
     for(const p of people){
-      // Once the shaft gives way, let the impact resolve the death.
-      if(p.task?.phase==='collapse')continue;
       const age=Math.floor((w.tick-p.birthday)/yearTicks);
       if(age===p.age)continue;
       const was=p.age;p.age=age;
@@ -1426,34 +1417,90 @@ const Glenmoss = (() => {
     if(kind==='Trout'){a.alt=97;a.action='Carried by an osprey'}
     return a;
   }
-  const pitX=-42,collapseChance=.05,collapseTicks=7;
-  const mining=Work.mine;
-  // One stepped shaft serves five drives. The upper drive stays west of the stream.
-  function newMine(tick){
-    const routes=[[42,-56],[80,81],[80,-125],[118,155],[118,-175]];
-    return {depth:12,ore:0,delivered:0,used:0,next:tick+86,
-      drives:routes.map(([level,offset])=>({level,offset,dug:0,loads:0}))};
+  const pitX=-42,mining=Work.mine,tunnelNames=['east','west'];
+  const mineLabel=index=>'Heading to the '+tunnelNames[index]+' tunnel';
+  // Both faces of the original lowest level are open from the first tick.
+  function newMine(tick,old){
+    const depth=118;
+    const drives=[155,-175].map(offset=>({
+      level:depth,offset,dug:Math.abs(offset),
+      loads:old?.drives?.find(d=>d.offset===offset)?.loads??0
+    }));
+    return {depth,ore:old?.ore??0,delivered:old?.delivered??0,used:old?.used??0,
+      next:old?.next??tick+86,drives};
   }
-  const inShaft=a=>!a.dead&&(a.task?.job==='mine'||a.depth);
+  function restoreMine(w){
+    const old=w.mine,m=w.mine=newMine(w.tick,old);
+    // Keep progress along the ladder. Anyone on a retired horizontal
+    // tunnel moves to the same x on the open level, including rescue pairs.
+    for(const a of w.actors){
+      if(a.group!=='person')continue;
+      if(a.depth&&a.x!==pitX)a.depth=m.depth;
+      const t=a.task;
+      if(t?.job!=='mine'){
+        if(a.depth&&a.down&&old?.drives?.length>2)a.mineIndex=a.x<pitX?1:0;
+        continue;
+      }
+      const route=old?.drives?.[t.index];
+      t.index=route?.offset<0?1:0;
+      const d=m.drives[t.index];
+      t.label=mineLabel(t.index);
+      delete t.caveDepth;delete t.fallTick;
+      // A save during falling rock still has a living miner with a load.
+      if(t.phase==='collapse'){
+        t.phase='up';a.action='Climbing with iron ore';
+      }else if(t.phase==='dig'||(t.phase==='extract'&&a.x!==pitX+d.offset)){
+        t.phase='tunnel';t.work=0;a.action='Walking to the ore face';
+      }else if(old?.blockage||old?.drives?.length!==m.drives.length){
+        if(t.phase==='approach')a.action=t.label;
+        if(t.phase==='down'){t.work=0;a.action='Climbing down the ladder'}
+      }
+      if(['tunnel','extract','return'].includes(t.phase))a.depth=m.depth;
+    }
+  }
+  // A claim follows its miner from approach to surfacing. A fallen miner
+  // keeps that side during rescue. Helpers can share the ladder freely.
+  function tunnelIndex(a){
+    if(a.dead)return;
+    if(a.task?.job==='mine')return a.task.index;
+    if(a.depth)return a.mineIndex;
+  }
+  function mineTunnels(w){
+    const tunnels={east:null,west:null};
+    for(const a of w.actors){
+      const index=tunnelIndex(a);
+      if(index!==undefined)tunnels[tunnelNames[index]]=a.kind;
+    }
+    return tunnels;
+  }
   function mineLine(w){
-    return w.actors.filter(p=>p.agent&&p.duty==='mine'&&!p.dead&&!inShaft(p)&&!dutyHold(p))
+    return w.actors.filter(p=>p.agent&&p.duty==='mine'&&!p.dead&&p.task?.job!=='mine'&&!dutyHold(p))
       .sort((a,b)=>a.ticket-b.ticket);
   }
   function miningTask(w,a,directed=false){
-    const mine=w.mine;
-    if(w.actors.some(b=>b!==a&&inShaft(b)))return false;
+    const mine=w.mine,{east,west}=mineTunnels(w);
+    if(east&&west)return false;
     const first=mineLine(w)[0];
-    if(first&&first!==a&&!inShaft(a))return false;
+    if(first&&first!==a)return false;
     // Only automatic workers take breaks between shifts or defer to other trades.
     if(!directed){
-      if(extended(w)&&mine.ore>=2*w.houses.length&&!mine.blockage)return false;
+      if(extended(w)){
+        // Count the other shift and any ore on its way to the store.
+        let pending=0;
+        for(const p of w.actors)if(!p.dead){
+          if(p.load==='ore')pending+=p.cargo.amount;
+          else if(p.task?.job==='mine')pending+=mining.load;
+        }
+        if(mine.ore+pending>=2*w.houses.length)return false;
+      }
       if(a.style===3||w.tick<mine.next)return false;
       if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
       if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
     }
-    const index=mine.blockage?.index??mine.drives.reduce((best,d,i)=>d.loads<mine.drives[best].loads?i:best,0);
-    const label=mine.blockage?'Going to clear the shaft':'Heading to the mine';
-    return {job:'mine',phase:'approach',index,label,x:pitX,claimedAt:w.tick};
+    // When both are free, prefer the seam with fewer previous loads.
+    const preferWest=mine.drives[1].loads<mine.drives[0].loads;
+    const index=east||(!west&&preferWest)?1:0;
+    return {job:'mine',phase:'approach',index,label:mineLabel(index),x:pitX,claimedAt:w.tick};
   }
   function startShift(w,a){
     const task=miningTask(w,a);
@@ -1461,7 +1508,7 @@ const Glenmoss = (() => {
     // The resident planner reserves energy for a round trip and a meal.
     // Direct orders leave that decision to the visitor.
     const trip=Work.mineTripTicks(w.mine,a,task,{
-      entrance:pitX,drop:deliveryX(w,pitX),cleared:0, // reserve enough energy for a full blockage
+      entrance:pitX,drop:deliveryX(w,pitX),
       travel:(distance,rate)=>Work.walkTicks(distance,rate,a.age)
     });
     const budget=Math.max(65/step,trip+workTicks.eat+10);
@@ -1471,12 +1518,11 @@ const Glenmoss = (() => {
   }
   function mineWork(w,a){
     const m=w.mine,t=a.task,d=m.drives[t.index],side=Math.sign(d.offset);
-    // The worker must reach the exposed rock before advancing the excavation.
-    function strike(x,y){
+    function strike(){
       a.move=false;t.work=(t.work||0)+1;
       if(t.work%mining.strikePeriod!==mining.firstStrike)return false;
       a.swing=w.tick;a.swingJob='mine';
-      w.fx.push({x,y,t:w.tick,type:'chips'});
+      w.fx.push({x:a.x+side*11,y:d.level-11,t:w.tick,type:'chips'});
       return true;
     }
     function climb(limit,dir){
@@ -1490,71 +1536,33 @@ const Glenmoss = (() => {
         a.action=t.label;
         if(walk(a,pitX,speed.toMine,0)){
           a.depth=0;t.phase='down';
-          log(w,a.kind+(m.blockage?' went down to clear the shaft.':' started a mining shift.'),'mine',a);
+          log(w,a.kind+' started a shift in the '+tunnelNames[t.index]+' tunnel.','mine',a);
         }
         break;
       case 'down':
-        if(m.blockage){
-          const b=m.blockage,top=b.y-22+b.cleared*.2;
-          a.action=b.cleared||a.depth>=top?'Clearing the cave-in':'Descending to the rubble';
-          if(a.depth<top){
-            climb(top,1);
-            return;
-          }
-          if(strike(pitX+a.dir*4,top+3)){
-            b.cleared+=mining.rubbleStep;
-            if(b.cleared>=100){
-              delete m.blockage;t.work=0;
-              memory(w,a,'Reopened the mine after the cave-in.','mine');
-              log(w,a.kind+' cleared the rubble and reopened the mine.','mine',a);
-            }
-          }
-          return;
-        }
         a.action='Climbing down the ladder';
-        if(a.depth<Math.min(m.depth,d.level)){
-          climb(Math.min(m.depth,d.level),1);
-        }else if(m.depth<d.level){
-          a.action='Sinking the shaft';
-          if(strike(pitX+4,a.depth))m.depth=Math.min(m.depth+mining.shaftStep,d.level);
-        }else{
-          t.phase='dig';t.work=0;
-        }
+        climb(d.level,1);
+        if(a.depth===d.level)t.phase='tunnel';
         break;
-      case 'dig':
-        a.dir=side;a.action='Walking to the ore face';
-        if(!walk(a,pitX+d.dug*side,speed.tunnel,0))return;
-        if(d.dug<Math.abs(d.offset)){
-          a.action='Cutting a tunnel';
-          if(strike(a.x+side*10,d.level-11))d.dug=Math.min(Math.abs(d.offset),d.dug+mining.tunnelStep);
-        }else{
+      case 'tunnel':
+        a.action='Walking to the ore face';
+        if(walk(a,pitX+d.offset,speed.tunnel,0)){
           t.phase='extract';t.work=0;
         }
         break;
       case 'extract':
         a.action='Mining iron ore';
-        if(strike(a.x+side*11,d.level-11)&&t.work>=Work.extractionTicks){
+        if(strike()&&t.work>=Work.extractionTicks){
           d.loads++;t.phase='return';t.work=0;
-          a.load='ore';a.cargo={amount:d.level===118?3:2,grain:0};
-          log(w,a.kind+' extracted iron on level '+(1+[42,80,118].indexOf(d.level))+'.','mine',a);
+          a.load='ore';a.cargo={amount:mining.load,grain:0};
+          log(w,a.kind+' extracted iron in the '+tunnelNames[t.index]+' tunnel.','mine',a);
         }
         break;
       case 'return':
         a.action='Hauling ore to the ladder';
-        if(walk(a,pitX,speed.haul,0)){
-          t.phase='up';
-          // One draw per loaded ascent, separate from weather and wildlife.
-          // Save the depth so a reload or a wait under the entrance cannot reroll it.
-          m.seed??=(w.seed^0x9e3779b9)>>>0;
-          if(rand(m)<collapseChance)t.caveDepth=32+Math.floor(rand(m)*(d.level-31));
-        }
+        if(walk(a,pitX,speed.haul,0))t.phase='up';
         break;
       case 'up':{
-        if(t.caveDepth!==undefined&&a.depth<=t.caveDepth){
-          t.phase='collapse';t.fallTick=w.tick;
-          a.action='Caught in a cave-in';a.move=false;
-          break;
-        }
         const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
         if(danger){
           a.action='Hiding below the entrance';
@@ -1570,16 +1578,6 @@ const Glenmoss = (() => {
         }
         break;
       }
-      case 'collapse':
-        if(w.tick-t.fallTick>=collapseTicks){
-          m.blockage={index:t.index,y:Math.round(a.depth),t:w.tick,cleared:0,name:a.kind};
-          m.next=w.tick+115;
-          log(w,'The mineshaft collapsed. Rock and broken timbers block the ladder.','mine',a);
-          chapter(w,'The level '+(1+[42,80,118].indexOf(d.level))+' cave-in',
-            'The shaft collapsed while '+a.kind+' was hauling iron.','mine',{x:pitX});
-          memorial(w,a,w.actors,'mine collapse');
-        }
-        break;
     }
   }
   function payIron(w,h){
@@ -1788,7 +1786,7 @@ const Glenmoss = (() => {
     if(w.stats.rescues===undefined)for(const p of w.actors)if(p.down){
       p.down=woundTicks;p.action=woundStatus(p);
     }
-    w.mine??=newMine(w.tick);
+    restoreMine(w);
     w.nests??=newNests();
     // Apply frost to pre-1.40 saves before the real calendar can thaw them.
     seasonalHarvest(w);
@@ -2747,9 +2745,9 @@ const Glenmoss = (() => {
     if(p.dead)return;
     const t=p.task;
     let duty=exclusive[t?.job],site;
-    if(duty==='mine'||p.depth&&!duty){
-      if(w.actors.find(inShaft)!==p)return;
-      site='mine';duty='mine';
+    const index=tunnelIndex(p);
+    if(index!==undefined){
+      site=tunnelNames[index]+' tunnel';duty='mine';
     }else if(!duty)return;
     else if(duty==='build'||duty==='repair'){
       const h=w.houses.find(b=>b.id===t.id);
@@ -2766,8 +2764,8 @@ const Glenmoss = (() => {
     if(dutyHold(a)||a.task&&a.task.job!=='watch')return;
     const id=a.duty;
     if(id==='mine'){
-      const miner=w.actors.find(inShaft);
-      if(miner&&miner!==a)return workClaim(w,miner);
+      const tunnels=mineTunnels(w);
+      if(tunnels.east&&tunnels.west)return {site:'mine',duty:'mine',tunnels};
       return;
     }
     if(id==='sleep')return;
@@ -2784,24 +2782,28 @@ const Glenmoss = (() => {
     const owners=targets.map(t=>w.actors.find(p=>!p.dead&&p!==a&&p.task?.id===t.id&&exclusive[p.task.job]));
     if(owners.every(Boolean))return workClaim(w,owners[0]);
   }
+  function claimText(held){
+    if(held.tunnels)return 'East tunnel claimed by '+held.tunnels.east+' · West tunnel claimed by '+held.tunnels.west;
+    return held.site+' claimed by '+held.owner;
+  }
   function updateClaims(w){
-    // A miner keeps the shaft until surfacing, even with a new order queued.
-    // Hand it to the first eligible visitor before residents start a new shift.
-    if(!w.actors.some(inShaft)){
-      const next=mineLine(w)[0];
-      if(next){
-        next.task=miningTask(w,next,true);
-        next.wait=0;
-        if(next.travel===undefined)next.action=next.task.label;
-      }
+    // Assign each open tunnel to the next eligible visitor in ticket order.
+    for(const next of mineLine(w)){
+      const task=miningTask(w,next,true);
+      if(!task)break;
+      next.task=task;
+      next.wait=0;
+      if(next.travel===undefined)next.action=task.label;
     }
     for(const a of w.actors)if(a.agent&&!a.dead){
       const held=conflict(w,a);
       if(!held){delete a.conflict;continue}
-      if(a.conflict?.owner===held.owner&&a.conflict.site===held.site)continue;
+      const old=a.conflict;
+      if(old&&old.site===held.site&&old.owner===held.owner&&
+        old.tunnels?.east===held.tunnels?.east&&old.tunnels?.west===held.tunnels?.west)continue;
       a.conflict=held;
-      const place=held.site==='mine'?'the mine':held.site;
-      log(w,a.kind+' is waiting for '+place+' · '+held.owner+' has the claim.',held.site==='mine'?'mine':'shield',a);
+      if(held.tunnels)log(w,a.kind+' is waiting for the mine · '+claimText(held)+'.','mine',a);
+      else log(w,a.kind+' is waiting for '+held.site+' · '+held.owner+' has the claim.','shield',a);
       w.events[0].conflict=true;
     }
   }
@@ -2843,7 +2845,7 @@ const Glenmoss = (() => {
     }
     const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
-    const people=w.actors.filter(p=>p.group==='person'&&!p.dead);
+    const people=w.actors.filter(p=>p.group==='person'&&!p.dead),tunnels=mineTunnels(w);
     return {
       stores:{food:w.food,wheat:w.grain,timber:w.wood,iron:w.mine.ore},
       shortages:{food:Math.max(0,9-w.food),timber:gap('timber',w.wood),iron:gap('iron',w.mine.ore)},
@@ -2856,7 +2858,7 @@ const Glenmoss = (() => {
         appleBaskets:w.trees.filter(readyOrchard).length},
       safeCottages:w.houses.filter(safeHome).length,projects,
       lanterns:lampReport(w),
-      mine:{blocked:!!w.mine.blockage,occupied:people.some(inShaft),queue:mineLine(w).map(p=>p.kind)},
+      mine:{occupied:!!(tunnels.east||tunnels.west),tunnels,queue:mineLine(w).map(p=>p.kind)},
       claims:people.map(p=>workClaim(w,p)).filter(Boolean),
       undiscoveredBodies:w.family.bodies.length,pendingFunerals:w.family.graves.filter(g=>g.pending).length,
       funeral:w.funeral?{name:w.funeral.name,x:w.funeral.x,phase:w.funeral.quiet?'mourning':'gathering'}:null,
@@ -3308,6 +3310,7 @@ const Glenmoss = (() => {
   const woundTicks=45/step,aidTicks=workTicks.aid;
   const woundStatus=p=>(p.downCause?'Collapsed from '+p.downCause:'Wounded')+' · '+Math.ceil(p.down*step)+'s left';
   function knockDown(w,a,cause){
+    if(a.depth&&a.task?.job==='mine')a.mineIndex=a.task.index;
     if(a.life>0)tally(w,a).hpLost+=a.life;
     a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
     a.inside=false;a.fear=null;a.wait=0;
@@ -3421,6 +3424,7 @@ const Glenmoss = (() => {
     if(!walk(a,pitX,speed.home,0))return;
     a.action='Climbing out of the mine';a.move=true;
     a.depth=Math.max(0,a.depth-mining.ladderStep);
+    if(!a.depth)delete a.mineIndex;
   }
   function residentSleep(w,a,home){
     if(a.travel!==undefined||a.cargo||a.task?.job==='collect'||w.court?.pair.includes(a.id))return false;
@@ -3811,7 +3815,7 @@ const Glenmoss = (() => {
     }
   }
   function updateNeeds(w,a){
-    if(a.down||a.dead||a.task?.phase==='collapse')return;
+    if(a.down||a.dead)return;
     const sleeping=a.camping||a.inside&&!a.fear&&(a.task?.job==='sleep'||a.napping||a.age<2||dark(w));
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
@@ -3848,7 +3852,7 @@ const Glenmoss = (() => {
       a.wait-=step;a.cd-=step;a.hidden=false;
       if(a.group==='person'){
         if(!a.down){
-          if(a.task?.phase!=='collapse'&&(a.hunger>=100||a.rest===0))
+          if(a.hunger>=100||a.rest===0)
             knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
           else a.hunger=Work.hungerAfter(a.hunger);
         }
@@ -3869,10 +3873,10 @@ const Glenmoss = (() => {
     discoverBodies(w);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
-  return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
+  return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     restLoss,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,
-    create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,collapseTicks,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
+    create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;
 
@@ -5048,7 +5052,8 @@ const Paint=(()=>{
     });
   }
 
-  function bridge(t){
+  function bridgeArt(){
+    seed=8246;
     for(const x of [-16,41]){
       rect(x,0,8,11,roofInk);fieldstone(x+1,1,6,10);
       const u=x+3,s=x<0?1:-1;
@@ -5072,6 +5077,9 @@ const Paint=(()=>{
     for(const x of [-15,45]){
       for(let i=0;i<5;i++){rect(x+i*2,2,2,1+i%3,pineLight[2]);rect(x+i*2,1,2,1,pineLight[4])}
     }
+  }
+  function bridge(t){
+    blit(get('bridge',80,40,()=>{ctx.translate(24,24);bridgeArt()}),-24,-24);
     for(let j=0;j<10;j++)rect(15+S(j*42+t*.65)*26,10+j%4,5,1,j%2?'#72d9dc':'#e0ffff');
   }
 
@@ -5439,7 +5447,7 @@ const Paint=(()=>{
     }
   }
 
-  // Cross-section of the mine. Draw only the shaft and lengths actually excavated.
+  // The entire mine is fixed. Only the light, winch and surface stock change.
   function oreRock(x,y,size){
     oval(x,y,size,size*.7,'#1d1829');
     oval(x,y-1,size-1,Math.max(1,size*.7-1),'#666379');
@@ -5448,10 +5456,17 @@ const Paint=(()=>{
     dot(x-2,y-3,'#fff8db');
     dot(x+1,y,'#d78546');
   }
-  function mineLamp(x,y,t){
+  function mineLamps(m,draw){
+    const x=Glenmoss.pitX;
+    for(const d of m.drives)for(let i=24;i<d.dug+6;i+=62){
+      draw(x+Math.sign(d.offset)*(i+7),d.level-21);
+    }
+    for(let y=26;y<m.depth;y+=38)draw(x-10,y-4);
+    draw(x-6,-13);
+  }
+  function mineLamp(x,y){
     rect(x,y-4,1,5,wood[0]);rect(x-2,y,5,6,ink);
     rect(x-1,y+1,3,3,'#fe9123');dot(x,y+1,'#fff890',2);
-    glow(x,y+3,17+S(t*4+x)*1.4,'#fea12e72');
   }
   function post(x,y,k){
     rect(x,y,4,k,wood[0]);rect(x+1,y,2,k-1,wood[2]);
@@ -5460,95 +5475,48 @@ const Paint=(()=>{
       rect(x,y+offset,4,2,'#423442');dot(x+1,y+offset,'#afb3a1');
     }
   }
-  function rubble(y,elapsed,cleared){
-    const x=Glenmoss.pitX;
-    // Each pair of stones is removed by one pick swing. The lowest fall first.
-    for(let i=19;i>=cleared/5;i--){
-      const col=i%4,row=F(i/4);
-      const age=elapsed-.023*(19-i);
-      if(age<0)continue;
-      const u=x-8+col*5+row%2;
-      const drop=9+row*4+(i%3)*2;
-      const hit=Math.sqrt(drop/120),bounce=clamp((age-hit)*6,0,1);
-      const v=R(y-20+row*4+S(i*6.9)-Math.max(0,drop-120*age*age)-2*S(bounce*PI));
-      const r=3+(i%3===1?1:0);
-      oval(u,v,r+1,3,ink);
-      oval(u,v,r,2,i%2?'#624954':'#554455');
-      rect(u-r+1,v-2,r+1,2,i%3?'#a28171':'#897079');
-      rect(u-r+2,v-2,2,1,i%2?'#f0c188':'#cba793');
-      dot(u+1,v+1,'#31283c');
-    }
-    // Broken ladder rails jut out of the rock pile.
-    for(const s of [-1,1]){
-      const h=s<0?9:4;
-      if(elapsed<.54||cleared>=(s<0?40:70))continue;
-      line(x+s*8,y-8-h,x-s*2,y-1-h,ink,3);
-      line(x+s*8+1,y-8-h,x-s*2+1,y-1-h,wood[2],2);
-      line(x+s*8+1,y-8-h,x-s*2+1,y-1-h,wood[4]);
-      dot(x+s*7+1,y-6-h,'#ffda95');
-    }
-    if(elapsed>2.2)return;
-    ctx.save();
-    for(let i=0;i<19;i++){
-      const age=elapsed-.18-.035*i;
-      if(age<0||age>1.3)continue;
-      const side=i%2?1:-1;
-      ctx.globalAlpha=.75*(1-age/1.3);
-      const u=x+side*(i%6+age*(10+6*C(i)));
-      const v=y-2-i%5*4-age*(9+5*S(i));
-      oval(u,v,2+age*6,1+age*5,i%3?'#ba8a69':'#eed2a3');
-      dot(u+side*age*9,v+24*age*age,'#ffd287',i%2+1);
-    }
-    ctx.restore();
-  }
-  function mine(m,t){
+  function mineArt(m){
     const x=Glenmoss.pitX;
     for(const d of m.drives){
       const side=Math.sign(d.offset),y=d.level,vein=x+d.offset+side*14;
-      if(d.dug>0){
-        const length=d.dug+10;
-        const left=side===1?x:x-length;
-        rect(left,y-28,length,32,'#1b1625');
-        for(let i=1;i<=length;i++){
-          const u=x+i*side;
-          const top=y-26+R(1.2*S(i*.45)+1.4*C(i*.8));
-          rect(u,top-3,1,4,'#3c2831');
-          rect(u,top,1,y-top,'#181625');
-          if(i%9<4)rect(u,y-11+R(S(i*.9)*3),1,4,'#221c2e');
-          if(i%13<6)rect(u,y-21+R(C(i*.66)),1,3,'#211c2d');
-          rect(u,y-1,1,4,i%6?wood[1]:wood[0]);
-          rect(u,y-1,1,1,i%6?wood[3]:wood[1]);
-          if(i%7===1)dot(u,y-2,'#817271');
-        }
-        // A timber frame every few strides, with a lamp on every other one.
-        for(let i=24;i<length-4;i+=31){
-          const u=x+side*i;
-          post(u-2,y-25,25);
-          for(let s of [-1,1])line(u,y-17,u+6*s,y-24,wood[2],2);
-          rect(u-9,y-26,19,3,wood[1]);rect(u-9,y-26,19,1,wood[3]);
-          if(i%62===24)mineLamp(u+side*7,y-21,t);
-        }
+      const length=d.dug+10;
+      const left=side===1?x:x-length;
+      rect(left,y-28,length,32,'#1b1625');
+      for(let i=1;i<=length;i++){
+        const u=x+i*side;
+        const top=y-26+R(1.2*S(i*.45)+1.4*C(i*.8));
+        rect(u,top-3,1,4,'#3c2831');
+        rect(u,top,1,y-top,'#181625');
+        if(i%9<4)rect(u,y-11+R(S(i*.9)*3),1,4,'#221c2e');
+        if(i%13<6)rect(u,y-21+R(C(i*.66)),1,3,'#211c2d');
+        rect(u,y-1,1,4,i%6?wood[1]:wood[0]);
+        rect(u,y-1,1,1,i%6?wood[3]:wood[1]);
+        if(i%7===1)dot(u,y-2,'#817271');
       }
-      // A thin band of iron ore remains in the far wall after the face opens.
+      // A timber frame every few strides, with a lamp on every other one.
+      for(let i=24;i<length-4;i+=31){
+        const u=x+side*i;
+        post(u-2,y-25,25);
+        for(let s of [-1,1])line(u,y-17,u+6*s,y-24,wood[2],2);
+        rect(u-9,y-26,19,3,wood[1]);rect(u-9,y-26,19,1,wood[3]);
+      }
+      // Iron veins in the far wall.
       for(let i=0;i<9;i++){
         const u=vein+side*(R(3*S(i*2.31))+F(i*.8));
         oreRock(u,y-4-i*2,i%3+3);
       }
-      if(d.dug===Math.abs(d.offset))glow(vein,y-11,13,'#ffb95149');
+      glow(vein,y-11,13,'#ffb95149');
     }
     const bottom=m.depth;
-    rect(x-9,0,19,bottom+2,'#15121e');
+    rect(x-12,0,25,bottom+2,'#15121e');
     for(const s of [-1,1]){
-      for(let y=3;y<bottom;y++)if(!m.drives.some(d=>d.dug&&s===Math.sign(d.offset)&&y<d.level&&y>d.level-25)){
-        rect(x+s*9-1,y,3,1,y%7?'#372334':'#5c3839');
-      }
-      rect(x+s*5-1,-4,3,bottom+4,wood[1]);rect(x+s*5,-4,1,bottom+3,wood[4]);
+      for(let y=3;y<=bottom-25;y++)rect(x+s*12-1,y,3,1,y%7?'#372334':'#5c3839');
+      rect(x+s*9-1,-4,3,bottom+4,wood[1]);rect(x+s*9,-4,1,bottom+3,wood[4]);
     }
     for(let y=0;y<bottom;y+=5){
-      rect(x-5,y,11,2,wood[1]);rect(x-5,y,11,1,wood[3]);
-      dot(x-5,y,'#e4c687');dot(x+5,y,'#e4c687');
+      rect(x-9,y,19,2,wood[1]);rect(x-9,y,19,1,wood[3]);
+      dot(x-9,y,'#e4c687');dot(x+9,y,'#e4c687');
     }
-    for(let y=26;y<bottom;y+=38)mineLamp(x-7,y-4,t);
     // Surface hoist and pithead.
     for(const s of [-1,1]){
       post(x+8*s-2,-19,21);
@@ -5557,18 +5525,28 @@ const Paint=(()=>{
     }
     rect(x-12,-21,25,4,ink);rect(x-11,-20,23,2,wood[3]);
     oval(x,-19,4,4,ink);oval(x,-19,3,3,'#72646c');oval(x,-19,2,2,ink);
+    rect(x+3,-17,1,17,'#c79752');
+    mineLamps(m,mineLamp);
+  }
+  function mine(m,t,viewLeft,viewRight){
+    const x=Glenmoss.pitX,left=x-m.drives[1].dug-34,right=x+m.drives[0].dug+34;
+    if(viewLeft>=right||viewRight<=left)return;
+    blit(get('mine',right-left,m.depth+32,()=>{
+      ctx.translate(-left,26);mineArt(m);
+    }),left,-26);
+    const halo=get('mineGlow',36,36,()=>glow(18,18,18,'#fea12e7c'));
+    ctx.save();
+    mineLamps(m,(u,v)=>{
+      ctx.globalAlpha=.92+.08*S(t*4+u);
+      blit(halo,u-18,v-15);
+    });
+    ctx.restore();
     const angle=t*1.9;
     line(x-2*C(angle),-19-2*S(angle),x+2*C(angle),-19+2*S(angle),'#e5b26b');
-    rect(x+3,-17,1,17,'#c79752');mineLamp(x-6,-13,t);
     for(let j=0;j<Math.min(4,m.ore);j++)oreRock(x+10+j%2*4,-2-F(j/2)*4,3);
-    if(m.blockage){
-      rect(x+13,-10,3,10,wood[0]);rect(x+14,-9,1,8,wood[3]);
-      rect(x+9,-15,11,11,ink);rect(x+10,-14,9,9,'#962f26');
-      for(const s of [-1,1])line(x+14+s*3,-13,x+14-s*3,-7,'#ffdc91',2);
-    }
   }
   function miner(a,t){
-    const task=a.task,work=task.phase==='extract'||task.phase==='dig'||task.phase==='down';
+    const task=a.task,work=task.phase==='extract';
     const climb=a.move&&(task.phase==='down'||task.phase==='up');
     glow(2,-16,22,'#ffc3545c');
     // Helmet with an amber lamp.
@@ -5585,7 +5563,7 @@ const Paint=(()=>{
       }
     }else if(work&&!a.move){
       const phase=((task.work||0)%6)/6;
-      const angle=-1.86+(task.phase==='down'?3.07:2.42)*(.5-.5*C(PI*phase*1.52));
+      const angle=-1.86+2.42*(.5-.5*C(PI*phase*1.52));
       const u=5+R(9*C(angle)),v=-9+R(10*S(angle));
       line(3,-8,u,v,ink,3);line(4,-8,u,v,wood[4],1);
       for(let i=-5;i<=5;i++){
@@ -6063,9 +6041,18 @@ const Paint=(()=>{
     }
   }
 
+  // Each miner uses their side of the shared ladder. Blend the offset out
+  // at both ends without changing the simulated route or rescue coordinates.
+  function actorX(a,position){
+    const x=position?.x??a.x;
+    if(!a.depth||a.task?.job!=='mine')return x;
+    const distance=Math.abs(x-Glenmoss.pitX);
+    const offset=Math.min(6,position?.depth??a.depth,Math.max(0,6-distance/3));
+    return x+(a.task.index===0?offset:-offset);
+  }
   function actor(a,t,position,torch){
     if(a.inside||a.hidden)return;
-    const x=position?.x??a.x;
+    const x=actorX(a,position);
     ctx.save();
     const y=a.depth&&position?R(position.depth):pose(a,t);
     ctx.translate(R(x),y);ctx.scale(a.dir,1);
@@ -6374,7 +6361,7 @@ const Paint=(()=>{
     }
     for(const a of w.actors){
       if(a.hidden||a.inside||a.down)continue;
-      const pos=positions?.get(a.id),x=R(pos?.x??a.x);
+      const pos=positions?.get(a.id),x=R(actorX(a,pos));
       if(!visible(x))continue;
       if(a.kind==='Marsh wisp'){
         const y=pose(a,t)-9,pulse=.91+.08*S(t*3.3+a.id);
@@ -6558,7 +6545,7 @@ const Paint=(()=>{
     windmill(w.blades,snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
-    bridge(t);
+    if(left<56&&right>-24)bridge(t);
     for(const h of w.houses){
       if(h.x<left-64||h.x>right+64)continue;
       if(!h.build){
@@ -6647,7 +6634,7 @@ const Paint=(()=>{
     driftingLeaves(w,t,left,right,season);
     for(const n of w.nests)nest(n);
     for(const g of w.family.graves)grave(g);
-    mine(w.mine,t);
+    mine(w.mine,t,left,right);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
     for(let i=0;i<3;i++){
       if(light<.5)break;
@@ -6675,8 +6662,8 @@ const Paint=(()=>{
         }
         if(w.actors.some(a=>a.inside&&Math.abs(x-a.x)<5))glow(x+8,y-14,14,'#ffb52d9a');
       }
-      for(let y=26;y<w.mine.depth;y+=38)glow(Glenmoss.pitX-7,y,16,'#ffaf409f');
-      for(const d of w.mine.drives)for(let i=24;i<d.dug+6;i+=62)glow(Glenmoss.pitX+Math.sign(d.offset)*(i+7),d.level-18,15,'#ff9a4695');
+      const warm=get('mineNight',32,32,()=>glow(16,16,16,'#ff9e4695'));
+      mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
         const x=positions?.get(a.id)?.x??a.x;
@@ -6710,12 +6697,9 @@ const Paint=(()=>{
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
         actor(a,t,positions?.get(a.id),torches.get(a.id));
-        if(a.task?.phase==='collapse')rubble(R(a.depth),t-a.task.fallTick*Glenmoss.step,0);
       }
     }
     ctx.globalAlpha=1;
-    const b=w.mine.blockage;
-    if(b)rubble(b.y,t-(b.t-Glenmoss.collapseTicks)*Glenmoss.step,b.cleared);
     if(w.court?.wed)wedding(w.court,t);
     for(const b of w.ospreys||[]){
       const age=t-b.t*.1,x=b.x+b.dir*36*age;
@@ -6743,7 +6727,7 @@ const Paint=(()=>{
     }else animal(a,0);
     ctx.restore();
   }
-  return {render,pose,portrait,monsterHeights:monsters.heights};
+  return {render,pose,actorX,portrait,monsterHeights:monsters.heights};
 })();
 
 </script>
@@ -7555,7 +7539,6 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(a.croak===w.tick&&ready('croak',t,1.35))wild('Frog',a.x);
       if(a.startled===w.tick&&a.hurt!==w.tick&&ready('startle',t,.25))wild(a.kind,a.x);
       if(a.alarm===w.tick)emit('alarm',a.x);
-      if(a.task?.fallTick===w.tick)emit('collapse',a.x);
       if(a.leap===w.tick)wild('plip',a.x);
       if(a.shot===w.tick-7&&!a.down&&!a.inside)emit('reload',a.x);
       if(a.task?.job==='fish'&&a.task.work===1)emit('cast',a.x);
@@ -7842,13 +7825,12 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     w=Glenmoss.restore(w);
     if(!connected)store('world',w);
   }else w=Glenmoss.create();
-  let lastCollapse=w.mine.blockage?.t;
   const viewSettings=saved('settings',{});
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
   let cam=0,target=0,roamClock=0,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let syncTimer,visitorPlayback=false,syncInterval=4000;
-  const drawnX=a=>pos.get(a.id)?.x??a.x;
+  const drawnX=a=>Paint.actorX(a,pos.get(a.id));
   const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t);
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
@@ -7960,7 +7942,6 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         }
         audio.step(fresh,cam,viewWidth);
       }
-      if(!ready)lastCollapse=fresh.mine.blockage?.t;
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
       // MCP tools can change visitors while the simulation clock is paused.
       const guests=fresh.actors.filter(a=>a.agent);
@@ -8344,9 +8325,9 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     return Glenmoss.dark(w)?'Out · Waiting for a passerby':'Out · Needs relighting';
   }
   function mineReport(){
-    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.depth);
-    if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
-    return miner?miner.kind+' · '+miner.action:w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
+    const miners=w.actors.filter(a=>Glenmoss.tunnelIndex(a)!==undefined);
+    if(!miners.length)return w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
+    return miners.map(a=>(Glenmoss.tunnelIndex(a)===0?'East':'West')+' · '+a.kind+' · '+a.action).join('\n');
   }
   function graveDetail(g){
     const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause&&g.cause!=='old age'?' · Died of '+g.cause:'';
@@ -8374,8 +8355,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     for(const body of w.family.bodies)if(Math.abs(wx-body.x)<14&&dy>=-2&&dy<12)
       return {title:body.name,text:graveDetail(body)+' · Not yet found',grave:body.id};
-    if((Math.abs(wx-Glenmoss.pitX)<11&&wy>=-22&&wy<=w.mine.depth+4)||
-       w.mine.drives.some(d=>d.dug&&Math.abs(wy-d.level+12)<16&&Math.abs(wx-Glenmoss.pitX)<d.dug+14&&Math.sign(wx-Glenmoss.pitX)===Math.sign(d.offset))){
+    if((Math.abs(wx-Glenmoss.pitX)<14&&wy>=-22&&wy<=w.mine.depth+4)||
+       w.mine.drives.some(d=>Math.abs(wy-d.level+12)<16&&Math.abs(wx-Glenmoss.pitX)<d.dug+14&&Math.sign(wx-Glenmoss.pitX)===Math.sign(d.offset))){
       return {title:'Iron mine',text:mineReport(),mine:true};
     }
     for(const h of w.houses){
@@ -8484,11 +8465,6 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     if(w.festival){
       const label='Day '+w.festival.number+' fireworks';
       if($('#fireworkDay').textContent!==label)$('#fireworkDay').textContent=label;
-    }
-    const blockage=w.mine.blockage;
-    if(blockage&&blockage.t!==lastCollapse){
-      lastCollapse=blockage.t;
-      note(blockage.name+' died in a mine collapse.',4500);
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
@@ -8636,7 +8612,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
       const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
-        p.conflict&&p.conflict.site+' claimed by '+p.conflict.owner,
+        p.conflict&&Glenmoss.claimText(p.conflict),
         'Rest '+Math.ceil(100*p.rest/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
       if(guests.length){
         for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
@@ -8938,9 +8914,10 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     t=w.tick*.1+(w.paused?0:fraction);
     if(following&&observe())target=bounds(drawnX(observe()));
     else if(atMine){
-      const miner=w.actors.find(a=>a.depth>0);
+      let left=Glenmoss.pitX,right=left;
+      for(const a of w.actors)if(a.depth){left=Math.min(left,a.x);right=Math.max(right,a.x)}
       const reach=viewWidth*.38;
-      target=bounds(miner?clamp(Glenmoss.pitX,miner.x-reach,miner.x+reach):Glenmoss.pitX);
+      target=bounds(right-left>reach*2?(left+right)/2:clamp(Glenmoss.pitX,right-reach,left+reach));
     }
     else if(ready&&$('#roam').checked&&!w.paused){
       roamClock-=dt;

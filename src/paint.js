@@ -677,7 +677,8 @@ const Paint=(()=>{
     });
   }
 
-  function bridge(t){
+  function bridgeArt(){
+    seed=8246;
     for(const x of [-16,41]){
       rect(x,0,8,11,roofInk);fieldstone(x+1,1,6,10);
       const u=x+3,s=x<0?1:-1;
@@ -701,6 +702,9 @@ const Paint=(()=>{
     for(const x of [-15,45]){
       for(let i=0;i<5;i++){rect(x+i*2,2,2,1+i%3,pineLight[2]);rect(x+i*2,1,2,1,pineLight[4])}
     }
+  }
+  function bridge(t){
+    blit(get('bridge',80,40,()=>{ctx.translate(24,24);bridgeArt()}),-24,-24);
     for(let j=0;j<10;j++)rect(15+S(j*42+t*.65)*26,10+j%4,5,1,j%2?'#72d9dc':'#e0ffff');
   }
 
@@ -1068,7 +1072,7 @@ const Paint=(()=>{
     }
   }
 
-  // Cross-section of the mine. Draw only the shaft and lengths actually excavated.
+  // The entire mine is fixed. Only the light, winch and surface stock change.
   function oreRock(x,y,size){
     oval(x,y,size,size*.7,'#1d1829');
     oval(x,y-1,size-1,Math.max(1,size*.7-1),'#666379');
@@ -1077,10 +1081,17 @@ const Paint=(()=>{
     dot(x-2,y-3,'#fff8db');
     dot(x+1,y,'#d78546');
   }
-  function mineLamp(x,y,t){
+  function mineLamps(m,draw){
+    const x=Glenmoss.pitX;
+    for(const d of m.drives)for(let i=24;i<d.dug+6;i+=62){
+      draw(x+Math.sign(d.offset)*(i+7),d.level-21);
+    }
+    for(let y=26;y<m.depth;y+=38)draw(x-10,y-4);
+    draw(x-6,-13);
+  }
+  function mineLamp(x,y){
     rect(x,y-4,1,5,wood[0]);rect(x-2,y,5,6,ink);
     rect(x-1,y+1,3,3,'#fe9123');dot(x,y+1,'#fff890',2);
-    glow(x,y+3,17+S(t*4+x)*1.4,'#fea12e72');
   }
   function post(x,y,k){
     rect(x,y,4,k,wood[0]);rect(x+1,y,2,k-1,wood[2]);
@@ -1089,95 +1100,48 @@ const Paint=(()=>{
       rect(x,y+offset,4,2,'#423442');dot(x+1,y+offset,'#afb3a1');
     }
   }
-  function rubble(y,elapsed,cleared){
-    const x=Glenmoss.pitX;
-    // Each pair of stones is removed by one pick swing. The lowest fall first.
-    for(let i=19;i>=cleared/5;i--){
-      const col=i%4,row=F(i/4);
-      const age=elapsed-.023*(19-i);
-      if(age<0)continue;
-      const u=x-8+col*5+row%2;
-      const drop=9+row*4+(i%3)*2;
-      const hit=Math.sqrt(drop/120),bounce=clamp((age-hit)*6,0,1);
-      const v=R(y-20+row*4+S(i*6.9)-Math.max(0,drop-120*age*age)-2*S(bounce*PI));
-      const r=3+(i%3===1?1:0);
-      oval(u,v,r+1,3,ink);
-      oval(u,v,r,2,i%2?'#624954':'#554455');
-      rect(u-r+1,v-2,r+1,2,i%3?'#a28171':'#897079');
-      rect(u-r+2,v-2,2,1,i%2?'#f0c188':'#cba793');
-      dot(u+1,v+1,'#31283c');
-    }
-    // Broken ladder rails jut out of the rock pile.
-    for(const s of [-1,1]){
-      const h=s<0?9:4;
-      if(elapsed<.54||cleared>=(s<0?40:70))continue;
-      line(x+s*8,y-8-h,x-s*2,y-1-h,ink,3);
-      line(x+s*8+1,y-8-h,x-s*2+1,y-1-h,wood[2],2);
-      line(x+s*8+1,y-8-h,x-s*2+1,y-1-h,wood[4]);
-      dot(x+s*7+1,y-6-h,'#ffda95');
-    }
-    if(elapsed>2.2)return;
-    ctx.save();
-    for(let i=0;i<19;i++){
-      const age=elapsed-.18-.035*i;
-      if(age<0||age>1.3)continue;
-      const side=i%2?1:-1;
-      ctx.globalAlpha=.75*(1-age/1.3);
-      const u=x+side*(i%6+age*(10+6*C(i)));
-      const v=y-2-i%5*4-age*(9+5*S(i));
-      oval(u,v,2+age*6,1+age*5,i%3?'#ba8a69':'#eed2a3');
-      dot(u+side*age*9,v+24*age*age,'#ffd287',i%2+1);
-    }
-    ctx.restore();
-  }
-  function mine(m,t){
+  function mineArt(m){
     const x=Glenmoss.pitX;
     for(const d of m.drives){
       const side=Math.sign(d.offset),y=d.level,vein=x+d.offset+side*14;
-      if(d.dug>0){
-        const length=d.dug+10;
-        const left=side===1?x:x-length;
-        rect(left,y-28,length,32,'#1b1625');
-        for(let i=1;i<=length;i++){
-          const u=x+i*side;
-          const top=y-26+R(1.2*S(i*.45)+1.4*C(i*.8));
-          rect(u,top-3,1,4,'#3c2831');
-          rect(u,top,1,y-top,'#181625');
-          if(i%9<4)rect(u,y-11+R(S(i*.9)*3),1,4,'#221c2e');
-          if(i%13<6)rect(u,y-21+R(C(i*.66)),1,3,'#211c2d');
-          rect(u,y-1,1,4,i%6?wood[1]:wood[0]);
-          rect(u,y-1,1,1,i%6?wood[3]:wood[1]);
-          if(i%7===1)dot(u,y-2,'#817271');
-        }
-        // A timber frame every few strides, with a lamp on every other one.
-        for(let i=24;i<length-4;i+=31){
-          const u=x+side*i;
-          post(u-2,y-25,25);
-          for(let s of [-1,1])line(u,y-17,u+6*s,y-24,wood[2],2);
-          rect(u-9,y-26,19,3,wood[1]);rect(u-9,y-26,19,1,wood[3]);
-          if(i%62===24)mineLamp(u+side*7,y-21,t);
-        }
+      const length=d.dug+10;
+      const left=side===1?x:x-length;
+      rect(left,y-28,length,32,'#1b1625');
+      for(let i=1;i<=length;i++){
+        const u=x+i*side;
+        const top=y-26+R(1.2*S(i*.45)+1.4*C(i*.8));
+        rect(u,top-3,1,4,'#3c2831');
+        rect(u,top,1,y-top,'#181625');
+        if(i%9<4)rect(u,y-11+R(S(i*.9)*3),1,4,'#221c2e');
+        if(i%13<6)rect(u,y-21+R(C(i*.66)),1,3,'#211c2d');
+        rect(u,y-1,1,4,i%6?wood[1]:wood[0]);
+        rect(u,y-1,1,1,i%6?wood[3]:wood[1]);
+        if(i%7===1)dot(u,y-2,'#817271');
       }
-      // A thin band of iron ore remains in the far wall after the face opens.
+      // A timber frame every few strides, with a lamp on every other one.
+      for(let i=24;i<length-4;i+=31){
+        const u=x+side*i;
+        post(u-2,y-25,25);
+        for(let s of [-1,1])line(u,y-17,u+6*s,y-24,wood[2],2);
+        rect(u-9,y-26,19,3,wood[1]);rect(u-9,y-26,19,1,wood[3]);
+      }
+      // Iron veins in the far wall.
       for(let i=0;i<9;i++){
         const u=vein+side*(R(3*S(i*2.31))+F(i*.8));
         oreRock(u,y-4-i*2,i%3+3);
       }
-      if(d.dug===Math.abs(d.offset))glow(vein,y-11,13,'#ffb95149');
+      glow(vein,y-11,13,'#ffb95149');
     }
     const bottom=m.depth;
-    rect(x-9,0,19,bottom+2,'#15121e');
+    rect(x-12,0,25,bottom+2,'#15121e');
     for(const s of [-1,1]){
-      for(let y=3;y<bottom;y++)if(!m.drives.some(d=>d.dug&&s===Math.sign(d.offset)&&y<d.level&&y>d.level-25)){
-        rect(x+s*9-1,y,3,1,y%7?'#372334':'#5c3839');
-      }
-      rect(x+s*5-1,-4,3,bottom+4,wood[1]);rect(x+s*5,-4,1,bottom+3,wood[4]);
+      for(let y=3;y<=bottom-25;y++)rect(x+s*12-1,y,3,1,y%7?'#372334':'#5c3839');
+      rect(x+s*9-1,-4,3,bottom+4,wood[1]);rect(x+s*9,-4,1,bottom+3,wood[4]);
     }
     for(let y=0;y<bottom;y+=5){
-      rect(x-5,y,11,2,wood[1]);rect(x-5,y,11,1,wood[3]);
-      dot(x-5,y,'#e4c687');dot(x+5,y,'#e4c687');
+      rect(x-9,y,19,2,wood[1]);rect(x-9,y,19,1,wood[3]);
+      dot(x-9,y,'#e4c687');dot(x+9,y,'#e4c687');
     }
-    for(let y=26;y<bottom;y+=38)mineLamp(x-7,y-4,t);
     // Surface hoist and pithead.
     for(const s of [-1,1]){
       post(x+8*s-2,-19,21);
@@ -1186,18 +1150,28 @@ const Paint=(()=>{
     }
     rect(x-12,-21,25,4,ink);rect(x-11,-20,23,2,wood[3]);
     oval(x,-19,4,4,ink);oval(x,-19,3,3,'#72646c');oval(x,-19,2,2,ink);
+    rect(x+3,-17,1,17,'#c79752');
+    mineLamps(m,mineLamp);
+  }
+  function mine(m,t,viewLeft,viewRight){
+    const x=Glenmoss.pitX,left=x-m.drives[1].dug-34,right=x+m.drives[0].dug+34;
+    if(viewLeft>=right||viewRight<=left)return;
+    blit(get('mine',right-left,m.depth+32,()=>{
+      ctx.translate(-left,26);mineArt(m);
+    }),left,-26);
+    const halo=get('mineGlow',36,36,()=>glow(18,18,18,'#fea12e7c'));
+    ctx.save();
+    mineLamps(m,(u,v)=>{
+      ctx.globalAlpha=.92+.08*S(t*4+u);
+      blit(halo,u-18,v-15);
+    });
+    ctx.restore();
     const angle=t*1.9;
     line(x-2*C(angle),-19-2*S(angle),x+2*C(angle),-19+2*S(angle),'#e5b26b');
-    rect(x+3,-17,1,17,'#c79752');mineLamp(x-6,-13,t);
     for(let j=0;j<Math.min(4,m.ore);j++)oreRock(x+10+j%2*4,-2-F(j/2)*4,3);
-    if(m.blockage){
-      rect(x+13,-10,3,10,wood[0]);rect(x+14,-9,1,8,wood[3]);
-      rect(x+9,-15,11,11,ink);rect(x+10,-14,9,9,'#962f26');
-      for(const s of [-1,1])line(x+14+s*3,-13,x+14-s*3,-7,'#ffdc91',2);
-    }
   }
   function miner(a,t){
-    const task=a.task,work=task.phase==='extract'||task.phase==='dig'||task.phase==='down';
+    const task=a.task,work=task.phase==='extract';
     const climb=a.move&&(task.phase==='down'||task.phase==='up');
     glow(2,-16,22,'#ffc3545c');
     // Helmet with an amber lamp.
@@ -1214,7 +1188,7 @@ const Paint=(()=>{
       }
     }else if(work&&!a.move){
       const phase=((task.work||0)%6)/6;
-      const angle=-1.86+(task.phase==='down'?3.07:2.42)*(.5-.5*C(PI*phase*1.52));
+      const angle=-1.86+2.42*(.5-.5*C(PI*phase*1.52));
       const u=5+R(9*C(angle)),v=-9+R(10*S(angle));
       line(3,-8,u,v,ink,3);line(4,-8,u,v,wood[4],1);
       for(let i=-5;i<=5;i++){
@@ -1692,9 +1666,18 @@ const Paint=(()=>{
     }
   }
 
+  // Each miner uses their side of the shared ladder. Blend the offset out
+  // at both ends without changing the simulated route or rescue coordinates.
+  function actorX(a,position){
+    const x=position?.x??a.x;
+    if(!a.depth||a.task?.job!=='mine')return x;
+    const distance=Math.abs(x-Glenmoss.pitX);
+    const offset=Math.min(6,position?.depth??a.depth,Math.max(0,6-distance/3));
+    return x+(a.task.index===0?offset:-offset);
+  }
   function actor(a,t,position,torch){
     if(a.inside||a.hidden)return;
-    const x=position?.x??a.x;
+    const x=actorX(a,position);
     ctx.save();
     const y=a.depth&&position?R(position.depth):pose(a,t);
     ctx.translate(R(x),y);ctx.scale(a.dir,1);
@@ -2003,7 +1986,7 @@ const Paint=(()=>{
     }
     for(const a of w.actors){
       if(a.hidden||a.inside||a.down)continue;
-      const pos=positions?.get(a.id),x=R(pos?.x??a.x);
+      const pos=positions?.get(a.id),x=R(actorX(a,pos));
       if(!visible(x))continue;
       if(a.kind==='Marsh wisp'){
         const y=pose(a,t)-9,pulse=.91+.08*S(t*3.3+a.id);
@@ -2187,7 +2170,7 @@ const Paint=(()=>{
     windmill(w.blades,snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
-    bridge(t);
+    if(left<56&&right>-24)bridge(t);
     for(const h of w.houses){
       if(h.x<left-64||h.x>right+64)continue;
       if(!h.build){
@@ -2276,7 +2259,7 @@ const Paint=(()=>{
     driftingLeaves(w,t,left,right,season);
     for(const n of w.nests)nest(n);
     for(const g of w.family.graves)grave(g);
-    mine(w.mine,t);
+    mine(w.mine,t,left,right);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
     for(let i=0;i<3;i++){
       if(light<.5)break;
@@ -2304,8 +2287,8 @@ const Paint=(()=>{
         }
         if(w.actors.some(a=>a.inside&&Math.abs(x-a.x)<5))glow(x+8,y-14,14,'#ffb52d9a');
       }
-      for(let y=26;y<w.mine.depth;y+=38)glow(Glenmoss.pitX-7,y,16,'#ffaf409f');
-      for(const d of w.mine.drives)for(let i=24;i<d.dug+6;i+=62)glow(Glenmoss.pitX+Math.sign(d.offset)*(i+7),d.level-18,15,'#ff9a4695');
+      const warm=get('mineNight',32,32,()=>glow(16,16,16,'#ff9e4695'));
+      mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
         const x=positions?.get(a.id)?.x??a.x;
@@ -2339,12 +2322,9 @@ const Paint=(()=>{
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
         actor(a,t,positions?.get(a.id),torches.get(a.id));
-        if(a.task?.phase==='collapse')rubble(R(a.depth),t-a.task.fallTick*Glenmoss.step,0);
       }
     }
     ctx.globalAlpha=1;
-    const b=w.mine.blockage;
-    if(b)rubble(b.y,t-(b.t-Glenmoss.collapseTicks)*Glenmoss.step,b.cleared);
     if(w.court?.wed)wedding(w.court,t);
     for(const b of w.ospreys||[]){
       const age=t-b.t*.1,x=b.x+b.dir*36*age;
@@ -2372,5 +2352,5 @@ const Paint=(()=>{
     }else animal(a,0);
     ctx.restore();
   }
-  return {render,pose,portrait,monsterHeights:monsters.heights};
+  return {render,pose,actorX,portrait,monsterHeights:monsters.heights};
 })();

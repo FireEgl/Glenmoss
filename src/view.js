@@ -102,13 +102,12 @@
     w=Glenmoss.restore(w);
     if(!connected)store('world',w);
   }else w=Glenmoss.create();
-  let lastCollapse=w.mine.blockage?.t;
   const viewSettings=saved('settings',{});
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
   let cam=0,target=0,roamClock=0,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let syncTimer,visitorPlayback=false,syncInterval=4000;
-  const drawnX=a=>pos.get(a.id)?.x??a.x;
+  const drawnX=a=>Paint.actorX(a,pos.get(a.id));
   const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t);
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
@@ -220,7 +219,6 @@
         }
         audio.step(fresh,cam,viewWidth);
       }
-      if(!ready)lastCollapse=fresh.mine.blockage?.t;
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
       // MCP tools can change visitors while the simulation clock is paused.
       const guests=fresh.actors.filter(a=>a.agent);
@@ -604,9 +602,9 @@
     return Glenmoss.dark(w)?'Out · Waiting for a passerby':'Out · Needs relighting';
   }
   function mineReport(){
-    const b=w.mine.blockage,miner=w.actors.find(a=>a.task?.job==='mine'||a.depth);
-    if(b)return miner?miner.kind+' · '+b.cleared+'% of rubble cleared':'Shaft blocked · Awaiting clearance';
-    return miner?miner.kind+' · '+miner.action:w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
+    const miners=w.actors.filter(a=>Glenmoss.tunnelIndex(a)!==undefined);
+    if(!miners.length)return w.mine.delivered+' iron delivered · '+w.mine.used+' used on cottages';
+    return miners.map(a=>(Glenmoss.tunnelIndex(a)===0?'East':'West')+' · '+a.kind+' · '+a.action).join('\n');
   }
   function graveDetail(g){
     const cause=g.cause==='mine collapse'?' · Mine collapse':g.cause&&g.cause!=='old age'?' · Died of '+g.cause:'';
@@ -634,8 +632,8 @@
     }
     for(const body of w.family.bodies)if(Math.abs(wx-body.x)<14&&dy>=-2&&dy<12)
       return {title:body.name,text:graveDetail(body)+' · Not yet found',grave:body.id};
-    if((Math.abs(wx-Glenmoss.pitX)<11&&wy>=-22&&wy<=w.mine.depth+4)||
-       w.mine.drives.some(d=>d.dug&&Math.abs(wy-d.level+12)<16&&Math.abs(wx-Glenmoss.pitX)<d.dug+14&&Math.sign(wx-Glenmoss.pitX)===Math.sign(d.offset))){
+    if((Math.abs(wx-Glenmoss.pitX)<14&&wy>=-22&&wy<=w.mine.depth+4)||
+       w.mine.drives.some(d=>Math.abs(wy-d.level+12)<16&&Math.abs(wx-Glenmoss.pitX)<d.dug+14&&Math.sign(wx-Glenmoss.pitX)===Math.sign(d.offset))){
       return {title:'Iron mine',text:mineReport(),mine:true};
     }
     for(const h of w.houses){
@@ -744,11 +742,6 @@
     if(w.festival){
       const label='Day '+w.festival.number+' fireworks';
       if($('#fireworkDay').textContent!==label)$('#fireworkDay').textContent=label;
-    }
-    const blockage=w.mine.blockage;
-    if(blockage&&blockage.t!==lastCollapse){
-      lastCollapse=blockage.t;
-      note(blockage.name+' died in a mine collapse.',4500);
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
@@ -896,7 +889,7 @@
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
       const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
-        p.conflict&&p.conflict.site+' claimed by '+p.conflict.owner,
+        p.conflict&&Glenmoss.claimText(p.conflict),
         'Rest '+Math.ceil(100*p.rest/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
       if(guests.length){
         for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
@@ -1198,9 +1191,10 @@
     t=w.tick*.1+(w.paused?0:fraction);
     if(following&&observe())target=bounds(drawnX(observe()));
     else if(atMine){
-      const miner=w.actors.find(a=>a.depth>0);
+      let left=Glenmoss.pitX,right=left;
+      for(const a of w.actors)if(a.depth){left=Math.min(left,a.x);right=Math.max(right,a.x)}
       const reach=viewWidth*.38;
-      target=bounds(miner?clamp(Glenmoss.pitX,miner.x-reach,miner.x+reach):Glenmoss.pitX);
+      target=bounds(right-left>reach*2?(left+right)/2:clamp(Glenmoss.pitX,right-reach,left+reach));
     }
     else if(ready&&$('#roam').checked&&!w.paused){
       roamClock-=dt;

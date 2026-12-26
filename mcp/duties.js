@@ -140,8 +140,7 @@ function context(w,a,id){
         nextStep:{timber:h.repairTicks===undefined?1:0,iron:remaining.iron}};
     })};
   }
-  if(id==='mine')return {miner:w.actors.find(p=>p.task?.job==='mine'||p.depth)?.kind??null,
-    rubblePercent:w.mine.blockage?100-w.mine.blockage.cleared:0};
+  if(id==='mine')return {tunnels:v.mineTunnels(w)};
   if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
   if(id==='eat_supper')return {food:w.food,portionsPerMeal:1};
   if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
