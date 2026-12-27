@@ -278,3 +278,5 @@ A fresh hit takes priority. Other signs take turns to leave room for an alarm or
 **1.47.0 · Moving names.** The interface refreshed every 80 milliseconds. At 60 FPS, names stood still for several frames and then jumped to catch up. They now follow the interpolated position on every draw, including on ladders. The text stays steady above each footstep and rises as another label approaches. Measurements are reused until text, fonts or the window change. See the [frame tests](../tests/frames.test.js).
 
 **1.47.0 · Cottage percentages.** An iron brace saves half a point per hit. The viewer, repair actions and MCP project summaries round up to whole percentages. The [siege tests](../tests/siege.test.js) preserve the half points for damage, repairs and saves.
+
+**1.47.1 · Underground scenery.** The eight glowing crystal clusters looked like resources, but miners could never collect them. Ordinary rock now fills those spots. The iron seams at both tunnel ends and the floating crystal that identifies an MCP visitor are unchanged.

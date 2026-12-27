@@ -179,6 +179,16 @@ test('all six cottages have equally low gables with clearance for the chimney ca
   assert.equal(peaks.size,1);
 });
 
+test('underground rock contains no decorative crystal pockets in any season',()=>{
+  const w=Glenmoss.create(12);
+  for(const month of [2,5,8,11]){
+    Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
+    const {image}=render(w).layers.find(({args})=>args[0]===-700&&args[1]===-70);
+    assert.ok(image.colors.has('#48303a'),'rock remains');
+    for(const color of ['#191529','#ad78ff','#31bbc7'])assert.ok(!image.colors.has(color),color);
+  }
+});
+
 test('the mine and bridge reuse the same artwork across loads, seasons and saves',()=>{
   const w=Glenmoss.create(12);
   const cached=scene=>{

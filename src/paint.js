@@ -531,18 +531,9 @@ const Paint=(()=>{
           }
         }
       }
-      for(const [x,y,k] of [[-227,37,1],[-86,68,0],[96,43,0],[237,62,1],[-310,60,0],[377,45,1],[563,65,0],[-476,70,1]]){
-        oval(x,y,18,9,'#261929');oval(x,y+1,15,8,'#191529');
-        const c=k?['#6646ab','#ad78ff','#ffd6ff']:['#186379','#31bbc7','#b5fff5'];
-        for(let j=-2;j<=2;j++){
-          let h=int(5,14),u=x+j*4,v=y+7;
-          poly([[u-2,v],[u-3,v-h*.69],[u+j*1.6,v-h],[u+2,v-h*.6],[u+2,v]],c[0]);
-          line(u+j*1.6,v-h,u,v-2,c[1],2);line(u+j*1.6,v-h,u-1,v-h*.61,c[2]);
-        }
-        glow(x,y,20,c[1]+'35');
-      }
       grad(18,170,['#18142b00','#19152755','#151426bf','#171727']);
-      // Stream cut into the bank
+      // Keep the streambed stones and reeds independent of the soil artwork.
+      seed=2134237777;
       for(let i=-16;i<=48;i++){
         const bottom=R(9+31*Math.pow(Math.max(0,1-((i-16)/32)**2),.46)+S(i*.55)*2);
         ctx.clearRect(i,-18,1,18+bottom);
