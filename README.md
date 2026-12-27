@@ -31,7 +31,9 @@ Agents can choose any of 19 duties day or night, including `collect_eggs`, `ligh
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
-A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over. Visitors leave family and trade slots open for residents.
+A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over.
+
+Each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
 `select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
@@ -266,7 +268,7 @@ The founding villagers and local wildlife are already in the valley when you fir
 
 Open **Journal → Families** and select a villager to follow them. The journal groups residents by generation, shows ages and relationships, and keeps the latest 48 family events. Select a memorial to visit one of the three most recent graves west of the village.
 
-Adults can court and marry at a cottage. Couples can postpone a wedding for sleep or food and try again after an interruption. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the six-person limit. A full village needs a vacancy before a baby can arrive.
+Adults can court and marry at a cottage. Couples can postpone a wedding for sleep or food and try again after an interruption. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the usual limit of six permanent residents. Visitors never count against that limit for births.
 
 Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Through age 30, adults walk at full speed. Each year after 30 subtracts one percentage point from walking speed, down to half speed at 80. Emergency sprints to escape danger, rescue a neighbor or reach crossbow range keep their usual pace. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
 

@@ -35,6 +35,42 @@ test('a visiting worker walks in from a bank, finishes a cottage, and leaves the
   assert.ok(residents.every(p=>w.actors.includes(p)));
 });
 
+test('each visitor holds one settler place without displacing anyone already in the valley',()=>{
+  const w=v.create(12);
+  v.setTimeLock(w,true);
+  w.forecast=w.nextAttack=w.family.nextCourt=1e6;
+  w.food=80;
+  for(const h of w.houses)h.build=10;
+  const visitors=['Nova','Sky'].map(name=>v.joinVillage(w,name));
+  for(const cap of [4,5,6]){
+    assert.equal(v.resources(w).residentCap,cap);
+    run(w,1200);
+    assert.equal(v.resources(w).residents,cap);
+    if(visitors.length)v.leaveVillage(w,visitors.pop());
+  }
+  const residents=w.actors.filter(a=>a.group==='person');
+  for(let i=0;i<6;i++)v.joinVillage(w,'Guest '+i);
+  run(w,100);
+  assert.equal(v.resources(w).residentCap,0);
+  assert.equal(v.resources(w).residents,6);
+  assert.ok(residents.every(p=>w.actors.includes(p)));
+});
+
+test('couples can have a baby with six visitors and no places for incoming settlers',()=>{
+  const w=v.create(12),[a,b]=w.actors;
+  a.spouse=b.id;b.spouse=a.id;
+  a.nextBaby=b.nextBaby=100;
+  w.food=30;
+  for(let i=0;i<6;i++)v.joinVillage(w,'Guest '+i);
+  run(w,100);
+  assert.equal(v.resources(w).residentCap,0);
+  assert.equal(v.resources(w).residents,4);
+  assert.equal(w.stats.births,1);
+  const child=w.actors.find(p=>p.role==='Baby');
+  assert.ok(child.inside);
+  assert.deepEqual(child.parents.map(p=>p.id).sort(),[a.id,b.id].sort());
+});
+
 test('duty queries are read-only, competing workers recheck claims, and supplies require delivery',()=>{
   const {w,a}=workshop(),b=v.joinVillage(w,'Sky');
   const before=JSON.stringify(w);

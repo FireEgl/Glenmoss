@@ -280,7 +280,18 @@ const Glenmoss = (() => {
   const cottagePressure=w=>clamp(w.houses.reduce((n,h)=>n+(safeHome(h)?h.health:0),0)/(sites.length*100),0,1);
   const lanternReduction=w=>Math.min(100,5*lanterns(w).filter(l=>l.lit).length);
   const monsterPressure=w=>cottagePressure(w)*(1-lanternReduction(w)/100);
-  const maxResidents=w=>Math.min(arrivals.length,2+w.houses.filter(safeHome).length);
+  // Only incoming settlers compete with visitors for places. Count live
+  // visitors so ending a visit releases its place without any saved state.
+  function population(actors){
+    const residents=[];
+    let visitors=0;
+    for(const p of actors){
+      if(p.dead||p.group!=='person')continue;
+      if(p.agent)visitors++;
+      else residents.push(p);
+    }
+    return {residents,visitors,residentCap:Math.max(0,arrivals.length-visitors)};
+  }
   const rangerRetirementAge=65;
   const given=['Willow','Sage','Ivy','Kit','Hazel','Jory','Tansy','Lark','Reed','Iris','Finch','Elm',
     'Wren','Orla','Thyme','Robin','Alder','June','Sorrel','Birch','Dove','Jasper','Rose','Cedar','May','Flint'];
@@ -2317,6 +2328,7 @@ const Glenmoss = (() => {
     const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
     const people=w.actors.filter(p=>p.group==='person'&&!p.dead),tunnels=mineTunnels(w);
+    const {residents,visitors,residentCap}=population(people);
     return {
       stores:{food:w.food,wheat:w.grain,timber:w.wood,iron:w.mine.ore},
       shortages:{food:Math.max(0,9-w.food),timber:gap('timber',w.wood),iron:gap('iron',w.mine.ore)},
@@ -2335,7 +2347,7 @@ const Glenmoss = (() => {
       funeral:w.funeral?{name:w.funeral.name,x:w.funeral.x,phase:w.funeral.quiet?'mourning':'gathering'}:null,
       threats:{monsters:w.actors.filter(a=>a.group==='monster'&&!a.dead).length,
         fires:[...w.houses,...w.trees].filter(b=>b.fire).length,wounded:people.filter(p=>p.down).length},
-      residents:people.filter(a=>!a.agent).length,visitors:people.filter(a=>a.agent).length
+      residents:residents.length,visitors,residentCap
     };
   }
   function chooseVisitor(w,a){
@@ -3297,15 +3309,18 @@ const Glenmoss = (() => {
     // monsters already here. Applying the discount twice would overcount it.
     const pressure=monsterPressure(w),capacity=cottagePressure(w);
     if(w.tick%100===0){
-      const people=w.actors.filter(a=>a.group==='person'&&!a.dead&&!a.agent);
+      // Births are independent of visitor places. Count any new baby
+      // before deciding whether another settler can move in.
+      const {residents:people,residentCap}=population(w.actors);
+      const space=people.length<residentCap;
       const homes=w.houses.filter(safeHome);
       const long=extended(w);
       const adults=people.filter(p=>p.age>=18&&(!long||p.retiredAt===undefined));
-      const rescue=adults.length<3&&people.length<6&&
+      const rescue=space&&adults.length<3&&
         (w.stats.deaths||long&&people.some(p=>p.retiredAt!==undefined));
       // Keep room for the next generation. If the village loses its workforce,
       // pioneers can bring relief even when there are no safe cottages left.
-      const room=people.length<maxResidents(w)&&(people.length<4||w.tick<900||
+      const room=space&&people.length<2+homes.length&&(people.length<4||w.tick<900||
         !people.some(p=>p.spouse&&p.children.length<2&&p.age<=54));
       if((rescue&&w.tick>=(w.family.nextAid||0))||
          (room&&homes.length&&w.food>12&&(!dark(w)||long)&&rand(w)<.42)){

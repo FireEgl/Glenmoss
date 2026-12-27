@@ -105,6 +105,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   const res=await b.call('get_resources');
   assert.equal(res.visitors,2);
   assert.equal(res.residents,3);
+  assert.equal(res.residentCap,4);
   assert.deepEqual(res.stores,{food:10,wheat:0,timber:5,iron:2});
   const available=await b.call('list_duties');
   assert.deepEqual(available.duties.map(d=>d.id),Object.keys(v.dutyJobs));
@@ -138,10 +139,12 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   await fetch(url+'/world?paused=true',{method:'POST',headers:{'X-Glenmoss':'watch'}});
   const loaded=v.restore(JSON.parse(fs.readFileSync(save,'utf8')));
   assert.ok(!loaded.actors.some(p=>p.agent));
+  assert.equal(v.resources(loaded).residentCap,6);
   assert.equal(loaded.next,w.next);
   await b.call('logout');
   assert.equal((await b.call('get_status')).villager.state,'not_logged_in');
   await a.close();
+  assert.equal((await b.call('get_resources')).residentCap,6);
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
   await b.call('login',{name:'Nova'});
   await b.close();
@@ -332,12 +335,15 @@ test('a dead visitor can rejoin and abandoned HTTP sessions release their worker
   p.down=1;p.life=0;
   v.tick(w);
   assert.equal((await a.call('get_status')).villager.state,'dead');
+  assert.equal((await a.call('get_resources')).residentCap,6);
   assert.equal((await a.call('list_duties')).duties.length,19);
   await a.call('select_duty',{duty:'sleep'},true);
   await a.call('login',{name:'Quill'});
   assert.ok(w.actors.some(b=>b.agent&&b.id!==p.id));
+  assert.equal(v.resources(w).residentCap,5);
   for(let i=0;i<40&&w.actors.some(a=>a.agent);i++)await delay(50);
   assert.ok(!w.actors.some(a=>a.agent));
+  assert.equal(v.resources(w).residentCap,6);
 });
 
 async function manualValley(t){
@@ -362,6 +368,30 @@ async function until(condition){
   for(let i=0;i<200&&!condition();i++)await delay(10);
   assert.ok(condition(),'MCP request did not reach expected state');
 }
+
+test('six logged-in visitors block relief settlers until a place opens',async t=>{
+  const {w,join,run}=await manualValley(t);
+  w.stats.deaths=3;
+  for(const h of w.houses)h.build=0;
+  const guests=[];
+  for(let i=0;i<6;i++)guests.push(await join('Guest '+i));
+  const resources=()=>guests[0].call('get_resources');
+  assert.equal((await resources()).residentCap,0);
+  run(100);
+  assert.equal((await resources()).residents,0);
+  await guests.pop().call('logout');
+  assert.equal((await resources()).residentCap,1);
+  assert.equal((await resources()).residents,0);
+  run(100);
+  const settler=w.actors.find(p=>p.group==='person'&&!p.agent);
+  assert.equal(Math.abs(settler.x),v.entry);
+  run(400);
+  assert.equal((await resources()).residents,1);
+  await guests.pop().close();
+  assert.equal((await resources()).residentCap,2);
+  run(100);
+  assert.equal((await resources()).residents,2);
+});
 
 test('visitor time left uses the duty clock, including pauses, shelter and the last tick',async t=>{
   const {w,join,run}=await manualValley(t);
