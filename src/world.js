@@ -2415,10 +2415,15 @@ const Glenmoss = (() => {
     if(a.load==='eggs')log(w,a.kind+' brought home '+amount+(amount===1?' egg.':' eggs.'),'egg',a);
     a.cargo=null;a.load='';
   }
+  const sleepReserve=a=>a.style===3?restMax/4:restMax*.15;
+  const sleepingIndoors=(w,a)=>a.napping||!a.fear&&(a.task?.job==='sleep'||a.age<2||dark(w));
   function hideIn(w,a){
     unload(w,a);
     a.inside=true;a.move=false;
-    a.action=a.fear?'Hiding from the '+a.fear.kind.toLowerCase():dark(w)?'Sleeping':'Sheltering';
+    // A long siege can outlast a full rest bar. Keep the alarm active so
+    // sleepers still check their refuge and evacuate a fire or breach.
+    if(a.fear&&a.rest<=sleepReserve(a))a.napping=true;
+    a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
     a.life=Math.min(10,a.life+.085);
     if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
@@ -2912,9 +2917,8 @@ const Glenmoss = (() => {
     // A fight can pull a ranger across the valley in the middle of a hunt.
     // Use the lull to rest with 60 seconds in reserve, plus the walk home.
     // An alarm still takes priority over this routine on every tick.
-    const reserve=ranger?restMax/4:restMax*.15;
     const trip=home?Math.abs(a.x-home.x)/(Work.personSpeed(a.age,speed.home)*step):0;
-    if(!a.napping&&a.rest>reserve+trip*restLoss)return false;
+    if(!a.napping&&a.rest>sleepReserve(a)+trip*restLoss)return false;
     if(!home){
       // A settlement with no roof still needs someone awake to rebuild.
       // Short outdoor naps provide no protection against attacks or fire.
@@ -2995,7 +2999,9 @@ const Glenmoss = (() => {
     if(a.task?.job==='mine'&&a.task.phase!=='approach'){mineWork(w,a);return}
     const foe=nearbyFoe(w,a);
     const retreat=!guard||a.life<3||(a.fear&&a.life<6);
-    const asleep=wasInside&&a.task?.job==='sleep'&&home?.x===a.task.x;
+    // A visitor ordered to sleep can use the cottage reached while fleeing.
+    // A pending pickup still takes precedence over a queued order.
+    const asleep=wasInside&&a.agent&&a.duty==='sleep'&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3;
     if(retreat&&!asleep){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
@@ -3336,7 +3342,10 @@ const Glenmoss = (() => {
   }
   function updateNeeds(w,a){
     if(a.down||a.dead)return;
-    const sleeping=a.camping||a.inside&&!a.fear&&(a.task?.job==='sleep'||a.napping||a.age<2||dark(w));
+    // A visitor's shelter nap ends with the interruption, leaving the
+    // selected duty and its completion count untouched.
+    if(a.agent&&a.napping&&!a.fear)delete a.napping;
+    const sleeping=a.camping||a.inside&&sleepingIndoors(w,a);
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(collapseFromNeeds(w,a))return;

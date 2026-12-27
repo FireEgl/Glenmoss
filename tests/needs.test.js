@@ -38,6 +38,53 @@ test('residents eat and nap independently in locked daylight, including retireme
   }
 });
 
+test('a long alarm lets a tired resident sleep behind intact walls in daylight or at night',()=>{
+  for(const seconds of [0,12*3600]){
+    const w=quiet(),p=w.actors[0],foe=monster(w),home=w.houses[0];
+    w.timeLock.seconds=seconds;
+    w.actors=[p,foe];p.x=home.x;foe.x=p.x+35;
+    p.rest=v.restMax*.15+v.restLoss;p.hunger=0;
+    v.tick(w);
+    assert.ok(p.inside&&p.fear&&!p.napping);
+    assert.match(p.action,/Hiding from/);
+    v.tick(w);
+    assert.equal(p.action,'Sleeping');
+    assert.equal(p.rest,v.restMax*.15+restGain);
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    for(const world of [w,copy]){
+      const sleeper=world.actors[0];
+      run(world,400);
+      assert.ok(sleeper.inside&&sleeper.fear&&sleeper.napping&&!sleeper.down);
+      assert.equal(sleeper.rest,v.restMax*.15+401*restGain);
+      assert.ok(sleeper.hunger>0);
+      run(world,211);
+      assert.equal(sleeper.rest,v.restMax);
+      assert.ok(sleeper.inside&&sleeper.fear&&!sleeper.napping);
+    }
+    assert.deepEqual(copy,w);
+  }
+});
+
+test('a shelter nap stops on a breach or fire and resumes only inside another safe cottage',()=>{
+  for(const damage of [{health:5},{fire:50}]){
+    const w=quiet(),p=w.actors[0],foe=monster(w),[first,second]=w.houses;
+    second.build=10;
+    w.actors=[p,foe];p.x=first.x;foe.x=p.x-30;p.rest=100;
+    v.tick(w);
+    assert.ok(p.napping&&p.inside&&p.fear);
+    Object.assign(first,damage);
+    v.tick(w);
+    assert.ok(!p.inside&&p.move&&p.x>first.x);
+    assert.equal(p.goal,second.x);
+    assert.equal(p.rest,100+restGain-v.restLoss);
+    for(let i=0;i<150&&!p.inside;i++)v.tick(w);
+    assert.ok(p.inside&&!p.down&&Math.abs(p.x-second.x)<=3);
+    const rest=p.rest;
+    v.tick(w);
+    assert.equal(p.rest,rest+restGain);
+  }
+});
+
 test('a tired resident at the mill can finish supper before taking an outdoor nap',()=>{
   const w=quiet(),p=w.actors[0];
   w.actors=[p];w.houses[0].build=0;

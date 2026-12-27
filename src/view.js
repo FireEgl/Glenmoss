@@ -114,13 +114,13 @@
   const people=()=>w.actors.filter(a=>a.group==='person');
   const {valleyWidth}=Glenmoss;
   const bounds=x=>clamp(x,(viewWidth-valleyWidth)/2,(valleyWidth-viewWidth)/2);
-  let fitZoom=0,viewWidth=world.width,renderScale=1,roamVelocity=0;
+  let fitZoom=0,viewWidth=world.width,viewHeight=world.height,renderScale=1,roamVelocity=0;
   const fitted=()=>viewWidth===valleyWidth;
   let baseline=0,verticalPan=0,atMine=false,beforeMine=1;
   let cameraReady=false;
-  const sx=x=>((x-cam)/viewWidth+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/world.height;
+  const sx=x=>((x-cam)/viewWidth+.5)*innerWidth,sy=y=>(baseline+y)*innerHeight/viewHeight;
   function desiredBaseline(){
-    const h=world.height;
+    const h=viewHeight;
     if(fitted()){
       // Leave space below the deepest tunnel for the viewing controls.
       return Math.min(h*.69,Math.max(h*.37,h-135-(h/innerHeight)*85));
@@ -145,7 +145,7 @@
     if(!cameraReady||popout||reloading)return;
     // Keep the visible center and depth in world units, independent of the
     // display's pixel density. A temporary mine view has its own magnification.
-    const c={x:cam,pan:fitted()?0:Math.max(0,world.height*.741-baseline)};
+    const c={x:cam,pan:fitted()?0:Math.max(0,viewHeight*.741-baseline)};
     if(atMine)c.mineZoom=zoom;
     const actor=observe();
     if(actor){c.following=actor.id;c.kind=actor.kind}
@@ -502,7 +502,6 @@
     // Sample horizontal motion more finely only while roaming. Hit testing,
     // lighting and sound all use the original width in world units.
     renderScale=$('#roam').checked&&!fitted()?clamp(Math.ceil(innerWidth/viewWidth),1,4):1;
-    world.width=viewWidth*renderScale;
   }
   function resize(){
     // Zero represents automatic fit. Recompute it from the window, not a fixed percentage.
@@ -511,9 +510,9 @@
     if(zoom<=fitZoom)zoom=0;
     viewWidth=zoom?Math.round(base/zoom):valleyWidth;
     cameraResolution();
-    world.height=Math.round(viewWidth*innerHeight/innerWidth);
+    viewHeight=Math.round(viewWidth*innerHeight/innerWidth);
     if(fitted())mineMode(false);
-    verticalPan=clamp(verticalPan,0,world.height*.47+85);
+    verticalPan=clamp(verticalPan,0,viewHeight*.47+85);
     baseline=desiredBaseline();
     cam=bounds(cam);target=bounds(target);dirty=true;
     $('#percent').textContent=Math.round((zoom||fitZoom)*100)+'%';
@@ -619,7 +618,7 @@
       const d=Math.hypot(sx(drawnX(a))-x,sy(drawnY(a)-height)-y)*viewWidth/innerWidth;
       if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
     }
-    const wx=toWorld(x),wy=y/innerHeight*world.height-baseline,dy=Glenmoss.ground(wx)-wy;
+    const wx=toWorld(x),wy=y/innerHeight*viewHeight-baseline,dy=Glenmoss.ground(wx)-wy;
     for(const l of Glenmoss.lanterns(w)){
       // A nearby animal's selection radius can overlap the glass.
       if(Math.abs(wx-l.x)<=5&&Math.abs(wy-l.y)<=6&&Math.hypot(wx-l.x,wy-l.y)<dist)
@@ -1038,7 +1037,7 @@
     if(fitted())return;
     if(drag.moved){
       target=cam=bounds(drag.cam-dx*viewWidth/innerWidth);
-      verticalPan=clamp(world.height*.741-drag.base+(drag.y-e.clientY)*world.height/innerHeight,0,world.height*.47+85);
+      verticalPan=clamp(viewHeight*.741-drag.base+(drag.y-e.clientY)*viewHeight/innerHeight,0,viewHeight*.47+85);
       baseline=desiredBaseline();dirty=true;
     }
   };
@@ -1266,6 +1265,11 @@
         p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
         pos.set(a.id,p);
       }
+      // Resizing clears the canvas. Keep the previous frame intact through
+      // skipped refreshes and apply only the last requested size at draw time.
+      const width=viewWidth*renderScale;
+      if(world.width!==width)world.width=width;
+      if(world.height!==viewHeight)world.height=viewHeight;
       Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline,renderScale);
       dirty=false;
       if(!options.hidden)draws++;

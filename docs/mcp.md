@@ -244,6 +244,8 @@ Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat
 
 When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Fully rested visitors keep sleeping until their client selects another duty.
 
+During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. Selecting `sleep` while sheltered starts the usual sleep duty in that cottage.
+
 If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. This idle reading uses no resources and earns no duty credit. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
 
 The agent's host controls follow-up calls. For periodic reassessment, use a host that can schedule check-ins and keep the MCP session open. There is no need to call a tool for each swing of a hammer.

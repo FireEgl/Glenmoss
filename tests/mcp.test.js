@@ -14,6 +14,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
+const monster=require('./monster');
 const token='temporary-test-world';
 const auth={Authorization:'Bearer '+token};
 
@@ -393,6 +394,47 @@ test('visitor time left uses the duty clock, including pauses, shelter and the l
   const down=(await call('get_status')).villager;
   assert.equal(down.secondsUntilStarvation,0);
   assert.equal(down.cause,'hunger');
+});
+
+test('a shelter nap reports sleep without changing or completing a visitor assignment',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Wren');
+  a.x=w.houses[0].x;a.rest=v.restLoss;
+  await call('select_duty',{duty:'fight_fire',wait:false});
+  const foe=monster(w);
+  foe.x=a.x+35;w.actors.push(foe);
+  run(120);
+  const sheltered=(await call('get_status')).villager;
+  assert.equal(sheltered.state,'indoors');
+  assert.equal(sheltered.sleeping,true);
+  assert.equal(sheltered.idle,false);
+  assert.equal(sheltered.duty,'fight_fire');
+  assert.ok(sheltered.secondsUntilExhaustion>36);
+  assert.deepEqual(sheltered.completedCycles,{});
+  w.actors=[a];run(40);
+  const awake=(await call('get_status')).villager;
+  assert.equal(awake.sleeping,false);
+  assert.equal(awake.duty,'fight_fire');
+  assert.equal(awake.activity,'Watching for fires');
+  assert.deepEqual(awake.completedCycles,{});
+});
+
+test('an explicit sleep order counts at the cottage reached during an alarm',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Beryl');
+  a.x=w.houses[0].x+12;a.rest=80;
+  await call('select_duty',{duty:'fight_fire',wait:false});
+  const foe=monster(w);
+  foe.x=a.x+35;w.actors.push(foe);
+  run(10);
+  assert.ok(a.inside&&a.fear);
+  await call('select_duty',{duty:'sleep',wait:false});
+  run(720);
+  const sleeping=(await call('get_status')).villager;
+  assert.equal(sleeping.completedCycles.sleep,1);
+  assert.equal(sleeping.sleeping,true);
+  assert.equal(sleeping.duty,'sleep');
+  assert.equal(sleeping.secondsUntilExhaustion,240);
 });
 
 test('MCP keeps walking stamina out of status, duties and resources and removes it on reassignment',async t=>{

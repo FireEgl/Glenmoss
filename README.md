@@ -112,7 +112,7 @@ The journal shows the season, weather and last 90 events.
 
 Open **Settings → Frame rate limit**. The slider defaults to **60 FPS**. Try 30 FPS for a background window, 15 or 20 to save more power, or 120 or 144 on a high-refresh display. The last two stops are 240 FPS and **Uncapped**. Uncapped draws on every frame the browser offers. Your screen, browser and the complexity of the scene can still limit the rate. The live reading counts frames drawn over about a second while Settings is open.
 
-The limit only affects this viewer. Each browser remembers its choice, and world exports include the setting. Lower rates draw fewer intermediate poses. The simulation still advances in fixed tenths of a second at 1×, with sound effects tied to those steps. For repeatable tests on your own computer, see the [Firefox benchmark](tools/pi/README.md#benchmark-the-renderer).
+The limit only affects this viewer. Each browser remembers its choice, and world exports include the setting. Lower rates draw fewer intermediate poses. When you zoom between frames, the previous view stays on screen until the next draw. The simulation still advances in fixed tenths of a second at 1×, with sound effects tied to those steps. For repeatable tests on your own computer, see the [Firefox benchmark](tools/pi/README.md#benchmark-the-renderer).
 
 ### Daylight and seasons
 
@@ -217,6 +217,8 @@ A crossbow bolt deals two damage. At **one or two health points**, a wounded mon
 Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 
 **Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **240 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
+
+During a monster attack, tired villagers and MCP visitors can sleep inside a safe cottage. They start a nap at 15% rest, or 25% for a ranger taking cover. If the cottage catches fire or its walls give way, they wake up and look for safety. Hunger keeps rising during sleep.
 
 While walking to a safe cottage to sleep, residents and visitors can reach the door even if their rest meter runs out. The meter shows the energy they can spend on other work. It starts to refill only when they sleep. Attacks can still wound a walker. Anyone who reaches 100% hunger during the walk must eat on arrival or collapse. Residents can eat from stores at the door. Visitors still need to order supper before setting out hungry.
 

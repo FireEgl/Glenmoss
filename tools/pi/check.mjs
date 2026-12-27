@@ -89,7 +89,30 @@ try {
   await page.screenshot({path:join(dir,'journal.png')});
   const after = await state();
   if (after.tick <= before.tick) issues.push('World clock did not advance');
-  const report = {version:pkg.version, browser:values.browser, browserVersion:browser.version(), seed, before, after, issues};
+  // Check immediately after input, before the browser can draw another
+  // frame. A cleared canvas exposes the page background at low FPS.
+  await page.locator('#journal').click();
+  const zoom = await page.evaluate(async () => {
+    const canvas = document.querySelector('#world');
+    const ctx = canvas.getContext('2d');
+    const painted = () => ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0;
+    const widths = [canvas.width];
+    let blank = 0;
+    for (const selector of ['#plus','#minus']) {
+      document.querySelector(selector).click();
+      if (!painted()) blank++;
+      for (let i=0; i<12 && canvas.width===widths.at(-1); i++) {
+        await new Promise(requestAnimationFrame);
+        if (!painted()) blank++;
+      }
+      widths.push(canvas.width);
+    }
+    return {widths, blank};
+  });
+  if (zoom.blank) issues.push('Zoom left the canvas blank between frames');
+  const [start, closer, end] = zoom.widths;
+  if (closer >= start || end !== start) issues.push('Zoom did not magnify and return to the original view');
+  const report = {version:pkg.version, browser:values.browser, browserVersion:browser.version(), seed, before, after, zoom, issues};
   console.log(JSON.stringify(report));
   await writeFile(join(dir,'report.json'), JSON.stringify(report,null,2)+'\n');
   if (issues.length) process.exitCode=1;

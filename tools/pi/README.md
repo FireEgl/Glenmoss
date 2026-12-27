@@ -43,10 +43,12 @@ Omit `--headed` on a machine without a graphical desktop. If Playwright reports 
 The [check script](check.mjs) starts a fresh Node server on an available loopback port, using a new test world seeded with 1 and a fresh browser context. It opens the viewer, records 12 seconds of movement, opens Journal → Village and checks that simulation ticks advanced. It prints the path to a private temporary directory with the following files.
 
 - `before.png`, `after.png`, `journal.png` and six sampled frame PNGs
-- `run.webm`, a silent screen recording, and `report.json` with tick counts, food, eggs by nest, actor counts and browser errors
+- `run.webm`, a silent screen recording, and `report.json` with tick counts, food, eggs by nest, actor counts, zoom checks and browser errors
 - `test-world.json`, a disposable save
 
 The check closes its server and browser. The files stay in the printed directory for inspection. Copy any evidence you want to keep. You can select a seed and duration, e.g. `--seed 26 --seconds 20`. Repeating the seed reproduces the simulation at a given tick. Browser startup and frame timing can vary. This is a smoke test. Inspect the actual pixels before judging a drawing or animation.
+
+After the journal screenshot the check zooms in and back out. In `report.json`, the middle value of `zoom.widths` should be smaller than the other two and `zoom.blank` should be zero. The check samples the canvas immediately after input and at each refresh until it sees the new size.
 
 ### Benchmark the renderer
 
