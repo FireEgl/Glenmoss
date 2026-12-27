@@ -1414,26 +1414,7 @@ const Paint=(()=>{
       {'#':'#22194b',w:'#ffffff',c:'#69fff3',b:'#288ed9'},-3,y);
     if(S(t*4+a.id)>.5)dot(5,y+1,'#f5fffc');
   }
-  // Show one warning at a time. A new hit takes the first beat, then
-  // lingering injuries and unmet needs trade places above the same head.
-  function warning(a,clock=0,hitAge=Infinity){
-    if(a.down)return a.downCause;
-    const hurt=a.life<10,hungry=a.hunger>=60;
-    // Outdoor naps already have a white Z. The other needs still matter.
-    const tired=!a.camping&&GlenmossWork.unassistedRest(a)<=Glenmoss.restMax/4;
-    if(hurt&&hitAge<1.5)return 'hurt';
-    const count=hurt+hungry+tired;
-    if(!count)return;
-    let turn=F(clock/2)%count;
-    if(hurt){
-      if(turn===0)return 'hurt';
-      turn--;
-    }
-    if(hungry&&turn===0)return 'hunger';
-    return 'exhaustion';
-  }
-  const nameHeight=a=>warning(a)?48:a.fear?45:a.agent||a.down?39:28;
-  const sinceHit=(a,t,speed)=>a.hurt===undefined?Infinity:(t-a.hurt*Glenmoss.step)/speed;
+  const nameHeight=a=>a.down&&!a.downCause?39:Glenmoss.villagerSignal(a)?48:a.fear?45:a.agent?39:28;
   const painColors={'#':ink,w:'#fff6dc',p:'#ff99a0',r:'#ff4359',d:'#b82449'};
   function crackedHeart(x,y,clock,hitAge){
     // Separate the jagged halves on impact and on the pulse.
@@ -1505,14 +1486,14 @@ const Paint=(()=>{
     ctx.globalAlpha=alpha;
   }
   function warningSign(a,t,x,y,speed){
-    // Even at 10×, leave time to read each sign. Pausing freezes it.
-    const clock=t/speed+a.id*.73,hitAge=sinceHit(a,t,speed);
-    const sign=warning(a,clock,hitAge);
+    const sign=Glenmoss.villagerSignal(a,t,speed);
     if(!sign)return;
+    const {kind,clock,hitAge}=sign;
+    if(a.down&&kind==='hurt')return crackedHeart(x,y-15,clock,hitAge);
     if(!a.down&&(a.fear||a.agent&&!a.vigil))x+=12;
     y-=(a.down?26:a.camping||a.age<13?21:29)+R(S(clock*3));
-    if(sign==='hurt')crackedHeart(x,y,clock,hitAge);
-    else if(sign==='hunger')supperBowl(x,y,clock);
+    if(kind==='hurt')crackedHeart(x,y,clock,hitAge);
+    else if(kind==='hunger')supperBowl(x,y,clock);
     else sleepy(x,y,clock);
   }
   function person(a,t){
@@ -1870,8 +1851,7 @@ const Paint=(()=>{
         const treated=a.tendedAt!==undefined;
         const y=-23-R(S(t*(treated?4:7)));
         const color=treated?'#6ae7ad':'#ff5867';
-        if(!treated&&!a.downCause)crackedHeart(0,-15,t/speed,sinceHit(a,t,speed));
-        else sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
+        if(treated||a.downCause)sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
           {'#':ink,r:color,w:'#fff6dc'},-4,y);
         rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Glenmoss.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);

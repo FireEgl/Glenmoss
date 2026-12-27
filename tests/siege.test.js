@@ -66,6 +66,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
   for(const health of [2.5,2,1.5,.5,0]){
     advance(w,10);
     assert.equal(h.health,health);
+    assert.equal(v.cottagePercent(h),Math.ceil(health));
   }
   assert.equal(h.build,0);
   assert.equal(h.lantern,undefined);
@@ -87,6 +88,24 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
   assert.equal(h.lantern.litAt,w.tick);
   const lifetime=(h.lantern.burnAt-w.tick)*v.step/v.hour;
   assert.ok(lifetime>=8&&lifetime<=10);
+});
+
+test('fractional cottage strength survives reporting, repair work and reload',()=>{
+  const w=v.create(42),h=w.houses[0],a=w.actors[0];
+  assert.equal(v.cottagePercent(w.houses[1]),50);
+  h.health=99.5;
+  assert.equal(v.cottagePercent(h),100);
+  h.health=83.5;
+  assert.equal(v.resources(w).projects.find(p=>p.cottage===1).progress,84);
+  assert.equal(v.restore(structuredClone(w)).houses[0].health,83.5);
+  w.actors=[a];
+  Object.assign(a,{x:h.x,hunger:0,task:{job:'repair',id:h.id,x:h.x}});
+  advance(w,1);
+  assert.equal(a.action,'Repairing cottage 1 · 84%');
+  assert.equal(h.health,83.5);
+  advance(w,9);
+  assert.equal(h.health,84.5);
+  assert.equal(a.action,'Repairing cottage 1 · 85%');
 });
 
 test('gusts and lightning can destroy an unsafe cottage without igniting it',()=>{

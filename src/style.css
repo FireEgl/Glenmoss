@@ -138,7 +138,7 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #hint,.name,#notice{position:fixed;pointer-events:none;border-radius:9px;color:white;font-size:14px;line-height:1.5;background:#141c31ed;padding:7px 12px;text-align:center;transform:translate(-50%,-100%)}
 #hint{z-index:1;white-space:nowrap}
 #hint span{color:var(--gold)}
-.name{font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
+.name{left:0;top:0;width:max-content;font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
 #notice{left:50%;top:max(14%,90px);z-index:6;font-size:14px;width:max-content;max-width:92vw}
 /* Keyboard users can tab to the restore button without a persistent overlay. */
 #reveal{right:var(--gap);top:var(--gap);height:var(--tile);padding:0 14px}

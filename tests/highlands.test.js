@@ -26,7 +26,7 @@ function canvas(){
   return {width:528,height:237,colors,layers,tops,getContext:()=>ctx};
 }
 const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
-const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document','GlenmossWork'])(Glenmoss,{createElement:canvas},require('../src/work'));
+const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
 function render(w,t=1){
   const screen=canvas();
   paint.render(screen,w,t,0);

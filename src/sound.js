@@ -1,4 +1,4 @@
-/* Local Web Audio synthesis. The audio clock is independent of simulation speed. */
+/* Local Web Audio mixing. The audio clock is independent of simulation speed. */
 // Render the falls once. The player loops plain stereo samples at the device
 // rate, with no per-frame envelopes, resampling, or scheduled restarts.
 function waterfallBuffer(ctx){
@@ -137,6 +137,21 @@ function createGlenmossAudio(onFallback=()=>{}){
   }
   const noise=noiseBuffer(5);
   const vary=()=>.93+Math.random()*.14;
+  // Decode each short mono clip once on first use. G.711 mu-law keeps the
+  // quiet tails in one byte per sample and works offline on every browser.
+  const reactions=new Map();
+  function reactionBuffer(key){
+    if(reactions.has(key))return reactions.get(key);
+    const bytes=atob(GlenmossReactions[key]);
+    const buffer=ctx.createBuffer(1,bytes.length,12000),out=buffer.getChannelData(0);
+    for(let i=0;i<bytes.length;i++){
+      const u=255-bytes.charCodeAt(i);
+      const magnitude=((132+8*(u&15))<<((u>>4)&7))-132;
+      out[i]=(u&128?-magnitude:magnitude)/32768;
+    }
+    reactions.set(key,buffer);
+    return buffer;
+  }
   function texture(frequency,kind='lowpass',q=.6,buffer=noise,engine=ctx){
     const source=engine.createBufferSource(),filter=engine.createBiquadFilter();
     source.buffer=buffer;source.loop=true;filter.type=kind;
@@ -238,6 +253,14 @@ function createGlenmossAudio(onFallback=()=>{}){
       tone.start(at);tone.stop(at+len+.015);
     }
     return {
+      reaction(key,volume,delay=0){
+        const source=engine.createBufferSource(),gain=engine.createGain();
+        source.buffer=reactionBuffer(key);
+        source.playbackRate.value=vary();
+        gain.gain.value=volume*amount;
+        source.connect(gain).connect(panner);
+        source.start(t+delay);
+      },
       // A continuous pitch glide with a soft attack and release. A trill
       // undulates within a single note instead of repeatedly cutting it off.
       call(from,mid,to,len,volume,delay=0,pulses=0){
@@ -381,7 +404,7 @@ function createGlenmossAudio(onFallback=()=>{}){
         break;
     }
   }
-  function compose(key,speed,{note,rush,call,reed}){
+  function compose(key,speed,{note,rush,call,reed,reaction}){
     const v=vary();
     switch(key){
       case 'plank':
@@ -479,10 +502,9 @@ function createGlenmossAudio(onFallback=()=>{}){
         reed(163*v,135*v,86*v,550,.59,.149);
         rush(1180,480,.83,.11,.15,'bandpass',.14);
         break;
-      case 'hurt':
-        reed(172*v,259*v,104*v,830,.27,.16);
-        rush(890,365,.24,.109);
-        break;
+      case 'hurt':return reaction(key,.105,.035);
+      case 'hunger':return reaction(key,.045);
+      case 'exhaustion':return reaction(key,.042);
       case 'aid':
         rush(2780,1210,.29,.162,0,'bandpass',.073);
         reed(194*v,154*v,123*v,659,.38,.171,.13);
@@ -826,10 +848,16 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(f.t!==w.tick)continue;
       if(f.sound){
         if(Glenmoss.animals.includes(f.sound)||f.sound==='catch'||f.sound==='crunch')wild(f.sound,f.x);
-        else emit(f.sound,f.x);
+        else if(f.sound==='hurt'){
+          // Grunt once on the hit, never on later pulses of the heart.
+          if(actionVolume&&running&&Math.abs(f.x-cam)<width*.6&&ready('hurt',t,.32)){
+            emit('hurt',f.x);
+            due.set('needs',Math.max(t+1.6,due.get('needs')||0));
+          }
+        }else emit(f.sound,f.x);
       }
       if(f.type==='drop'&&f.sound!=='Trout')emit('splash',f.x);
-      if(f.type==='hit')emit('impact',f.x);
+      if(f.type==='hit')emit('impact',f.x,f.sound==='hurt'?.4:1);
       if(f.type==='poof')emit('fade',f.x);
       if(f.type==='spark')emit('strike',f.x);
       if(f.type==='smoke')emit('snuff',f.x);
@@ -856,15 +884,30 @@ function createGlenmossAudio(onFallback=()=>{}){
   function surroundings(w,cam,width,t,night){
     const nearby=a=>Math.abs(a.x-cam)<width*.59;
     const play=(key,a,bus,amount)=>cue(key,a.x,cam,width,1,now()+lead,bus,amount);
-    if(actionVolume){
+    // Buffered ambience can start while Web Audio is still waking up.
+    // Don't spend a cooldown on a sound that cannot play yet.
+    const actions=actionVolume&&ctx.state==='running';
+    if(actions){
       let fire;
       for(const group of [w.trees,w.houses])for(const a of group||[]){
         if(a.fire&&nearby(a)&&(!fire||Math.abs(a.x-cam)<Math.abs(fire.x-cam)))fire=a;
       }
       if(fire&&ready('fire',t,.49))play('flames',fire,effects,fire.fire>30?1.15:.89);
     }
+    const listen=actions&&t>=(due.get('needs')??0);
+    let need,listenerDistance=width/2;
     for(const a of w.actors||[]){
-      if(a.dead||a.resting||a.hidden||a.inside||a.down||a.depth||!nearby(a))continue;
+      if(a.dead||a.hidden||a.inside||a.down||!nearby(a))continue;
+      // Include readers and miners. Only the closest audible sign gets
+      // a turn, with gaps on the listener's clock even in a busy village.
+      if(listen&&a.group==='person'&&!a.camping&&Math.abs(a.x-cam)<listenerDistance){
+        const key=Glenmoss.villagerSignal(a,w.tick*Glenmoss.step,w.speed)?.kind;
+        if(key&&key!=='hurt'&&t>=(due.get(key)??0)){
+          need={key,a};
+          listenerDistance=Math.abs(a.x-cam);
+        }
+      }
+      if(a.resting||a.depth)continue;
       if(a.group==='animal'){
         if(!wildlifeVolume||a.flight||a.travel!==undefined||
            !['Bluebird','Sheep','Hen','Boar','Fox','Squirrel','Deer'].includes(a.kind))continue;
@@ -875,10 +918,10 @@ function createGlenmossAudio(onFallback=()=>{}){
           due.set(key,t+8+Math.random()*15);
           play(a.kind,a,wildlife,.83);
         }
-      }else if(actionVolume&&a.group==='monster'){
+      }else if(actions&&a.group==='monster'){
         if(!a.retreat&&a.swing!==w.tick&&ready('growl',t,3.1+Math.random()*3.2))
           play(a.kind,a,effects,.58);
-      }else if(actionVolume&&a.group==='person'){
+      }else if(actions&&a.group==='person'){
         if(night&&a.age>=18&&!a.vigil&&a.task?.job!=='douse'&&ready('torch',t,1.2+Math.random()*2))
           play('torch',a,effects,.7);
         if(a.fear||a.vigil||a.move||a.task?.job==='rescue')continue;
@@ -887,6 +930,11 @@ function createGlenmossAudio(onFallback=()=>{}){
         if(partner&&ready('voices',t,4+Math.random()*4))
           play(a.age<13||partner.age<13?'child':'talk',a,effects,.9);
       }
+    }
+    if(need){
+      due.set('needs',t+4+Math.random()*2);
+      due.set(need.key,t+18+Math.random()*10);
+      play(need.key,need.a,effects,need.a.depth?.66:1);
     }
   }
   function scene(w,cam=0,width=548){

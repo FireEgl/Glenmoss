@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace}=require('../src/frames');
+const {rates,pace,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
 
@@ -29,6 +29,36 @@ test('a stall discards obsolete frames and a new limit takes effect immediately'
   const unlimited=pace(0);
   assert.ok(unlimited(2157)&&unlimited(2158));
   assert.ok(pace(60)(2159));
+});
+
+test('name anchors move each frame, rise before contact and settle smoothly when people part',()=>{
+  for(const fps of [15,60,120]){
+    const a={x:200,y:180,half:50,h:22},b={...a,x:330};
+    const advance=x=>{b.x=x;placeNames([a,b],600,1/fps)};
+    advance(330);
+    assert.equal(b.top,180);
+    advance(314.25);
+    assert.equal(b.left,314.25);
+    assert.ok(b.top<180&&b.top>152);
+    advance(299.5);
+    assert.equal(b.top,152);
+    advance(346);
+    assert.ok(b.top>152&&b.top<180);
+    for(let i=0;i<fps;i++)advance(346+i*.25);
+    assert.equal(b.top,180);
+    assert.equal(a.top,180);
+  }
+});
+
+test('visitor speech and names stay apart at both window edges',()=>{
+  for(const x of [1,479]){
+    const names=[{x,y:280,half:72,h:22},{x,y:270,half:116,h:63},{x,y:253,half:81,h:22}];
+    placeNames(names,480,1/60);
+    for(const [i,n] of names.entries()){
+      assert.ok(n.left-n.half>=8&&n.left+n.half<=472);
+      if(i)assert.ok(n.top<=names[i-1].top-names[i-1].h-5);
+    }
+  }
 });
 
 test('valid frame limits travel in backups, including uncapped and old saves',()=>{

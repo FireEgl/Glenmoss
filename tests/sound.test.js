@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const Glenmoss=require('../src/world');
-const sound=fs.readFileSync(require.resolve('../src/sound'),'utf8');
+const sound=['../assets/reactions','../src/sound'].map(file=>fs.readFileSync(require.resolve(file),'utf8')).join('\n');
 
 // Capture Web Audio scheduling requests without requiring an output device.
 function recorder(overrides={}){
@@ -30,7 +30,7 @@ function recorder(overrides={}){
     createDynamicsCompressor:()=>({...node(),threshold:{},knee:{},ratio:{},attack:{},release:{}})
   };
   const audio=vm.runInNewContext(sound+'\ncreateGlenmossAudio()',{
-    Glenmoss,AudioContext:function(){return ctx},...overrides
+    Glenmoss,atob,AudioContext:function(){return ctx},...overrides
   });
   audio.setVolumes(.54,.62,.54);
   audio.active(true);
@@ -176,6 +176,84 @@ test('the last axe blow still sounds when the worker starts hauling wood on that
   assert.ok(times.length>0);
 });
 
+test('hunger and tiredness follow the nearby sign on Action sounds, including visiting miners',()=>{
+  const {audio,ctx,sources,panners}=recorder();
+  const w=Glenmoss.create(18),a=w.actors[0],guest=Glenmoss.joinVillage(w,'Mallow');
+  w.actors=[a,guest];w.speed=10;
+  Object.assign(a,{x:-52,hunger:60,move:true});
+  Object.assign(guest,{x:22,depth:55,rest:Glenmoss.restMax/4});
+  const before=structuredClone(w);
+  audio.setVolumes(0,.62,0,0,0);
+  const hear=t=>{ctx.currentTime=t;audio.scene(w,0,200)};
+  hear(1);
+  const yawn=sources.at(-1);
+  assert.equal(panners.length,1);
+  assert.equal(panners[0].pan.value,.22);
+  assert.equal(panners[0].output.gain.targets.at(-1),.62);
+  hear(2);hear(4);
+  assert.equal(panners.length,1,'no pileup, even at 10×');
+  hear(8);
+  const stomach=sources.at(-1);
+  assert.equal(panners.length,2);
+  assert.equal(panners[1].pan.value,-.52);
+  assert.notEqual(stomach.buffer,yawn.buffer);
+  for(const sample of [stomach,yawn]){
+    assert.ok(sample.started&&!sample.loop);
+    assert.ok(sample.buffer.duration>1&&sample.buffer.duration<2);
+    assert.ok(sample.buffer.getChannelData(0).some(x=>Math.abs(x)>.1));
+    assert.ok(sample.output.gain.value>0&&sample.output.gain.value<.06);
+  }
+  hear(15);
+  assert.equal(panners.length,2,'each sound has its own longer cooldown');
+  hear(33);
+  assert.equal(sources.at(-1).buffer,yawn.buffer);
+  assert.deepEqual(w,before);
+});
+
+test('need sounds respect recovery, sleep, shelter, the camera and both mutes',()=>{
+  const {audio,ctx,panners}=recorder();
+  const w=Glenmoss.create(18),a=w.actors[0];
+  w.actors=[a];a.x=0;a.hunger=60;
+  audio.setVolumes(0,0,0,0,0);
+  const hear=()=>{ctx.currentTime+=30;audio.scene(w,0,200)};
+  hear();
+  audio.setVolumes(0,.7,0,0,0);audio.active(true,0);hear();
+  audio.active(true);
+  for(const field of ['down','inside','camping','hidden','dead']){
+    a[field]=true;hear();delete a[field];
+  }
+  a.x=120;hear();
+  a.x=0;a.hunger=59;hear();
+  assert.equal(panners.length,0);
+  a.rest=1;hear();
+  assert.equal(panners.length,1);
+  a.rest=Glenmoss.restMax;hear();
+  assert.equal(panners.length,1);
+});
+
+test('a fresh hit grunts once and a pulsing heart never repeats the sound',()=>{
+  const {audio,ctx,sources,panners}=recorder();
+  audio.setVolumes(0,.6,0,0,0);
+  const w=Glenmoss.create(21),a=w.actors[0];
+  w.actors=[a];w.tick=5;
+  Object.assign(a,{life:7,hurt:w.tick,x:-16,hunger:85});
+  w.fx=[{sound:'hurt',type:'hit',x:a.x,t:w.tick}];
+  const grunts=()=>sources.filter(s=>s.buffer.sampleRate===12000);
+  audio.step(w,0,200);audio.step(w,0,200);audio.scene(w,0,200);
+  assert.equal(grunts().length,1);
+  assert.equal(panners[0].pan.value,-.16);
+  assert.ok(grunts()[0].buffer.duration<.65);
+  w.tick++;ctx.currentTime+=.5;
+  audio.step(w,0,200);audio.scene(w,0,200);
+  assert.equal(grunts().length,1);
+  a.hunger=0;
+  w.tick+=200;ctx.currentTime+=20;audio.scene(w,0,200);
+  assert.equal(grunts().length,1);
+  w.fx[0].t=++w.tick;audio.step(w,0,200);
+  assert.equal(grunts().length,2);
+  assert.equal(grunts()[0].buffer,grunts()[1].buffer);
+});
+
 test('muting weather stops all three noise sources and reuses their samples on return',()=>{
   const {audio,sources}=recorder();
   const [water,...weather]=sources;
@@ -271,7 +349,7 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
     async startRendering(){return this.buffer}
   }
   let clock=0;
-  const {ctx,audio}=recorder({
+  const {ctx,audio,sources}=recorder({
     Blob,Audio,OfflineAudioContext,document:{hidden:false},
     performance:{now:()=>clock},clearInterval(){},
     setInterval(fn){clock+=2000;fn()},
@@ -322,8 +400,18 @@ test('buffered weather and frog calls play independently while Web Audio sleeps'
   ctx.resume=()=>{ctx.state='running'};
   audio.setVolumes(0,0,0,0,.15);
   assert.equal(audio.needsResume(),true,'footsteps need the mixer');
+  audio.setVolumes(0,.6,0,0,.15);
+  const hungry={tick:1,speed:1,weather:'Clear',actors:[
+    {group:'person',id:5,x:0,hunger:70,life:10,rest:Glenmoss.restMax}
+  ]};
+  const calls=()=>sources.filter(s=>s.buffer?.sampleRate===12000).length;
+  const beforeWake=calls();
+  clock+=300;audio.scene(hungry,0,200);
+  assert.equal(calls(),beforeWake);
   await audio.resume();
   assert.equal(ctx.state,'running');
+  clock+=300;audio.scene(hungry,0,200);
+  assert.equal(calls(),beforeWake+1,'first growl waits until Web Audio is running');
   audio.setVolumes(0,0,0,.6,0);
   await audio.resume();
   assert.equal(ctx.state,'suspended');

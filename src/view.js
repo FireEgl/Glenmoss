@@ -492,7 +492,6 @@
         else target=cam;
         cameraResolution();
       }
-      updateNames();
     };
   }
   function manual(){
@@ -504,6 +503,7 @@
     renderScale=$('#roam').checked&&!fitted()?clamp(Math.ceil(innerWidth/viewWidth),1,4):1;
   }
   function resize(){
+    invalidateNameSizes();
     // Zero represents automatic fit. Recompute it from the window, not a fixed percentage.
     const base=Math.min(valleyWidth,innerWidth/clamp(innerWidth/548,innerHeight/440,innerHeight/265));
     fitZoom=base/valleyWidth;
@@ -582,13 +582,14 @@
   }
   function condition(h){
     const iron=h.ironPaid?' · Iron supplied':w.mine.ore<1?' · Needs iron':'';
+    const percent=Glenmoss.cottagePercent(h)+'%';
     if(h.burnedAt!==undefined){
-      if(h.health||h.repairTicks!==undefined)return 'Rebuilding · '+h.health+'%'+iron;
+      if(h.health||h.repairTicks!==undefined)return 'Rebuilding · '+percent+iron;
       return (h.collapsed?'Destroyed':'Burned down')+(iron||' · Needs rebuilding');
     }
-    if(h.build<10)return 'Under construction · '+h.build*10+'%'+iron;
+    if(h.build<10)return 'Under construction · '+percent+iron;
     const status=h.fire?'On fire':h.health<=5?'Unsafe':h.attackedAt===w.tick?'Under attack':h.scorch?'Scorched roof':h.tiles?'Missing shingles':'';
-    return (status?status+' · ':'')+h.health+'% intact'+(!h.fire&&(h.health<86||h.scorch||h.tiles||h.ironPaid)?iron:'');
+    return (status?status+' · ':'')+percent+' intact'+(!h.fire&&(h.health<86||h.scorch||h.tiles||h.ironPaid)?iron:'');
   }
   function tending(l){
     return people().find(p=>p.task?.job==='relight'&&p.task.id===l.id);
@@ -663,21 +664,34 @@
     hint.hidden=false;let d=hint.offsetWidth/2;
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
-  function updateNames(){
-    const layer=$('#names'),labels=$('#labels').checked;
-    const speaking=a=>a.agent&&!a.down&&a.order?.reason;
-    if($('#hud').hidden||(!labels&&!visitorPlayback)){if(layer.childElementCount)layer.replaceChildren();return}
-    const visible=people().filter(a=>!a.inside&&(labels||speaking(a)));
+  const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
+  function invalidateNameSizes(){
+    for(const n of tags.values())n.h=0;
+    dirty=true;
+  }
+  document.fonts?.addEventListener('loadingdone',invalidateNameSizes);
+  function drawNames(dt){
+    const labels=showNames.checked;
+    if($('#hud').hidden||(!labels&&!visitorPlayback)){
+      if(tags.size){nameLayer.replaceChildren();tags.clear()}
+      return;
+    }
     const names=[];
-    while(layer.children.length>visible.length)layer.lastChild.remove();
-    visible.forEach((a,i)=>{
-      const b=layer.children[i]||layer.appendChild(document.createElement('div'));
-      const reason=speaking(a),name=labels?a.kind+' · '+a.action:a.kind;
-      const x=sx(drawnX(a)),y=sy(drawnY(a)-Paint.nameHeight(a));
-      b.hidden=x<0||x>innerWidth;
-      if(b.hidden)return;
-      if(b.label!==name||b.reason!==reason){
-        b.label=name;b.reason=reason;
+    const blend=1-Math.exp(-dt*21);
+    for(const a of w.actors){
+      if(a.group!=='person'||a.inside||a.hidden)continue;
+      const reason=a.agent&&!a.down&&a.order?.reason;
+      if(!labels&&!reason)continue;
+      const wx=drawnX(a),x=sx(wx);
+      if(x<0||x>innerWidth)continue;
+      let n=tags.get(a.id);
+      if(!n){
+        n={b:nameLayer.appendChild(document.createElement('div'))};
+        tags.set(a.id,n);
+      }
+      const b=n.b,name=labels?a.kind+' · '+a.action:a.kind;
+      if(n.label!==name||n.reason!==reason){
+        n.label=name;n.reason=reason;n.h=0;
         b.className=a.agent?'name visitor'+(reason?' speech':''):'name';
         b.textContent=name;
         if(reason){
@@ -685,26 +699,28 @@
           line.textContent=reason;b.append(line);
         }
       }
-      names.push({b,x,y,reason});
-    });
-    // Measure after changing all the text. One layout pass covers ordinary
-    // villagers and visitor speech alike, including after resizing the window.
-    for(const n of names){
-      n.half=n.b.offsetWidth/2;n.h=n.b.offsetHeight;
-      n.left=clamp(n.x,n.half+8,innerWidth-n.half-8);
+      // Follow the same interpolated walk and ladder as the sprite. Leave
+      // the one-pixel stride bob on the character, out of the text.
+      const floor=a.depth?pos.get(a.id).depth:Glenmoss.ground(wx);
+      const y=floor-Paint.nameHeight(a);
+      if(n.anchor===undefined||a.depth||w.paused||Math.abs(y-n.anchor)>30)n.anchor=y;
+      else n.anchor=Math.min(y+1,n.anchor+(y-n.anchor)*blend);
+      n.x=x;n.y=sy(n.anchor);
+      names.push(n);
     }
-    const boxes=[];
+    if(tags.size!==names.length)for(const [id,n] of tags){
+      if(!names.includes(n)){n.b.remove();tags.delete(id)}
+    }
+    // Measure only when text, fonts or viewport changed. On an ordinary
+    // frame the browser only needs to move the existing text layers.
+    for(const n of names)if(!n.h){
+      n.half=n.b.offsetWidth/2;n.h=n.b.offsetHeight;
+    }
+    GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
-      const {b,x,y,reason,half,h,left}=n;
-      let top=y;
-      // Work upwards from the lowest label. This also handles groups that
-      // approach one another from both sides of the same cottage.
-      for(const box of boxes)if(Math.abs(left-box.left)<half+box.half+5&&
-          top-h<box.top+5&&top>box.top-box.h-5)top=box.top-box.h-6;
-      boxes.push({left,half,h,top});
-      boxes.sort((a,b)=>b.top-a.top);
+      const {b,x,reason,half,h,left,top}=n;
       if(reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
-      b.style.left=left+'px';b.style.top=top+'px';
+      b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
   function clock(hour){
@@ -729,7 +745,7 @@
     }
     const label=target===w.funeral?(target.quiet?'Mourning ':'Gathering for ')+target.name:target===fire?
       (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
-      (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+fire.health+'% intact'):
+      (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+Glenmoss.cottagePercent(fire)+'% intact'):
       target.kind+' · '+target.action;
     if($('#danger').textContent!==label)$('#danger').textContent=label;
   }
@@ -793,7 +809,6 @@
       }
     }
     if(!$('#diary').hidden&&!$('#list').matches(':focus-within')&&Math.abs(w.tick-lastJournal)>=10*w.speed)journal();
-    updateNames();
   }
 
   let storyId=null,reportDay=null;
@@ -980,7 +995,7 @@
     world.style.cursor='';
     hover=null;tooltip();
     clearTimeout(noticeTimer);$('#notice').hidden=true;
-    updateNames();
+    dirty=true;
   }
   async function screenMode(){
     try{
@@ -1271,6 +1286,7 @@
       if(world.width!==width)world.width=width;
       if(world.height!==viewHeight)world.height=viewHeight;
       Paint.render(world,w,t,cam,pos,$('#flash').checked,baseline,renderScale);
+      drawNames(dt);
       dirty=false;
       if(!options.hidden)draws++;
     }

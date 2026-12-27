@@ -106,6 +106,8 @@ The version number appears at the bottom of **Settings**, below **Open in a smal
 
 The crossed-out eye in the upper right hides the interface in the current window. You can still drag to pan, scroll to zoom, or use the keyboard. Hiding the interface keeps your current speed, sound, and camera settings.
 
+Turn on **Settings → Names and activities** to follow each villager’s current task. Labels move with each drawn frame. When people pass each other, the labels make room for one another and settle back above their owners.
+
 The journal shows the season, weather and last 90 events.
 
 ### Choosing a frame rate
@@ -159,6 +161,8 @@ The fireworks leave a record in **Journal → Events**. Use **Action sounds** to
 Sound starts muted. Choose the speaker or press M to listen. If you leave sound on, Glenmoss resumes it on your first tap, click or keypress after reloading. If your browser holds playback until a later interaction, tap the valley again. You can leave **Buffered ambience** at your preferred setting.
 
 Nearby sounds follow the camera in stereo and fade with distance. Glenmoss spaces out repeated sounds such as footsteps and wingbeats in busy scenes. All five channels go quiet when you pause or switch tabs.
+
+**Action sounds** includes short grunts on impact, stomach rumbles with the steaming bowl and sleepy yawns with the blue Zs. Villagers and MCP visitors share these sounds. Even at 10× speed, nearby growls and yawns are spaced at least four real seconds apart. A pulsing heart alone stays quiet.
 
 **Master volume** adjusts all five channels together, including buffered sounds. It starts at 100% and remembers your setting. Set it to zero for silence, then raise it to hear the same mix again.
 
@@ -238,7 +242,7 @@ Every new cottage, full rebuild or repair job requires **one iron** from the vil
 
 For a surviving cottage, one timber covers the whole repair. Each hammer strike restores 1% of the cottage’s health and takes one second of work at normal speed. If the worker flees or heads indoors, another villager can resume the job without spending more timber. Follow the worker or open **Journal → Village** to watch the percentage change.
 
-Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
+Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. Displayed percentages round up, so a cottage with 83.5% strength shows 84% intact. Damage and repairs keep the exact value. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
 
 At zero health a cottage collapses, loses its iron braces and leaves a ruin. Villagers rebuild on the same site at 1% per second of hammering. Each 10% section costs one timber. A full rebuild takes 100 seconds of work, ten timber and one iron. Travel, gathering wood and interruptions add time. New cottages still use the original construction speed. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
 
@@ -298,8 +302,8 @@ The [design history](docs/design-history.md) traces Glenmoss from its first Moss
 - `src/work.js` defines movement speeds, task durations and mine travel calculations shared by the simulation and MCP estimates.
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
-- `src/sound.js` synthesizes local stereo sound with Web Audio.
-- `src/camera.js` controls the speed and easing of camera pans. `src/frames.js` sets the available frame rates and paces drawing.
+- `src/sound.js` mixes synthesized sounds with three short character sounds from `assets/reactions.js` using Web Audio.
+- `src/camera.js` controls the speed and easing of camera pans. `src/frames.js` paces drawing and positions overlapping names.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - `mcp/` connects MCP clients to the live world. Run `npm ci` once, then `npm test` to check the simulation, MCP tools and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.

@@ -273,6 +273,8 @@ const Glenmoss = (() => {
   // Evacuate failing walls, but keep them exposed until they actually fall.
   const standing=h=>h.build===10&&h.health>0&&!h.fire;
   const safeHome=h=>standing(h)&&h.health>5;
+  // Iron braces absorb half of a hit. Round only the reported percentage.
+  const cottagePercent=h=>Math.ceil(h.build<10&&h.burnedAt===undefined?h.build*10:h.health);
   // Six sound cottages produce the original encounter rate. A damaged
   // cottage contributes its remaining integrity until it becomes unsafe.
   const cottagePressure=w=>clamp(w.houses.reduce((n,h)=>n+(safeHome(h)?h.health:0),0)/(sites.length*100),0,1);
@@ -1365,6 +1367,29 @@ const Glenmoss = (() => {
     const hop=a.move?Math.abs(Math.sin(t*6+a.id))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
     return Math.round(y-hop-(a.alt?Math.sin(t*2+a.id)*2:0));
   }
+  // The painter and the listener follow the same sign. Give a fresh hit
+  // priority, then rotate every two playback seconds even at 10× speed.
+  function villagerSignal(a,t=0,speed=1){
+    const hurt=a.life<10,hungry=a.hunger>=60;
+    const tired=!a.camping&&Work.unassistedRest(a)<=restMax/4;
+    const count=hurt+hungry+tired;
+    if(!count&&!a.down)return;
+    const clock=t/speed+a.id*.73;
+    const hitAge=a.hurt===undefined?Infinity:(t-a.hurt*step)/speed;
+    let kind;
+    if(a.down){
+      // The treatment heart replaces the injury sign. A collapsed
+      // villager's bowl or Z still shows why they need help.
+      kind=a.downCause;
+      if(!kind&&a.tendedAt===undefined)kind='hurt';
+    }else{
+      const turn=Math.floor(clock/2)%count;
+      if(hurt&&(hitAge<1.5||turn===0))kind='hurt';
+      else if(hungry&&turn===Number(hurt))kind='hunger';
+      else kind='exhaustion';
+    }
+    if(kind)return {kind,clock,hitAge};
+  }
   // Body width and height in world pixels, excluding wings, antlers and tails.
   const bodies={
     Rabbit:[9,7],Deer:[12,11],Hen:[9,8],Sheep:[12,9],Fox:[11,7],Squirrel:[7,7],
@@ -2276,7 +2301,7 @@ const Glenmoss = (() => {
       const job=h.burnedAt!==undefined?'rebuild':needsRepair(h)?'repair':h===next?'build':null;
       if(!job)continue;
       projects.push({cottage:h.style+1,job,...projectCost(h,job),
-        progress:job==='build'?h.build*10:h.health});
+        progress:cottagePercent(h)});
     }
     const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
@@ -2686,7 +2711,7 @@ const Glenmoss = (() => {
         if(!w.wood)a.task=null;
       }
     }
-    a.action=(rebuilding?'Rebuilding':'Repairing')+' cottage '+(h.style+1)+' · '+h.health+'%';
+    a.action=(rebuilding?'Rebuilding':'Repairing')+' cottage '+(h.style+1)+' · '+cottagePercent(h)+'%';
     if(h.health<100)return;
     if(rebuilding)finishCottage(w,a,h);
     else{
@@ -3400,7 +3425,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    restLoss,
+    restLoss,cottagePercent,villagerSignal,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
