@@ -35,6 +35,27 @@ test('a visiting worker walks in from a bank, finishes a cottage, and leaves the
   assert.ok(residents.every(p=>w.actors.includes(p)));
 });
 
+test('a visitors-only valley stays empty between visits even after a death',()=>{
+  const w=v.create(12,{visitorsOnly:true});
+  v.setTimeLock(w,true);
+  w.forecast=w.nextAttack=1e6;
+  w.food=60;
+  for(const h of w.houses)h.build=10;
+  run(w,1200);
+  assert.equal(v.resources(w).residents,0);
+  const a=v.joinVillage(w,'Sky');
+  a.age=a.lifespan-1;
+  a.birthday=w.tick+10-a.lifespan*yearTicks;
+  run(w,10);
+  assert.ok(a.dead);
+  const saved=v.restore(JSON.parse(JSON.stringify(w)));
+  run(saved,1200);
+  assert.equal(v.resources(saved).residentCap,0);
+  assert.ok(!saved.actors.some(p=>p.group==='person'));
+  assert.equal(saved.family.nextAid,undefined);
+  assert.ok(v.joinVillage(saved,'Nova').agent);
+});
+
 test('each visitor holds one settler place without displacing anyone already in the valley',()=>{
   const w=v.create(12);
   v.setTimeLock(w,true);

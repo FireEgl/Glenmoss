@@ -5,7 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const fs=require('node:fs');
 const http=require('node:http');
-const {spawn}=require('node:child_process');
+const {spawn,spawnSync}=require('node:child_process');
 const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js');
@@ -24,17 +24,22 @@ async function valley(t,enabled=true){
   const save=path.join(dir,'valley.json'),w=v.create(1);
   w.paused=true;
   fs.writeFileSync(save,JSON.stringify(w));
-  const child=spawn(process.execPath,[require.resolve('../server'),...(enabled?['--mcp']:[])],{
+  const server=await launchValley(t,save,enabled?['--mcp']:[]);
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  return server;
+}
+async function launchValley(t,save,args){
+  const child=spawn(process.execPath,[require.resolve('../server'),...args],{
     env:{...process.env,GLENMOSS_SAVE:save,GLENMOSS_MCP_TOKEN:token,PORT:'0',HOST:'127.0.0.1'},
     stdio:['ignore','pipe','inherit']
   });
-  t.after(async()=>{
+  const stop=async()=>{
     if(child.exitCode===null&&child.signalCode===null){child.kill();await once(child,'exit')}
-    fs.rmSync(dir,{recursive:true,force:true});
-  });
+  };
+  t.after(stop);
   const line=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Server stopped')})]);
   const url=String(line[0]).split('\n')[0].split(' ').at(-1);
-  return {url,save,snapshot:async()=>await (await fetch(url+'/world')).json()};
+  return {url,save,stop,snapshot:async()=>await (await fetch(url+'/world')).json()};
 }
 async function connect(t,url,stdio=false){
   const transport=stdio?new StdioClientTransport({
@@ -149,6 +154,59 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   await b.call('login',{name:'Nova'});
   await b.close();
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
+});
+
+test('visitors-only startup enables MCP and restarts without founders or disconnected workers',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-visitors-'));
+  const save=path.join(dir,'valley-visitors.json');
+  const server=await launchValley(t,save,['--visitors-only']);
+  const html=await (await fetch(server.url)).text();
+  assert.match(html,/<body data-connected="yes" data-visitors-only>/);
+  const first=await server.snapshot();
+  assert.ok(first.visitorsOnly);
+  assert.ok(!first.actors.some(p=>p.group==='person'));
+  assert.ok(first.actors.some(p=>p.group==='animal'));
+  assert.doesNotMatch(JSON.stringify([first.events,first.family]),/Rowan|Pip|Ash/);
+  const client=await connect(t,server.url);
+  const res=await client.call('get_resources');
+  assert.equal(res.visitorsOnly,true);
+  assert.equal(res.residentCap,0);
+  assert.equal(res.residents,0);
+  const login=await client.call('login',{name:'Juniper'});
+  assert.equal(login.villager.state,'arriving');
+  assert.equal((await client.call('get_resources')).visitors,1);
+  await fetch(server.url+'/world?paused=true&speed=5',{method:'POST',headers:{'X-Glenmoss':'watch'}});
+  await server.stop();
+  const again=await launchValley(t,save,['--mcp','--visitors-only']);
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const resumed=await again.snapshot();
+  assert.ok(resumed.paused&&resumed.visitorsOnly);
+  assert.equal(resumed.speed,5);
+  assert.ok(!resumed.actors.some(p=>p.group==='person'));
+  assert.ok(resumed.events.some(e=>e.msg.includes('Juniper')));
+  const second=await connect(t,again.url);
+  await second.call('login',{name:'Juniper'});
+  await second.call('logout');
+  assert.equal((await second.call('get_resources')).residentCap,0);
+});
+
+test('visitors-only startup cannot overwrite a regular village or bypass loopback restrictions',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-visitors-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const save=path.join(dir,'valley.json'),original=JSON.stringify(v.create(12));
+  fs.writeFileSync(save,original);
+  for(const [host,args,message] of [
+    ['127.0.0.1',[],/GLENMOSS_SAVE/],
+    ['0.0.0.0',[],/loopback/],
+    ['127.0.0.1',['--standalone'],/shared Node.js/]
+  ]){
+    const result=spawnSync(process.execPath,[require.resolve('../server'),'--visitors-only',...args],{
+      env:{...process.env,GLENMOSS_SAVE:save,HOST:host,PORT:'0'},encoding:'utf8',timeout:5000
+    });
+    assert.equal(result.status,1);
+    assert.match(result.stderr,message);
+    assert.equal(fs.readFileSync(save,'utf8'),original);
+  }
 });
 
 test('an MCP visitor keeps sleeping at full rest until explicitly sent back to harvest',async t=>{

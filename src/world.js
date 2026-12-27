@@ -282,15 +282,15 @@ const Glenmoss = (() => {
   const monsterPressure=w=>cottagePressure(w)*(1-lanternReduction(w)/100);
   // Only incoming settlers compete with visitors for places. Count live
   // visitors so ending a visit releases its place without any saved state.
-  function population(actors){
+  function population(w){
     const residents=[];
     let visitors=0;
-    for(const p of actors){
+    for(const p of w.actors){
       if(p.dead||p.group!=='person')continue;
       if(p.agent)visitors++;
       else residents.push(p);
     }
-    return {residents,visitors,residentCap:Math.max(0,arrivals.length-visitors)};
+    return {residents,visitors,residentCap:w.visitorsOnly?0:Math.max(0,arrivals.length-visitors)};
   }
   const rangerRetirementAge=65;
   const given=['Willow','Sage','Ivy','Kit','Hazel','Jory','Tansy','Lark','Reed','Iris','Finch','Elm',
@@ -1122,11 +1122,11 @@ const Glenmoss = (() => {
     return true;
   }
 
-  function create(seed=Date.now()>>>0){
+  function create(seed=Date.now()>>>0,{visitorsOnly=false}={}){
     const w={version:2,mine:newMine(0),seed,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
       actors:[],houses:[],trees:[],crops:[],nests:newNests(),food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
-    // The founders brought enough iron for two projects. Later loads have to be mined.
+    // The initial stores cover two iron projects. Later loads have to be mined.
     w.mine.ore=2;
     sites.forEach((x,i)=>w.houses.push({id:w.next++,x,build:i===0?10:i===1?5:0,health:100,style:i}));
     [-601,-581,-554,-435,-416,-398,-377,-274,-249,-229,-202,-56,175,269,292,389,415,451,478,496,580,604].forEach((x,i)=>{
@@ -1137,16 +1137,22 @@ const Glenmoss = (() => {
     for(const [x,type,count] of [[-98,'Wheat',5],[68,'Carrot',3],[90,'Pumpkin',2],[-366,'Tomato',2],[303,'Wheat',2],[242,'Tomato',2]]){
       for(let j=0;j<count;j++)w.crops.push({x:x+j*7,id:w.next++,type,growth:.4+.59*rand(w),water:.42+rand(w)*.5});
     }
-    [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
+    if(visitorsOnly)w.visitorsOnly=true;
+    else [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
     w.crops[0].growth=1;
     const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
       Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
       Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32]};
     for(const [kind,xs] of Object.entries(starts))for(const x of xs)creature(w,kind,x);
-    log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
-    log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
     initFamilies(w);
-    chapter(w,'The founding of Glenmoss','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    if(visitorsOnly){
+      log(w,'Glenmoss is open to MCP visitors.','home',w.houses[0]);
+      chapter(w,'An empty village','A cottage, garden and mine await the first visitors.','home',w.houses[0]);
+    }else{
+      log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
+      log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
+      chapter(w,'The founding of Glenmoss','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    }
     return initLanterns(w);
   }
   // The journal stores the rendered text, including in lives no longer on the map.
@@ -2328,7 +2334,7 @@ const Glenmoss = (() => {
     const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
     const people=w.actors.filter(p=>p.group==='person'&&!p.dead),tunnels=mineTunnels(w);
-    const {residents,visitors,residentCap}=population(people);
+    const {residents,visitors,residentCap}=population(w);
     return {
       stores:{food:w.food,wheat:w.grain,timber:w.wood,iron:w.mine.ore},
       shortages:{food:Math.max(0,9-w.food),timber:gap('timber',w.wood),iron:gap('iron',w.mine.ore)},
@@ -2347,7 +2353,7 @@ const Glenmoss = (() => {
       funeral:w.funeral?{name:w.funeral.name,x:w.funeral.x,phase:w.funeral.quiet?'mourning':'gathering'}:null,
       threats:{monsters:w.actors.filter(a=>a.group==='monster'&&!a.dead).length,
         fires:[...w.houses,...w.trees].filter(b=>b.fire).length,wounded:people.filter(p=>p.down).length},
-      residents:residents.length,visitors,residentCap
+      residents:residents.length,visitors,residentCap,visitorsOnly:w.visitorsOnly
     };
   }
   function chooseVisitor(w,a){
@@ -3311,7 +3317,7 @@ const Glenmoss = (() => {
     if(w.tick%100===0){
       // Births are independent of visitor places. Count any new baby
       // before deciding whether another settler can move in.
-      const {residents:people,residentCap}=population(w.actors);
+      const {residents:people,residentCap}=population(w);
       const space=people.length<residentCap;
       const homes=w.houses.filter(safeHome);
       const long=extended(w);

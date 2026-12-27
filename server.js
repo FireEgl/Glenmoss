@@ -9,7 +9,8 @@ const bundle=require('./bundle');
 const port=Number(process.env.PORT||3000);
 const host=process.env.HOST||'127.0.0.1';
 const standalone=process.argv.includes('--standalone');
-const enableMcp=process.argv.includes('--mcp');
+const visitorsOnly=process.argv.includes('--visitors-only');
+const enableMcp=visitorsOnly||process.argv.includes('--mcp');
 if(enableMcp&&(standalone||!['127.0.0.1','localhost','::1'].includes(host))){
   console.error('MCP requires the shared Node.js server with a loopback HOST.');
   process.exit(1);
@@ -17,14 +18,29 @@ if(enableMcp&&(standalone||!['127.0.0.1','localhost','::1'].includes(host))){
 if(enableMcp){
   try{require.resolve('@modelcontextprotocol/sdk/server/mcp.js');require.resolve('zod')}
   catch{
-    console.error('Install the optional MCP tools with npm ci, then run npm run mcp.');
+    console.error('Install the optional MCP tools with npm ci, then repeat this command.');
     process.exit(1);
   }
 }
 // Keep the default server and standalone viewer dependency-free.
 const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w});
-const page=bundle(!standalone);
-const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,'valley.json'));
+const page=bundle(!standalone,visitorsOnly);
+const filename=visitorsOnly?'valley-visitors.json':'valley.json';
+const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,filename));
+// Check the mode before advertising the endpoint or writing anything. The
+// world clock still starts on the first viewer request or MCP tool call.
+let saved;
+if(!standalone&&fs.existsSync(save)){
+  try{saved=JSON.parse(fs.readFileSync(save,'utf8'))}catch{
+    console.error('Could not read the Glenmoss save at',save);
+    process.exit(1);
+  }
+  if(!Array.isArray(saved?.actors)||!!saved.visitorsOnly!==visitorsOnly||
+      (visitorsOnly&&saved.actors.some(a=>a.group==='person'))){
+    console.error('Save does not match the requested village mode. Use a separate GLENMOSS_SAVE or the default save for this mode.');
+    process.exit(1);
+  }
+}
 let w, timer, last, fraction=0;
 function persist(){
   if(!w)return;
@@ -46,11 +62,11 @@ function advance(){
 }
 function startWorld(){
   if(w)return;
-  if(fs.existsSync(save)){
-    const saved=JSON.parse(fs.readFileSync(save,'utf8'));
+  if(saved){
     if(saved.version===1&&!fs.existsSync(save+'.v1'))fs.copyFileSync(save,save+'.v1');
     w=Glenmoss.restore(saved);
-  }else w=Glenmoss.create();
+    saved=null;
+  }else w=Glenmoss.create(undefined,{visitorsOnly});
   last=performance.now();
   timer=setInterval(advance,50);
   setInterval(persist,10000).unref();
@@ -108,6 +124,7 @@ const server=http.createServer((req,res)=>{
 server.listen(port,host,()=>{
   const base='http://'+(host==='::1'?'[::1]':host)+':'+server.address().port;
   console.log('Glenmoss is ready at '+base);
+  if(visitorsOnly)console.log('MCP visitors only · '+save);
   if(mcp)console.log('MCP · '+base+'/mcp');
 });
 for (const signal of ['SIGINT','SIGTERM']){

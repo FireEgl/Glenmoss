@@ -1,6 +1,8 @@
 # Local world, atomic writes and migration backups
 /valley.json
 /valley.json.*
+/valley-visitors.json
+/valley-visitors.json.*
 
 # Local configuration and development files
 .env

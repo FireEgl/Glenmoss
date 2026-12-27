@@ -25,6 +25,10 @@ npm ci
 npm run mcp
 ```
 
+For a valley populated entirely by MCP clients, run **`npm run visitors`** after installing dependencies. This runs `node server.js --visitors-only` and enables MCP automatically. The valley starts with no people. Up to six visitors can log in, and no settlers arrive even if everyone leaves or dies. The viewer, wildlife, monsters, weather, garden and buildings work as usual.
+
+This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use `npm run mcp` to return to your regular `valley.json`. If you set `GLENMOSS_SAVE`, use a different path for each mode.
+
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
 Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
@@ -33,7 +37,7 @@ Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a loc
 
 A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over.
 
-Each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
+In a regular valley, each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
 `select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 

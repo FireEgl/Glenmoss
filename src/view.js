@@ -96,7 +96,8 @@
   function store(k,v){try{localStorage.setItem('glenmoss.'+k,JSON.stringify(v));return true}catch{return false}}
   const connected=!!document.body.dataset.connected;
   let popout=null,reloading=false;
-  let w=connected?Glenmoss.create():saved('world',null);
+  // The placeholder before the first server snapshot must also omit founders.
+  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):saved('world',null);
   if(w?.version===1)store('world.v1',w);
   if(w){
     w=Glenmoss.restore(w);
@@ -912,6 +913,8 @@
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
+      if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
+      if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
       const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
         p.conflict&&Glenmoss.claimText(p.conflict),
         'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
@@ -941,7 +944,7 @@
         row(l.name,lampStatus(l),'lantern',()=>p?follow(p):pointAt(l.x));
       }
       const residents=people().filter(p=>!p.agent);
-      title(residents.length+' villagers');
+      if(!w.visitorsOnly)title(residents.length+' villagers');
       for(const p of residents)row(identity(p),activity(p),p,()=>follow(p));
     }else if(tab==='Families'){
       const living=people().filter(p=>!p.agent).sort((a,b)=>a.generation-b.generation||b.age-a.age);
@@ -961,7 +964,10 @@
           row(g.name+' · '+g.role,graveDetail(g),'memorial',()=>pointAt(g.x));
       }
       title('Family history');
-      if(!w.family.history.length)row('A new beginning','Courtships, weddings and births will appear here.','heart');
+      if(!w.family.history.length){
+        if(w.visitorsOnly)row('MCP visitors only','Visitors can work here, but only permanent residents start families.','home');
+        else row('A new beginning','Courtships, weddings and births will appear here.','heart');
+      }
       for(const e of w.family.history)row(e.msg,eventTime(e),e.icon,e.x===null?null:()=>pointAt(e.x));
     }else{
       for(let group of ['monster','animal']){

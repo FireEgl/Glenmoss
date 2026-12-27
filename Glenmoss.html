@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.49.0</footer>
+    <footer id="version">Glenmoss v1.50.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -944,15 +944,15 @@ const Glenmoss = (() => {
   const monsterPressure=w=>cottagePressure(w)*(1-lanternReduction(w)/100);
   // Only incoming settlers compete with visitors for places. Count live
   // visitors so ending a visit releases its place without any saved state.
-  function population(actors){
+  function population(w){
     const residents=[];
     let visitors=0;
-    for(const p of actors){
+    for(const p of w.actors){
       if(p.dead||p.group!=='person')continue;
       if(p.agent)visitors++;
       else residents.push(p);
     }
-    return {residents,visitors,residentCap:Math.max(0,arrivals.length-visitors)};
+    return {residents,visitors,residentCap:w.visitorsOnly?0:Math.max(0,arrivals.length-visitors)};
   }
   const rangerRetirementAge=65;
   const given=['Willow','Sage','Ivy','Kit','Hazel','Jory','Tansy','Lark','Reed','Iris','Finch','Elm',
@@ -1784,11 +1784,11 @@ const Glenmoss = (() => {
     return true;
   }
 
-  function create(seed=Date.now()>>>0){
+  function create(seed=Date.now()>>>0,{visitorsOnly=false}={}){
     const w={version:2,mine:newMine(0),seed,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
       actors:[],houses:[],trees:[],crops:[],nests:newNests(),food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
-    // The founders brought enough iron for two projects. Later loads have to be mined.
+    // The initial stores cover two iron projects. Later loads have to be mined.
     w.mine.ore=2;
     sites.forEach((x,i)=>w.houses.push({id:w.next++,x,build:i===0?10:i===1?5:0,health:100,style:i}));
     [-601,-581,-554,-435,-416,-398,-377,-274,-249,-229,-202,-56,175,269,292,389,415,451,478,496,580,604].forEach((x,i)=>{
@@ -1799,16 +1799,22 @@ const Glenmoss = (() => {
     for(const [x,type,count] of [[-98,'Wheat',5],[68,'Carrot',3],[90,'Pumpkin',2],[-366,'Tomato',2],[303,'Wheat',2],[242,'Tomato',2]]){
       for(let j=0;j<count;j++)w.crops.push({x:x+j*7,id:w.next++,type,growth:.4+.59*rand(w),water:.42+rand(w)*.5});
     }
-    [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
+    if(visitorsOnly)w.visitorsOnly=true;
+    else [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
     w.crops[0].growth=1;
     const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
       Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
       Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32]};
     for(const [kind,xs] of Object.entries(starts))for(const x of xs)creature(w,kind,x);
-    log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
-    log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
     initFamilies(w);
-    chapter(w,'The founding of Glenmoss','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    if(visitorsOnly){
+      log(w,'Glenmoss is open to MCP visitors.','home',w.houses[0]);
+      chapter(w,'An empty village','A cottage, garden and mine await the first visitors.','home',w.houses[0]);
+    }else{
+      log(w,'The village has begun work on a second cottage.','home',w.houses[1]);
+      log(w,'Pip planted wheat beside the apple grove.','leaf',w.crops[0]);
+      chapter(w,'The founding of Glenmoss','Rowan, Pip and Ash settled in the valley.','home',w.houses[0]);
+    }
     return initLanterns(w);
   }
   // The journal stores the rendered text, including in lives no longer on the map.
@@ -2990,7 +2996,7 @@ const Glenmoss = (() => {
     const plots=farmPlots(w);
     const gap=(key,stock)=>Math.max(0,projects.reduce((n,p)=>n+p[key],0)-stock);
     const people=w.actors.filter(p=>p.group==='person'&&!p.dead),tunnels=mineTunnels(w);
-    const {residents,visitors,residentCap}=population(people);
+    const {residents,visitors,residentCap}=population(w);
     return {
       stores:{food:w.food,wheat:w.grain,timber:w.wood,iron:w.mine.ore},
       shortages:{food:Math.max(0,9-w.food),timber:gap('timber',w.wood),iron:gap('iron',w.mine.ore)},
@@ -3009,7 +3015,7 @@ const Glenmoss = (() => {
       funeral:w.funeral?{name:w.funeral.name,x:w.funeral.x,phase:w.funeral.quiet?'mourning':'gathering'}:null,
       threats:{monsters:w.actors.filter(a=>a.group==='monster'&&!a.dead).length,
         fires:[...w.houses,...w.trees].filter(b=>b.fire).length,wounded:people.filter(p=>p.down).length},
-      residents:residents.length,visitors,residentCap
+      residents:residents.length,visitors,residentCap,visitorsOnly:w.visitorsOnly
     };
   }
   function chooseVisitor(w,a){
@@ -3973,7 +3979,7 @@ const Glenmoss = (() => {
     if(w.tick%100===0){
       // Births are independent of visitor places. Count any new baby
       // before deciding whether another settler can move in.
-      const {residents:people,residentCap}=population(w.actors);
+      const {residents:people,residentCap}=population(w);
       const space=people.length<residentCap;
       const homes=w.houses.filter(safeHome);
       const long=extended(w);
@@ -8322,7 +8328,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   function store(k,v){try{localStorage.setItem('glenmoss.'+k,JSON.stringify(v));return true}catch{return false}}
   const connected=!!document.body.dataset.connected;
   let popout=null,reloading=false;
-  let w=connected?Glenmoss.create():saved('world',null);
+  // The placeholder before the first server snapshot must also omit founders.
+  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):saved('world',null);
   if(w?.version===1)store('world.v1',w);
   if(w){
     w=Glenmoss.restore(w);
@@ -9138,6 +9145,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const homes=w.houses.filter(h=>h.build===10);
       title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
+      if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
+      if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
       const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
         p.conflict&&Glenmoss.claimText(p.conflict),
         'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
@@ -9167,7 +9176,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         row(l.name,lampStatus(l),'lantern',()=>p?follow(p):pointAt(l.x));
       }
       const residents=people().filter(p=>!p.agent);
-      title(residents.length+' villagers');
+      if(!w.visitorsOnly)title(residents.length+' villagers');
       for(const p of residents)row(identity(p),activity(p),p,()=>follow(p));
     }else if(tab==='Families'){
       const living=people().filter(p=>!p.agent).sort((a,b)=>a.generation-b.generation||b.age-a.age);
@@ -9187,7 +9196,10 @@ if(typeof module!=='undefined')module.exports=glideCamera;
           row(g.name+' · '+g.role,graveDetail(g),'memorial',()=>pointAt(g.x));
       }
       title('Family history');
-      if(!w.family.history.length)row('A new beginning','Courtships, weddings and births will appear here.','heart');
+      if(!w.family.history.length){
+        if(w.visitorsOnly)row('MCP visitors only','Visitors can work here, but only permanent residents start families.','home');
+        else row('A new beginning','Courtships, weddings and births will appear here.','heart');
+      }
       for(const e of w.family.history)row(e.msg,eventTime(e),e.icon,e.x===null?null:()=>pointAt(e.x));
     }else{
       for(let group of ['monster','animal']){

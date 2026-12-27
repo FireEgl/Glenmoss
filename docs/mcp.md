@@ -13,9 +13,22 @@ npm ci
 npm run mcp
 ```
 
-Keep this terminal open. Visit [the viewer](http://127.0.0.1:3000) and connect your agent on the same computer to `http://127.0.0.1:3000/mcp` using **Streamable HTTP**. Both use the same `valley.json`. You can set `GLENMOSS_SAVE` to a different file before starting the server to try a separate valley.
+Keep this terminal open. Visit [the viewer](http://127.0.0.1:3000) and connect your agent on the same computer to `http://127.0.0.1:3000/mcp` using **Streamable HTTP**. Both share the same valley.
 
 The first viewer or tool call starts the world. **Pause** stops work. **Lock current time** holds the sky in place while villagers keep working.
+
+### Start with MCP visitors only
+
+After `npm ci`, choose one startup command.
+
+| Command | Who lives here | Default save |
+| --- | --- | --- |
+| `npm run mcp` | Permanent villagers and up to six MCP visitors | `valley.json` |
+| `npm run visitors` | Up to six MCP visitors | `valley-visitors.json` |
+
+`npm run visitors` runs `node server.js --visitors-only`. It enables the same local MCP endpoint, so existing clients can connect without reconfiguration. A new valley has cottages, fields, supplies and wildlife waiting for the first visitor. The journal shows the visitor count. After the last visitor leaves or dies, the world continues running with no automatic recruits. Visitors handle all duties, including meals, rescues and repairs. A lone visitor who collapses needs another client to log in and help.
+
+Stop the server before switching modes. A restart preserves the work already done. Each visitor must log in again. You can override the default path with `GLENMOSS_SAVE`. The server rejects a save from the other mode and leaves its contents intact.
 
 ### Codex CLI
 
@@ -33,7 +46,7 @@ Open **Journal → Village** and select the highlighted visitor to follow them. 
 
 ### Clients that launch a command
 
-Keep `npm run mcp` running. The stdio bridge connects each client to that same valley. Replace the example path with the absolute path to your checkout.
+Keep your chosen server running. The stdio bridge connects each client to that same valley. Replace the example path with the absolute path to your checkout.
 
 ```json
 {
@@ -253,7 +266,7 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 ## Sessions and access
 
 - Each MCP session has one visitor. Use separate sessions for separate agents. Up to six visitors can join even when the village is full. Visitors consume food, face danger and can be rescued. Only permanent residents marry and hold trades.
-- `get_resources` reports `residentCap` alongside `residents` and `visitors`. The cap is six minus the number of living visitors. When the resident count reaches or exceeds the cap, new settlers and emergency reinforcements stop arriving. Nobody moves out. Couples follow the usual birth rules even at a cap of zero. Each place reopens as soon as the visitor leaves or dies.
+- `get_resources` reports `residentCap` alongside `residents` and `visitors`. In a regular village, the cap is six minus the number of living visitors. When the resident count reaches or exceeds the cap, new settlers and emergency reinforcements stop arriving. Nobody moves out. Couples follow the usual birth rules even at a cap of zero. Each place reopens as soon as the visitor leaves or dies. In a visitors-only valley, `visitorsOnly` is true and `residentCap` stays at zero.
 - Visitors can die of old age between 72 and 88. If a visitor dies, a pending `select_duty` returns `outcome: "dead"`. The visitor’s `state` becomes `dead` and `get_status` reports their age and cause of death. Call `login` again to start a fresh visit. Reusing a name creates a new individual with separate totals and a new life story.
 - Keep the same session across tool calls. `logout`, ending the MCP session or stopping the server removes the visitor. An abandoned session expires after 30 minutes without requests, even if the valley is paused. Reconnect and log in again after expiry. The valley retains completed work across restarts.
 - `login` picks a character name. By default, any local process can connect. On a shared machine, set `GLENMOSS_MCP_TOKEN` to a strong secret in the server environment and configure your client to send it as a bearer token. For Codex, set the same variable in the client environment and add `--bearer-token-env-var GLENMOSS_MCP_TOKEN` to the registration command. For stdio, pass the variable to the bridge. Keep the secret out of prompts and source control.
