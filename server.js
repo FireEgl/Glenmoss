@@ -27,8 +27,8 @@ const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();
 const page=bundle(!standalone,visitorsOnly);
 const filename=visitorsOnly?'valley-visitors.json':'valley.json';
 const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,filename));
-// Check the mode before advertising the endpoint or writing anything. The
-// world clock still starts on the first viewer request or MCP tool call.
+// Check the mode before advertising the endpoint or writing anything.
+// The first viewer request or MCP tool call loads the world.
 let saved;
 if(!standalone&&fs.existsSync(save)){
   try{saved=JSON.parse(fs.readFileSync(save,'utf8'))}catch{
@@ -48,6 +48,7 @@ function persist(){
     // A session can end without notice. Persist its work, never a visitor
     // that no client will be able to control after a restart.
     const snapshot={...w,actors:w.actors.filter(a=>!a.agent)};
+    if(snapshot.visitorsOnly)Glenmoss.setPaused(snapshot);
     fs.writeFileSync(save+'.new',JSON.stringify(snapshot));
     fs.renameSync(save+'.new',save);
   } catch(err){console.error('Unable to save',err.message)}
@@ -58,7 +59,9 @@ function advance(){
   Glenmoss.refreshSeason(w);
   if(!w.paused) fraction+=Math.min(3000,now-last)*w.speed;
   last=now;
-  while(fraction>=100){Glenmoss.tick(w);fraction-=100}
+  // The last visitor can die partway through a batch at high speed.
+  while(fraction>=100&&!w.paused){Glenmoss.tick(w);fraction-=100}
+  if(w.autoPaused)fraction=0;
 }
 function startWorld(){
   if(w)return;
@@ -113,7 +116,7 @@ const server=http.createServer((req,res)=>{
         if(timeLock!==null)Glenmoss.setTimeLock(w,timeLock==='true');
         const rate=Number(url.searchParams.get('speed'));
         if([1,2,5,10].includes(rate))w.speed=rate;
-        if(url.searchParams.has('paused'))w.paused=url.searchParams.get('paused')==='true';
+        if(url.searchParams.has('paused'))Glenmoss.setPaused(w,url.searchParams.get('paused')==='true');
         persist();
       }
       return send(200,'application/json',JSON.stringify(w));

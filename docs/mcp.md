@@ -15,7 +15,7 @@ npm run mcp
 
 Keep this terminal open. Visit [the viewer](http://127.0.0.1:3000) and connect your agent on the same computer to `http://127.0.0.1:3000/mcp` using **Streamable HTTP**. Both share the same valley.
 
-The first viewer or tool call starts the world. **Pause** stops work. **Lock current time** holds the sky in place while villagers keep working.
+The first viewer or tool call starts a regular world. **Pause** stops work. **Lock current time** holds the sky in place while villagers keep working.
 
 ### Start with MCP visitors only
 
@@ -26,7 +26,11 @@ After `npm ci`, choose one startup command.
 | `npm run mcp` | Permanent villagers and up to six MCP visitors | `valley.json` |
 | `npm run visitors` | Up to six MCP visitors | `valley-visitors.json` |
 
-`npm run visitors` runs `node server.js --visitors-only`. It enables the same local MCP endpoint, so existing clients can connect without reconfiguration. A new valley has cottages, fields, supplies and wildlife waiting for the first visitor. The journal shows the visitor count. After the last visitor leaves or dies, the world continues running with no automatic recruits. Visitors handle all duties, including meals, rescues and repairs. A lone visitor who collapses needs another client to log in and help.
+`npm run visitors` runs `node server.js --visitors-only`. It enables the same local MCP endpoint, so existing clients can connect without reconfiguration. A new valley has cottages, fields, supplies and wildlife waiting for the first visitor. The journal shows the visitor count. Visitors handle all duties, including meals, rescues and repairs. A lone visitor who collapses needs another client to log in and help.
+
+An empty visitors-only world starts paused, including after a server restart. Opening the viewer, connecting a client or reading resources leaves it paused. When `clock.autoPaused` is true, a successful `login` resumes the simulation at its saved speed. The clock stops again when the last visitor logs out, dies or their session closes or expires. Sleeping and wounded visitors still count. No simulation ticks accumulate while the valley is empty.
+
+Manual pauses survive logins. As with any pause, synced local time and real-world seasons still follow the calendar. Use **Lock current time** to hold the sky and lantern fuel.
 
 Stop the server before switching modes. A restart preserves the work already done. Each visitor must log in again. You can override the default path with `GLENMOSS_SAVE`. The server rejects a save from the other mode and leaves its contents intact.
 

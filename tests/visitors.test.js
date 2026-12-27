@@ -42,18 +42,47 @@ test('a visitors-only valley stays empty between visits even after a death',()=>
   w.food=60;
   for(const h of w.houses)h.build=10;
   run(w,1200);
+  assert.equal(w.tick,0);
   assert.equal(v.resources(w).residents,0);
   const a=v.joinVillage(w,'Sky');
+  run(w,1200);
+  assert.equal(w.tick,1200);
+  assert.equal(v.resources(w).residents,0);
   a.age=a.lifespan-1;
   a.birthday=w.tick+10-a.lifespan*yearTicks;
   run(w,10);
   assert.ok(a.dead);
+  assert.ok(w.paused&&w.autoPaused);
   const saved=v.restore(JSON.parse(JSON.stringify(w)));
   run(saved,1200);
+  assert.equal(saved.tick,1210);
   assert.equal(v.resources(saved).residentCap,0);
   assert.ok(!saved.actors.some(p=>p.group==='person'));
   assert.equal(saved.family.nextAid,undefined);
   assert.ok(v.joinVillage(saved,'Nova').agent);
+  run(saved,1200);
+  assert.equal(saved.tick,2410);
+  assert.equal(v.resources(saved).residents,0);
+});
+
+test('old visitors-only saves wait for a login and manual pauses survive a change of visitors',()=>{
+  const w=v.create(12,{visitorsOnly:true});
+  delete w.autoPaused;
+  w.paused=false;
+  v.restore(w);
+  assert.ok(w.paused&&w.autoPaused);
+  const first=v.joinVillage(w,'Briar');
+  v.setPaused(w,true);
+  v.leaveVillage(w,first);
+  const second=v.joinVillage(w,'Cloud');
+  assert.ok(w.paused&&!w.autoPaused);
+  v.setPaused(w,false);
+  second.down=100;
+  run(w,10);
+  assert.equal(w.tick,10);
+  assert.equal(w.paused,false);
+  v.leaveVillage(w,second);
+  assert.ok(w.paused&&w.autoPaused);
 });
 
 test('each visitor holds one settler place without displacing anyone already in the valley',()=>{

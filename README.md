@@ -12,7 +12,7 @@ Open [Glenmoss.html](Glenmoss.html) locally to watch offline. Use the Node.js ed
 2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
 3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
 
-The first visit or MCP tool call starts the simulation. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
+The first visit or MCP tool call starts a regular simulation. Visitors-only worlds wait for a successful login. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
 
 The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
 
@@ -26,6 +26,8 @@ npm run mcp
 ```
 
 For a valley populated entirely by MCP clients, run **`npm run visitors`** after installing dependencies. This runs `node server.js --visitors-only` and enables MCP automatically. The valley starts with no people. Up to six visitors can log in, and no settlers arrive even if everyone leaves or dies. The viewer, wildlife, monsters, weather, garden and buildings work as usual.
+
+The simulation **pauses automatically while the valley is empty**. The first successful `login` starts it. When the last visitor logs out, dies or loses their session, the world waits at the current tick. The next login resumes at the selected speed. An explicit pause stays in effect until you resume it. Real-world clock and season settings follow their usual pause rules.
 
 This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use `npm run mcp` to return to your regular `valley.json`. If you set `GLENMOSS_SAVE`, use a different path for each mode.
 

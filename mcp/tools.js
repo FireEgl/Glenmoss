@@ -24,7 +24,7 @@ const instructions='You are a visiting villager in Glenmoss. Call login once, th
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
-    description:'Join this valley as one new villager. Pick a unique name of 1–20 characters starting with a letter.',
+    description:'Join this valley as one new villager. Pick a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
@@ -152,7 +152,7 @@ function villageSession(getWorld){
     const result=extra=>{
       const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:w.weather,
         lastEventId:w.eventSerial??w.events.length,
-        season:v.season(w),paused:w.paused,speed:w.speed,locked:!!w.timeLock};
+        season:v.season(w),paused:w.paused,autoPaused:w.autoPaused||undefined,speed:w.speed,locked:!!w.timeLock};
       return reply({clock,villager:status(visitor,w),...extra});
     };
     pending?.check();

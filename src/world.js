@@ -786,6 +786,14 @@ const Glenmoss = (() => {
     a.action=side<0?'Arriving from the west':'Arriving from the east';
     return a;
   }
+  // A login releases only the pause caused by an empty visitors-only valley.
+  // Recheck live actors on roster changes, including after loading a save.
+  function setPaused(w,manual=w.paused&&!w.autoPaused){
+    w.paused=manual;
+    if(!w.visitorsOnly)return;
+    w.autoPaused=!manual&&!w.actors.some(p=>p.agent&&!p.dead);
+    if(w.autoPaused)w.paused=true;
+  }
   function joinVillage(w,name){
     const side=w.next%2?1:-1;
     const a=enter(w,settler(w,side*edge,5),side,side*edge);
@@ -795,6 +803,7 @@ const Glenmoss = (() => {
     a.route=newRoute(w,a);
     Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,duty:'sleep',
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
+    if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
     rollDay(w);tally(w,a);
     log(w,name+' is joining the village from the '+(side<0?'west.':'east.'),'home',a);
@@ -805,6 +814,7 @@ const Glenmoss = (() => {
     rollDay(w);
     closeRow(w,a,'left');
     w.actors=w.actors.filter(p=>p!==a);
+    if(w.visitorsOnly)setPaused(w);
     log(w,a.kind+' left Glenmoss.','home',a);
     updateClaims(w);
   }
@@ -1137,7 +1147,7 @@ const Glenmoss = (() => {
     for(const [x,type,count] of [[-98,'Wheat',5],[68,'Carrot',3],[90,'Pumpkin',2],[-366,'Tomato',2],[303,'Wheat',2],[242,'Tomato',2]]){
       for(let j=0;j<count;j++)w.crops.push({x:x+j*7,id:w.next++,type,growth:.4+.59*rand(w),water:.42+rand(w)*.5});
     }
-    if(visitorsOnly)w.visitorsOnly=true;
+    if(visitorsOnly){w.visitorsOnly=true;setPaused(w)}
     else [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
     w.crops[0].growth=1;
     const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
@@ -1175,6 +1185,7 @@ const Glenmoss = (() => {
   }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
@@ -3413,6 +3424,7 @@ const Glenmoss = (() => {
     }
   }
   function tick(w) {
+    if(w.visitorsOnly&&w.paused)return;
     if(!w.daily)rollDay(w);
     const night=dark(w),before=season(w);w.tick++;
     if(day(w)!==w.daily.day)rollDay(w);
@@ -3452,6 +3464,7 @@ const Glenmoss = (() => {
     }
     w.actors=w.actors.filter(a=>!a.dead);
     if(w.actors.some(p=>p.agent))updateClaims(w);
+    else if(w.visitorsOnly)setPaused(w);
     for(const a of w.actors)if(a.group==='person'&&!w.daily.rows[a.id])tally(w,a);
     discoverBodies(w);
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
@@ -3459,6 +3472,6 @@ const Glenmoss = (() => {
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     restLoss,cottagePercent,villagerSignal,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,reservedMeals,
-    create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
+    create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

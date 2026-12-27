@@ -164,16 +164,20 @@ test('visitors-only startup enables MCP and restarts without founders or disconn
   assert.match(html,/<body data-connected="yes" data-visitors-only>/);
   const first=await server.snapshot();
   assert.ok(first.visitorsOnly);
+  assert.ok(first.paused&&first.autoPaused);
+  assert.equal(first.tick,0);
   assert.ok(!first.actors.some(p=>p.group==='person'));
   assert.ok(first.actors.some(p=>p.group==='animal'));
   assert.doesNotMatch(JSON.stringify([first.events,first.family]),/Rowan|Pip|Ash/);
   const client=await connect(t,server.url);
   const res=await client.call('get_resources');
   assert.equal(res.visitorsOnly,true);
+  assert.ok(res.clock.paused&&res.clock.autoPaused);
   assert.equal(res.residentCap,0);
   assert.equal(res.residents,0);
   const login=await client.call('login',{name:'Juniper'});
   assert.equal(login.villager.state,'arriving');
+  assert.equal(login.clock.paused,false);
   assert.equal((await client.call('get_resources')).visitors,1);
   await fetch(server.url+'/world?paused=true&speed=5',{method:'POST',headers:{'X-Glenmoss':'watch'}});
   await server.stop();
@@ -181,13 +185,59 @@ test('visitors-only startup enables MCP and restarts without founders or disconn
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const resumed=await again.snapshot();
   assert.ok(resumed.paused&&resumed.visitorsOnly);
+  assert.equal(resumed.autoPaused,false);
   assert.equal(resumed.speed,5);
   assert.ok(!resumed.actors.some(p=>p.group==='person'));
   assert.ok(resumed.events.some(e=>e.msg.includes('Juniper')));
   const second=await connect(t,again.url);
-  await second.call('login',{name:'Juniper'});
+  const rejoined=await second.call('login',{name:'Juniper'});
+  assert.ok(rejoined.clock.paused,'login preserves an explicit pause across restarts');
   await second.call('logout');
   assert.equal((await second.call('get_resources')).residentCap,0);
+});
+
+test('only live logins run a visitors-only server, including at 10× and after a restart',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-clock-'));
+  const save=path.join(dir,'valley-visitors.json');
+  const server=await launchValley(t,save,['--visitors-only']);
+  const a=await connect(t,server.url),b=await connect(t,server.url);
+  const controls=async query=>(await fetch(server.url+'/world?'+query,
+    {method:'POST',headers:{'X-Glenmoss':'watch'}})).json();
+  const empty=await controls('speed=10&paused=false');
+  assert.ok(empty.autoPaused&&empty.paused);
+  await a.call('login',{name:'Frog'},true);
+  await b.call('list_duties');
+  await delay(180);
+  assert.deepEqual(await server.snapshot(),empty);
+  const joined=await a.call('login',{name:'Cress'});
+  assert.equal(joined.clock.tick,0);
+  assert.equal(joined.clock.paused,false);
+  await b.call('login',{name:'Pearl'});
+  const oneLeft=await a.call('logout');
+  assert.equal(oneLeft.clock.paused,false);
+  await delay(180);
+  assert.ok((await server.snapshot()).tick>oneLeft.clock.tick);
+  await b.close();
+  const held=await server.snapshot();
+  assert.ok(held.paused&&held.autoPaused);
+  await delay(180);
+  assert.deepEqual(await server.snapshot(),held);
+  const back=await a.call('login',{name:'Cress'});
+  assert.equal(back.clock.tick,held.tick);
+  assert.equal(back.clock.paused,false);
+  const out=await a.call('logout');
+  assert.ok(out.clock.paused&&out.clock.autoPaused);
+  await a.call('login',{name:'Cress'});
+  await server.stop();
+  const restart=await launchValley(t,save,['--visitors-only']);
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const waiting=await restart.snapshot();
+  assert.ok(waiting.paused&&waiting.autoPaused);
+  const c=await connect(t,restart.url);
+  const start=await c.call('login',{name:'Cress'});
+  assert.equal(start.clock.tick,waiting.tick);
+  assert.equal(start.clock.speed,10);
+  assert.equal(start.clock.paused,false);
 });
 
 test('visitors-only startup cannot overwrite a regular village or bypass loopback restrictions',t=>{
@@ -381,8 +431,9 @@ test('a client can observe incidents without waking, then choose rescue and fire
   assert.ok(tree.soakedUntil>w.tick);
 });
 
-test('a dead visitor can rejoin and abandoned HTTP sessions release their workers',async t=>{
-  const w=v.create(121);
+for(const visitorsOnly of [false,true])test('death and session expiry release a visitor in '+
+  (visitorsOnly?'a visitors-only valley':'a regular valley'),async t=>{
+  const w=v.create(121,{visitorsOnly});
   const server=http.createServer(endpoint(()=>w,{token,idleMs:600}));
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -390,18 +441,22 @@ test('a dead visitor can rejoin and abandoned HTTP sessions release their worker
   const a=await connect(t,'http://127.0.0.1:'+server.address().port);
   await a.call('login',{name:'Quill'});
   const p=w.actors.find(a=>a.agent);
+  assert.equal(w.paused,false);
   p.down=1;p.life=0;
   v.tick(w);
   assert.equal((await a.call('get_status')).villager.state,'dead');
-  assert.equal((await a.call('get_resources')).residentCap,6);
+  assert.equal(w.paused,visitorsOnly);
+  assert.equal((await a.call('get_resources')).residentCap,visitorsOnly?0:6);
   assert.equal((await a.call('list_duties')).duties.length,19);
   await a.call('select_duty',{duty:'sleep'},true);
   await a.call('login',{name:'Quill'});
   assert.ok(w.actors.some(b=>b.agent&&b.id!==p.id));
-  assert.equal(v.resources(w).residentCap,5);
+  assert.equal(w.paused,false);
+  assert.equal(v.resources(w).residentCap,visitorsOnly?0:5);
   for(let i=0;i<40&&w.actors.some(a=>a.agent);i++)await delay(50);
   assert.ok(!w.actors.some(a=>a.agent));
-  assert.equal(v.resources(w).residentCap,6);
+  assert.equal(v.resources(w).residentCap,visitorsOnly?0:6);
+  assert.equal(w.paused,visitorsOnly);
 });
 
 async function manualValley(t){

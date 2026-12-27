@@ -35,7 +35,7 @@
   $$('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)));
   function setButton(b,k,text,key){
     if(b.dataset.icon!==k){b.innerHTML=icon(k);b.dataset.icon=k}
-    b.setAttribute('aria-label',text);b.title=text+' ('+key+')';
+    b.setAttribute('aria-label',text);b.title=key?text+' ('+key+')':text;
   }
   function pixels(canvas,rows,colors){
     const c=canvas.getContext('2d');
@@ -214,7 +214,7 @@
       const gap=fresh.tick-w.tick;
       if(audio&&!muted&&ready&&!document.hidden&&!command&&!w.paused&&!fresh.paused&&
          fresh.speed===w.speed&&gap>0&&gap*Glenmoss.step/w.speed<=.2){
-        while(w.tick+1<fresh.tick){
+        while(!w.paused&&w.tick+1<fresh.tick){
           Glenmoss.tick(w);
           audio.step(w,cam,viewWidth,(fresh.tick-w.tick)*Glenmoss.step/w.speed);
         }
@@ -229,6 +229,7 @@
       syncInterval=visitorPlayback?(fresh.paused?250:Math.max(50,100/fresh.speed)):
         response.headers.has('X-Glenmoss-MCP')?500:4000;
       const joined=guests.filter(a=>!w.actors.some(p=>p.agent&&p.id===a.id));
+      if(fresh.autoPaused&&(!ready||!w.autoPaused))note('Paused · Waiting for an MCP visitor',4500);
       if(ready&&joined.length){
         const who=joined.length===1?joined[0].kind:joined.length+' AI villagers';
         note(who+' joined · Follow in Journal → Village',4500);
@@ -253,7 +254,9 @@
     }
   }
   function change(settings){
-    Object.assign(w,settings);update();dirty=true;
+    Object.assign(w,settings);
+    if('paused' in settings)Glenmoss.setPaused(w,settings.paused);
+    update();dirty=true;
     if(connected)sync(settings);else persist();
   }
   const clockLock=$('#clockLock'),timeLock=$('#timeLock');
@@ -771,7 +774,7 @@
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
-    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
+    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
@@ -789,7 +792,10 @@
         w.localClock?current+' · '+source:'3m 36s per day at 1×';
       $('#time').title=locked?'Time locked':w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
-      setButton($('#pause'),w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
+      const pause=$('#pause');
+      pause.disabled=!!w.autoPaused;
+      if(w.autoPaused)setButton(pause,'play','Paused until an MCP visitor logs in');
+      else setButton(pause,w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));
     }
     if(following){
