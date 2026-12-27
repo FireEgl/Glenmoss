@@ -234,7 +234,11 @@ Compare both with `estimatedSeconds` directly. All three already use real second
 
 Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 
-Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order, even after a long nap. When either timer reaches zero, `villager.state` becomes `incapacitated`. The response includes `cause` and a separate rescue deadline, `secondsLeft`, at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
+Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order, even after a long nap. If the hunger timer might expire on the way to bed, order supper first.
+
+Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
+
+When a visitor collapses, `villager.state` becomes `incapacitated`. The response includes `cause` and a separate rescue deadline, `secondsLeft`, at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
 
 Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. A meal can start when `food > reservedForAid`. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. No food leaves stores until someone consumes it.
 

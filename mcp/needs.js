@@ -1,5 +1,5 @@
 'use strict';
-const {step,restLoss,hungerGain}=require('../src/work');
+const {step,restLoss,hungerGain,unassistedRest}=require('../src/work');
 
 // Like duty estimates, report real seconds at the selected speed, excluding
 // pauses. Only a simulation tick can cause collapse. Ignore floating-point
@@ -11,7 +11,7 @@ function needs(w,a){
     return Math.round(ticks*step*100/w.speed)/100;
   }
   return {
-    secondsUntilExhaustion:seconds(a.rest,restLoss),
+    secondsUntilExhaustion:seconds(unassistedRest(a),restLoss),
     secondsUntilStarvation:seconds(100-a.hunger,hungerGain)
   };
 }

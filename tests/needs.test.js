@@ -2,6 +2,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {unassistedRest,restGain}=require('../src/work');
+const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 
 function quiet(){
@@ -73,11 +75,176 @@ test('an older miner saves enough energy to come back from a deep drive',()=>{
   assert.equal(p.task.index,w.mine.drives.length-1);
 });
 
+test('a tired ranger puts the hunt on hold, wakes for danger and returns to the same kill',()=>{
+  const w=quiet(),r=w.actors[2],home=w.houses[0];
+  w.actors=[r];w.food=7;w.timeLock.seconds=0;
+  v.setSeasonMode(w,'north',new Date('2030-01-01T00:00:00Z'));
+  const meat={job:'collect',x:405,label:'Gathering meat',amount:2,work:4};
+  Object.assign(r,{x:home.x+20,hunger:0,rest:v.restMax/4,task:meat});
+  v.tick(w);
+  assert.equal(r.action,'Heading home to sleep');
+  assert.equal(r.goal,home.x);
+  run(w,20);
+  assert.ok(r.inside&&r.napping);
+  assert.equal(r.task,meat);
+  assert.equal(meat.work,4);
+  const foe=monster(w);
+  foe.x=r.x+70;w.actors.push(foe);
+  v.tick(w);
+  assert.equal(r.action,'Defending the village');
+  assert.equal(r.shot,w.tick);
+  assert.ok(!r.inside);
+  w.actors=[r];w.arrows=[];
+  v.tick(w);
+  assert.ok(r.inside&&r.napping);
+  assert.equal(w.food,7);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    const guard=world.actors[0];
+    for(let i=0;i<1600&&!guard.load;i++)v.tick(world);
+    assert.equal(guard.load,'meat');
+    assert.ok(Math.abs(guard.x-meat.x)<=3);
+    assert.equal(world.food,7);
+    for(let i=0;i<600&&guard.load;i++)v.tick(world);
+    assert.equal(world.food,9);
+    assert.ok(!guard.down);
+  }
+  assert.deepEqual(copy,w);
+});
+
+test('a ranger diverted across the valley brings meat to the nearest safe bed before sleeping',()=>{
+  const w=quiet(),r=w.actors[2],near=w.houses[1];
+  w.actors=[r];near.build=10;
+  Object.assign(r,{x:near.x+60,rest:v.restMax/4,hunger:0,load:'meat',cargo:{amount:4,grain:0},
+    task:{job:'deliver',x:w.houses[0].x,label:'Bringing meat home'}});
+  v.tick(w);
+  assert.equal(r.goal,near.x);
+  assert.equal(w.food,10);
+  assert.equal(r.load,'meat');
+  run(w,40);
+  assert.ok(r.inside&&r.napping&&!r.cargo);
+  assert.ok(Math.abs(r.x-near.x)<=3);
+  assert.equal(w.food,14);
+  run(w,100);
+  assert.equal(w.food,14);
+});
+
+for(const visitor of [false,true]){
+  const who=visitor?'a visitor':'a resident';
+  function journey(){
+    const w=quiet(),p=visitor?v.joinVillage(w,'Nim'):w.actors[0];
+    w.actors=[p];delete p.travel;
+    p.x=w.houses[0].x+140;p.rest=v.restLoss*2;p.hunger=0;
+    return {w,p};
+  }
+  test(who+' gets exactly enough stamina to reach bed, including after a reload',()=>{
+    const {w,p}=journey();
+    run(w,15);
+    assert.ok(p.move&&!p.down&&!p.inside);
+    assert.ok(p.rest>0&&p.rest<v.restMax/10);
+    assert.equal(unassistedRest(p),0);
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    for(const world of [w,copy]){
+      const a=world.actors[0],door=world.houses[0].x;
+      const remaining=Math.round(a.rest/v.restLoss),start=world.tick;
+      for(let i=0;i<120&&!a.inside;i++){
+        const x=a.x,energy=a.rest;
+        v.tick(world);
+        assert.ok(!a.down&&Math.abs(a.x-x)<=2.21);
+        if(!a.inside)assert.ok(a.rest>0&&Math.abs(energy-a.rest-v.restLoss)<1e-8);
+      }
+      assert.ok(a.inside&&Math.abs(a.x-door)<=3);
+      assert.equal(world.tick-start,remaining);
+      assert.equal(a.rest,restGain);
+      assert.equal(world.stats.injuries,0);
+    }
+    assert.deepEqual(copy,w);
+  });
+
+  test(who+' can reach the door hungry but still needs food',()=>{
+    const {w,p}=journey();
+    p.hunger=99.99;
+    run(w,20);
+    assert.equal(p.hunger,100);
+    assert.ok(!p.down&&p.move);
+    for(let i=0;i<100&&!p.down&&!p.inside;i++)v.tick(w);
+    assert.ok(Math.abs(p.x-w.houses[0].x)<=3);
+    if(visitor){
+      assert.equal(p.downCause,'hunger');
+      assert.equal(w.food,10);
+    }else{
+      assert.ok(p.inside&&!p.down);
+      assert.equal(w.food,9);
+    }
+  });
+
+  test(who+' loses protection if the last safe cottage is breached, unfinished or burning',()=>{
+    for(const damage of [{health:5},{build:9},{fire:50}]){
+      const {w,p}=journey();
+      run(w,4);
+      assert.ok(!p.down&&p.rest>0);
+      Object.assign(w.houses[0],damage);
+      v.tick(w);
+      assert.equal(p.downCause,'exhaustion');
+    }
+  });
+}
+
+test('a slower visitor can reroute to another intact cottage without gaining visible rest',()=>{
+  const w=quiet(),a=v.joinVillage(w,'Ashby'),[first,second]=w.houses;
+  delete a.travel;w.actors=[a];
+  Object.assign(a,{x:first.x-45,age:69,birthday:-69*240-230,lifespan:90,rest:v.restLoss});
+  run(w,4);
+  const short=a.rest;
+  first.fire=30;second.build=10;
+  v.tick(w);
+  assert.equal(a.goal,second.x);
+  assert.ok(a.rest>short);
+  assert.equal(unassistedRest(a),0);
+  const left=Math.round(a.rest/v.restLoss);
+  run(w,left-1);
+  assert.ok(!a.down&&!a.inside&&a.age>69);
+  assert.equal(a.rest,v.restLoss);
+  assert.equal(unassistedRest(a),0);
+  v.tick(w);
+  assert.ok(a.inside&&Math.abs(a.x-second.x)<=3);
+  assert.equal(unassistedRest(a),restGain);
+});
+
+test('a visitor cannot bank extra stamina by changing duties or lose existing energy',()=>{
+  const w=quiet(),a=v.joinVillage(w,'Briar');
+  w.actors=[a];delete a.travel;a.x=400;
+  for(const initial of [v.restMax,30]){
+    const before=a.x;
+    a.rest=initial;
+    v.selectDuty(w,a,'sleep');
+    v.tick(w);
+    assert.ok(a.x<before);
+    if(initial===v.restMax)assert.equal(a.rest,initial-v.restLoss);
+    else assert.ok(a.rest>initial);
+    v.selectDuty(w,a,'guard');
+    assert.equal(a.rest,initial-v.restLoss);
+  }
+});
+
+test('answering an alarm ends the protected walk even when the ranger was already napping',()=>{
+  const w=quiet(),r=w.actors[2],foe=monster(w);
+  w.actors=[r];r.rest=v.restLoss;r.x=50;
+  v.tick(w);
+  assert.ok(!r.down&&r.napping&&r.move);
+  foe.x=120;w.actors.push(foe);
+  v.tick(w);
+  assert.equal(r.downCause,'exhaustion');
+});
+
 for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
   test((agent?'a visitor':'a resident')+' down from '+cause+' needs hands-on aid',()=>{
     const w=quiet(),[resident,helper]=w.actors;
     const p=agent?v.joinVillage(w,'Nim'):resident;
     w.actors=[p];p.x=50;delete p.travel;
+    // A patrol or arrival at a cottage is not a trip to bed.
+    if(agent)v.selectDuty(w,p,'guard');
+    else p.travel=w.houses[0].x;
     if(cause==='hunger'){w.food=0;p.hunger=99.99}
     else p.rest=v.restLoss;
     v.tick(w);

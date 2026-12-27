@@ -395,6 +395,34 @@ test('visitor time left uses the duty clock, including pauses, shelter and the l
   assert.equal(down.cause,'hunger');
 });
 
+test('MCP keeps walking stamina out of status, duties and resources and removes it on reassignment',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Hazel');
+  a.x=w.houses[0].x+115;a.rest=10*v.restLoss;
+  await call('select_duty',{duty:'guard',wait:false});
+  await call('select_duty',{duty:'sleep',wait:false});
+  run(5);
+  assert.equal((await call('get_status')).villager.secondsUntilExhaustion,.5);
+  run(15);
+  const walking=(await call('get_status')).villager;
+  assert.equal(walking.state,'outside');
+  assert.ok(a.rest>0);
+  assert.equal(walking.secondsUntilExhaustion,0);
+  for(const name of ['list_duties','get_resources']){
+    const {villager}=await call(name);
+    assert.equal(villager.secondsUntilExhaustion,0);
+    assert.ok(!('bedWalk' in villager));
+  }
+  assert.equal(walking.sleeping,false);
+  assert.equal(walking.task,'sleep');
+  await call('select_duty',{duty:'guard',wait:false});
+  assert.equal((await call('get_status')).villager.secondsUntilExhaustion,0);
+  run(1);
+  const stopped=(await call('get_status')).villager;
+  assert.equal(stopped.state,'incapacitated');
+  assert.equal(stopped.cause,'exhaustion');
+});
+
 test('select_duty waits for delivery, keeps status available and observes full rest only once',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Juniper');

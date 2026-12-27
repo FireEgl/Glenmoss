@@ -60,7 +60,7 @@ const tools={
     description:'Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
-      'Zero means collapse and rescue is needed. If dead, login again.',
+      'Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. If dead, login again.',
     readOnly:true
   },
   logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}

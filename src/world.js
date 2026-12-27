@@ -682,8 +682,7 @@ const Glenmoss = (() => {
     }
     if(house&&(a.age<2||dark(w)||wet(w)||meal)){
       a.action='Going home';
-      if(walk(a,house.x,19,3)){
-        hideIn(w,a);
+      if(enterCottage(w,a,house,19,a.age<2||dark(w))){
         if(a.age<2)a.action='Sleeping in cottage '+(house.style+1);
         else if(meal)a.action='Eating at home';
       }
@@ -2045,9 +2044,32 @@ const Glenmoss = (() => {
   const mealAvailable=w=>w.food>0&&w.food>reservedMeals(w);
   const supperTask=home=>({job:'eat',x:home?.x??220,label:'Eating supper'});
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
-  function sleepAt(w,a,home){
-    if(!walk(a,home.x,speed.home,3))return false;
+  function endBedWalk(a){
+    if(!a.bedWalk)return;
+    a.rest=a.bedWalk.unassisted;
+    delete a.bedWalk;
+  }
+  // Recheck the remaining distance after each step. Store ordinary stamina
+  // separately so the walking allowance cannot carry over to another job.
+  function enterCottage(w,a,home,pace,toSleep){
+    const reach=3;
+    if(!walk(a,home.x,pace,reach)){
+      if(toSleep){
+        const remaining=Math.max(0,Math.abs(home.x-a.x)-reach);
+        // Count this step and the tick to enter, plus future walking ticks.
+        const needed=(2+Work.travelTicks(w,a,remaining,pace,1))*restLoss;
+        if(a.rest<needed||a.hunger>=100){
+          a.bedWalk={unassisted:Work.afterAwake(a.rest)};
+          a.rest=Math.max(a.rest,needed);
+        }
+      }
+      return false;
+    }
     hideIn(w,a);
+    return true;
+  }
+  function sleepAt(w,a,home){
+    if(!enterCottage(w,a,home,speed.home,true))return false;
     a.action='Sleeping in cottage '+(home.style+1);
     return true;
   }
@@ -2201,6 +2223,7 @@ const Glenmoss = (() => {
   function selectDuty(w,a,duty){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
     if(a.duty===duty)return true;
+    endBedWalk(a);
     if(a.bed)leaveBed(a);
     delete a.order;delete a.ticket;delete a.conflict;
     if(duty==='mine')a.ticket=w.nextTicket=(w.nextTicket||0)+1;
@@ -2759,6 +2782,7 @@ const Glenmoss = (() => {
   const woundTicks=45/step,aidTicks=workTicks.aid;
   const woundStatus=p=>(p.downCause?'Collapsed from '+p.downCause:'Wounded')+' · '+Math.ceil(p.down*step)+'s left';
   function knockDown(w,a,cause){
+    endBedWalk(a);
     if(a.depth&&a.task?.job==='mine')a.mineIndex=a.task.index;
     if(a.life>0)tally(w,a).hpLost+=a.life;
     a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
@@ -2882,27 +2906,37 @@ const Glenmoss = (() => {
     if(!a.depth)delete a.mineIndex;
   }
   function residentSleep(w,a,home){
-    if(a.travel!==undefined||a.cargo||a.task?.job==='collect'||w.court?.pair.includes(a.id))return false;
-    // Allow enough energy to reach the door, including a slower elderly walk.
+    if(a.travel!==undefined||w.court?.pair.includes(a.id))return false;
+    const ranger=a.style===3,collecting=a.task?.job==='collect';
+    if(!ranger&&(a.cargo||collecting))return false;
+    // A fight can pull a ranger across the valley in the middle of a hunt.
+    // Use the lull to rest with 60 seconds in reserve, plus the walk home.
+    // An alarm still takes priority over this routine on every tick.
+    const reserve=ranger?restMax/4:restMax*.15;
     const trip=home?Math.abs(a.x-home.x)/(Work.personSpeed(a.age,speed.home)*step):0;
-    if(!a.napping&&a.rest>restMax*.15+trip*restLoss)return false;
+    if(!a.napping&&a.rest>reserve+trip*restLoss)return false;
     if(!home){
       // A settlement with no roof still needs someone awake to rebuild.
       // Short outdoor naps provide no protection against attacks or fire.
       if(scorched(w,a.x))return false;
       // Let a hungry villager finish one meal without alternating between
       // supper and a nap as the rest meter crosses the wake-up threshold.
-      if(a.hunger>65&&mealAvailable(w)){
+      if(!collecting&&!a.cargo&&a.hunger>65&&mealAvailable(w)){
         const trip=Math.ceil(Math.abs(220-a.x)/(15*walkingPace(a.age)*step));
         const eaten=a.task?.job==='eat'?a.task.work||0:0;
         if(a.rest>(trip+workTicks.eat-eaten+3)*restLoss){delete a.napping;return false}
       }
-      a.camping=true;a.napping=true;a.move=false;a.task=null;a.wait=0;
-      a.action='Napping outdoors';
-      return true;
     }
-    a.napping=true;a.task=null;a.wait=0;a.action='Heading home to sleep';
-    sleepAt(w,a,home);
+    // Keep the kill at its original position until the ranger returns.
+    // A load already in hand is deposited by hideIn at the nearest safe door.
+    if(!collecting)a.task=null;
+    a.napping=true;a.wait=0;
+    if(home){
+      a.action='Heading home to sleep';
+      sleepAt(w,a,home);
+    }else{
+      a.camping=true;a.move=false;a.action='Napping outdoors';
+    }
     return true;
   }
   // Only residents interrupt work on their own initiative for a festival,
@@ -2983,7 +3017,7 @@ const Glenmoss = (() => {
       a.action='Heading indoors';
       if(a.task?.job!=='collect')a.task=null;
       a.wait=0;
-      if(walk(a,home.x,speed.home,3))hideIn(w,a);
+      enterCottage(w,a,home,speed.home,dark(w));
       return;
     }
     if(guard&&foe){
@@ -3293,15 +3327,19 @@ const Glenmoss = (() => {
       w.nextAttack=w.tick;
     }
   }
+  function collapseFromNeeds(w,a){
+    // Walking to bed supplies stamina only. Check unmet hunger at the
+    // door or as soon as the walk stops.
+    if(a.rest>0&&(a.hunger<100||a.bedWalk))return false;
+    knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
+    return true;
+  }
   function updateNeeds(w,a){
     if(a.down||a.dead)return;
     const sleeping=a.camping||a.inside&&!a.fear&&(a.task?.job==='sleep'||a.napping||a.age<2||dark(w));
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
-    if(a.hunger>=100||!a.rest){
-      knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
-      return;
-    }
+    if(collapseFromNeeds(w,a))return;
     if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.rested&&a.task.work>=minNap&&a.rest===restMax){
       // Record full rest once per order. Only the client ends this duty.
       a.rested=true;
@@ -3330,11 +3368,11 @@ const Glenmoss = (() => {
       if(a.born&&w.tick-a.born>760)delete a.born;
       a.wait-=step;a.cd-=step;a.hidden=false;
       if(a.group==='person'){
-        if(!a.down){
-          if(a.hunger>=100||a.rest===0)
-            knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
-          else a.hunger=Work.hungerAfter(a.hunger);
-        }
+        if(a.bedWalk&&!w.houses.some(safeHome))endBedWalk(a);
+        if(!a.down&&!collapseFromNeeds(w,a))a.hunger=Work.hungerAfter(a.hunger);
+        // The worker renews the walking allowance only for another step
+        // toward an intact cottage, including after a mid-trip reload.
+        endBedWalk(a);
         worker(w,a);
         updateNeeds(w,a);
       }

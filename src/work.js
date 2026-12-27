@@ -7,6 +7,8 @@ const GlenmossWork=(()=>{
   const restMax=1440,awakeSeconds=240,sleepSeconds=72,mealSeconds=300;
   const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
   const hungerGain=100/(mealSeconds/step);
+  // Only ordinary rest is available for other work or shown in a meter.
+  const unassistedRest=a=>a.bedWalk?.unassisted??a.rest;
   // A third of a hunger point per second and fractional energy use can
   // otherwise leave a sliver at a threshold and delay collapse by a tick.
   function afterAwake(rest,ticks=1){
@@ -92,7 +94,7 @@ const GlenmossWork=(()=>{
     return ticks+workTicks.deliver;
   }
   return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
-    hungerGain,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+    hungerGain,unassistedRest,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,walkTicks,travelTicks};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWork;

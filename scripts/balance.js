@@ -20,7 +20,7 @@ for(let i=0;i<(selected?.length??+seeds);i++){
     if(winter)v.setSeasonMode(w,'north',start);
     if(!synced)v.setTimeLock(w,true,start);
   }
-  let empty=0,exposed=0,homes=0,population=0,hungerCollapses=0;
+  let empty=0,exposed=0,homes=0,population=0,hungerCollapses=0,exhaustion=0,rangerExhaustion=0;
   const down=new WeakSet();
   const seconds=3600*hours;
   for(let s=1;s<=seconds;s++){
@@ -29,9 +29,13 @@ for(let i=0;i<(selected?.length??+seeds);i++){
       v.tick(w);
       for(const p of w.actors)if(p.group==='person'){
         if(!p.down)down.delete(p);
-        else if(p.downCause==='hunger'&&!down.has(p)){
-          hungerCollapses++;
+        else if(!down.has(p)){
           down.add(p);
+          if(p.downCause==='hunger')hungerCollapses++;
+          if(p.downCause==='exhaustion'){
+            exhaustion++;
+            if(p.role==='Ranger')rangerExhaustion++;
+          }
         }
       }
     }
@@ -45,6 +49,7 @@ for(let i=0;i<(selected?.length??+seeds);i++){
   const {visitors,harvests,births,deaths}=w.stats;
   rows.push({seed,emptyPct:100*empty/seconds,noShelterPct:100*exposed/seconds,
     residents:population/seconds,safeHomes:homes/seconds,finalIron:w.mine.ore,hungerCollapses,
+    exhaustion,rangerExhaustion,
     visitors,harvests,births,deaths,pending:w.family.graves.filter(g=>g.pending).length});
 }
 const mean={seed:'Mean'};

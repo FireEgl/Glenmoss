@@ -105,7 +105,7 @@ function duration(w,a,id,t,hauling,delay=0){
   };
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
-    const deficit=v.restMax-Work.afterAwake(a.rest,travel);
+    const deficit=v.restMax-Work.afterAwake(Work.unassistedRest(a),travel);
     return travel+Math.max(v.minNap-done,Math.ceil(deficit/Work.restGain));
   }
   if(id==='repair'||id==='rebuild'){
