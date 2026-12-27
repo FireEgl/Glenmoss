@@ -1601,7 +1601,9 @@ const Paint=(()=>{
     }else if(working&&(job==='sow'||job==='pick'||job==='eat'||job==='collect')){
       const y=R((job==='pick'?-3:job==='eat'?6:16)+4*swing);
       line(9,12,13,y,ink,3);line(10,12,13,y,pal.S,2);
-      if(job==='pick'||job==='eat')oval(14,y,2,2,'#ff5736');
+      if(task.cones){
+        oval(14,y,2,3,'#83452c');dot(13,y-1,'#efc481');dot(14,y+1,'#dea25e');
+      }else if(job==='pick'||job==='eat')oval(14,y,2,2,'#ff5736');
       if(job==='sow')for(let j=0;j<3;j++)dot(14+j*2,y-1,'#ffcd61');
     }else if(working&&['build','repair','fell'].includes(job)){
       const x=R(8+11*swing),y=R(1+11*swing);

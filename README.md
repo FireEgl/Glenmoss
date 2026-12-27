@@ -140,13 +140,15 @@ Apple trees ripen their last fruit early in autumn. After 36 seconds at 1×, the
 
 Winter clears the branches and the ground of apples and kills every standing crop. The plots stay frozen even on clear days. Villagers need to sow again in spring. The first frost leaves food in storage, grain at the mill and baskets already on their way home untouched. These rules also apply when switching seasons in Settings or opening an old winter save.
 
+When five or fewer portions remain in winter, workers can gather pine nuts from mature pines. They bring home two portions per load. The tree stays standing and needs 216 seconds at 1× to produce again, even under a frozen clock.
+
 ### Watching a long day or night
 
 When you lock the clock or sync local time, the village adapts after 99 seconds of continuous darkness or 117 seconds of continuous daylight at 1×. Higher speeds reach those thresholds sooner. Sunrise and sunset reset the routine.
 
 - On long nights, adults take staggered shifts to repair, mine, deliver supplies and work any unfrozen fields. Rangers can hunt within crossbow range when food drops to eight or less. In winter they can also shoot nearby game at the outer ends of their patrol, where animals often bed down. They still defend the village first.
 - New settlers can arrive and couples can marry at a safe cottage during a long night. Monsters still enter only after dark. Their arrivals spread out to give the village time to recover between attacks.
-- In either extended period, villagers give low food stores priority and pause new mining trips once stored iron and incoming loads total at least 12. Miners finish their current trips. Late daylight still allows weddings and returning trout when there is enough time before sunset.
+- In either extended period, villagers give low food stores priority. Late daylight still allows weddings and returning trout when there is enough time before sunset.
 
 ### Fireworks and sound
 
@@ -218,7 +220,9 @@ At 0% rest or 100% hunger, a villager collapses. Just as with a serious wound, t
 
 The nearest available adult runs to help once the route is safe. Rescuers can climb down the ladder to reach a fallen miner. The heart turns mint and the countdown pauses when treatment begins. If danger interrupts the rescue, the timer resumes and another adult can take over. After 2.5 seconds of care the villager gets back up with at least half a rest bar and four health, or eight health if the village can spare two portions of food. The journal records rescues and deaths.
 
-Strong winds can rip off shingles. Lightning can scorch a cottage or set its roof on fire. Watch for glowing embers that can ignite nearby trees and other cottages. Wind carries them farther. Rain, storms and snow slow the damage, but villagers still need to put the fire out.
+Residents finish their trip to supper before starting a lantern round. A villager who collapses from hunger needs one portion of food as well as help. The pantry holds that portion for the patient until treatment finishes. If the pantry is empty, workers can gather food while the clock runs down. Wounds and exhaustion can still be treated without food.
+
+Strong winds can rip off shingles. Lightning can scorch a cottage or set its roof on fire. Iron braces reduce the chance of ignition. After either kind of direct weather damage, the same roof gets at least a minute at 1× before the next direct hit. Fires, flying embers and monster attacks can still damage it. Wind carries embers farther. Rain, storms and snow slow the damage, but villagers still need to put the fire out.
 
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
 
@@ -229,6 +233,8 @@ For a surviving cottage, one timber covers the whole repair. Each hammer strike 
 Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
 
 At zero health a cottage collapses, loses its iron braces and leaves a ruin. Villagers rebuild on the same site at 1% per second of hammering. Each 10% section costs one timber. A full rebuild takes 100 seconds of work, ten timber and one iron. Travel, gathering wood and interruptions add time. New cottages still use the original construction speed. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
+
+If every cottage is unsafe, working adults look for the quickest way to open a door. They compare the walk, materials and work left on damaged cottages, unfinished frames and ruins. Another worker can bring timber or take over an abandoned project. The ranger keeps watch.
 
 Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
 
@@ -248,7 +254,7 @@ The founding villagers and local wildlife are already in the valley when you fir
 
 Open **Journal → Families** and select a villager to follow them. The journal groups residents by generation, shows ages and relationships, and keeps the latest 48 family events. Select a memorial to visit one of the three most recent graves west of the village.
 
-Adults can court and marry at a cottage. If danger interrupts the wedding, the couple can try again later. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the six-person limit. A full village needs a vacancy before a baby can arrive.
+Adults can court and marry at a cottage. Couples can postpone a wedding for sleep or food and try again after an interruption. The village tracks four generations of ancestors to keep close relatives from pairing up. Married couples can have children when there is food, safe shelter and space within the six-person limit. A full village needs a vacancy before a baby can arrive.
 
 Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Through age 30, adults walk at full speed. Each year after 30 subtracts one percentage point from walking speed, down to half speed at 80. Emergency sprints to escape danger, rescue a neighbor or reach crossbow range keep their usual pace. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
 
@@ -274,6 +280,8 @@ Two villagers can share the ladder and work opposite ends of the mine. Residents
 
 Iron enters the stores when the miner reaches a safe cottage or, when none is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. Both seams keep yielding ore. Open **Journal → Village** to check the stock and see who is working on each side.
 
+On every clock, residents stop starting shifts once the stockpile and loads already being mined or carried total at least 12 iron. Miners finish their shifts, so the final delivery can take stores past 12. If every cottage is unsafe, residents mine only what they need to reopen one. Visitors can still choose to mine at any stock level.
+
 ## Source
 
 The [design history](docs/design-history.md) traces Glenmoss from its first Mossvale release and explains why its rules changed. The [topic index](docs/design-history.md#where-to-start) links each system to its regression tests.
@@ -287,5 +295,5 @@ The [design history](docs/design-history.md) traces Glenmoss from its first Moss
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
 - `server.js` runs the simulation in Node.js and serves the viewer. Set `PORT` to change the port or `GLENMOSS_SAVE` to supply a different save path.
 - `mcp/` connects MCP clients to the live world. Run `npm ci` once, then `npm test` to check the simulation, MCP tools and bundling. Run `npm run build` after source edits to regenerate the offline HTML file.
-- Run `node scripts/balance.js midnight 2 8` to simulate eight fresh villages for two hours each without touching your save. Use `noon`, `dusk`, `winter` (winter midnight) or `sync` (advancing local time from 6 p.m.) for other conditions. The table shows how often the pantry was empty and how often there was no safe cottage. It also lists average population, average safe cottages, final iron stores and event counts.
+- Run `node scripts/balance.js midnight 2 8` to simulate eight fresh villages for two hours each without touching your save. Use `normal` for the usual cycle, `noon`, `dusk`, `midnight` or `winter` (winter midnight) for a frozen sky, and `sync` or `wintersync` for advancing local time from 6 p.m. or winter midnight. The last argument accepts a count or a list of seeds, such as `1,2,3,4,5,6,7,8,12,42,166,12345`. The table shows time without food or shelter, hunger collapses, average population, safe homes, final iron and event counts.
 - Jersey 10 and DM Sans are bundled under their SIL Open Font Licenses in `assets/`.

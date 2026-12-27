@@ -142,7 +142,7 @@ function context(w,a,id){
   }
   if(id==='mine')return {tunnels:v.mineTunnels(w)};
   if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
-  if(id==='eat_supper')return {food:w.food,portionsPerMeal:1};
+  if(id==='eat_supper')return {food:w.food,portionsPerMeal:1,reservedForAid:v.reservedMeals(w)};
   if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
   if(id==='light_lantern'){
     const lamps=v.lanterns(w);
@@ -153,9 +153,9 @@ function context(w,a,id){
     x:b.x,site:b.type||'Cottage '+(b.style+1),bucketsRemaining:Math.ceil(b.fire/30),
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
-  if(id==='rescue')return {patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
+  if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
     name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:owner(p),reachable:v.canReachPatient(w,a,p),
-    secondsLeft:Math.ceil(p.down*v.step/w.speed),receivingAid:p.tendedAt===w.tick
+    foodRequired:p.downCause==='hunger'?1:0,secondsLeft:Math.ceil(p.down*v.step/w.speed),receivingAid:p.tendedAt===w.tick
   }))};
   if(id==='attend_funeral')return {pending:w.family.graves.filter(g=>g.pending).length,
     service:w.funeral?.name??null,mourning:!!w.funeral?.quiet,

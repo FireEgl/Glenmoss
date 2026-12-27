@@ -669,7 +669,7 @@
     const speaking=a=>a.agent&&!a.down&&a.order?.reason;
     if($('#hud').hidden||(!labels&&!visitorPlayback)){if(layer.childElementCount)layer.replaceChildren();return}
     const visible=people().filter(a=>!a.inside&&(labels||speaking(a)));
-    const boxes=[];
+    const names=[];
     while(layer.children.length>visible.length)layer.lastChild.remove();
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
@@ -686,17 +686,27 @@
           line.textContent=reason;b.append(line);
         }
       }
-      let left=x,top=y;
-      if(reason){
-        const half=b.offsetWidth/2,h=b.offsetHeight;
-        left=clamp(x,half+8,innerWidth-half-8);
-        for(const box of boxes)if(Math.abs(left-box.left)<half+box.half+5&&top-h<box.top+5)
-          top=Math.min(top,box.top-box.h-6);
-        boxes.push({left,half,h,top});
-        b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
-      }
-      b.style.left=left+'px';b.style.top=top+'px';
+      names.push({b,x,y,reason});
     });
+    // Measure after changing all the text. One layout pass covers ordinary
+    // villagers and visitor speech alike, including after resizing the window.
+    for(const n of names){
+      n.half=n.b.offsetWidth/2;n.h=n.b.offsetHeight;
+      n.left=clamp(n.x,n.half+8,innerWidth-n.half-8);
+    }
+    const boxes=[];
+    for(const n of names){
+      const {b,x,y,reason,half,h,left}=n;
+      let top=y;
+      // Work upwards from the lowest label. This also handles groups that
+      // approach one another from both sides of the same cottage.
+      for(const box of boxes)if(Math.abs(left-box.left)<half+box.half+5&&
+          top-h<box.top+5&&top>box.top-box.h-5)top=box.top-box.h-6;
+      boxes.push({left,half,h,top});
+      boxes.sort((a,b)=>b.top-a.top);
+      if(reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      b.style.left=left+'px';b.style.top=top+'px';
+    }
   }
   function clock(hour){
     const minutes=Math.floor(hour*60+.00001),h=Math.floor(minutes/60);
@@ -1056,7 +1066,7 @@
       if(!e.repeat)setUIHidden(!$('#hud').hidden);
       return;
     }
-    if(e.target.tagName==='INPUT')return;
+    if(e.target.tagName==='INPUT'&&k!=='escape')return;
     if(k===' '&&e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&!e.target.closest('#playback'))return;
     if(k==='escape'){
       if($('#hud').hidden)setUIHidden(false);

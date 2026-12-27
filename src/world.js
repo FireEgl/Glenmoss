@@ -468,9 +468,11 @@ const Glenmoss = (() => {
     const danger=w.houses.some(h=>h.fire)||scorched(w,g.x)||
       w.actors.some(m=>hostile(m)&&Math.abs(m.x-g.x)<105);
     if(danger){delete w.funeral;return}
+    const exposedVillage=!w.houses.some(safeHome);
     const eligible=w.actors.filter(a=>a.group==='person'&&(!a.agent||a.duty==='attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
       !a.fear&&a.age>=2&&a.travel===undefined&&!a.cargo&&!nearbyFoe(w,a)&&
       (a.agent||!a.napping&&a.rest>restMax*.2&&a.hunger<70)&&
+      !(exposedVillage&&['build','repair'].includes(a.task?.job))&&
       !['mine','collect','rescue','douse'].includes(a.task?.job)&&
       clearProcession(w,a,g));
     if(!eligible.length){delete w.funeral;return}
@@ -591,9 +593,14 @@ const Glenmoss = (() => {
     if(!a||!b){delete f.match;return}
     if(w.wood&&w.houses.some(h=>h.build===9&&h.burnedAt===undefined))return;
     if(!safe||(!dark(w)&&daylightLeft(w)<1.1*hour)||w.tick-f.match.since<270||!available(a)||!available(b))return;
+    // A couple cannot nap or eat while walking to the ceremony or waiting
+    // for each other. Keep the match and try again after a break.
+    const weddingTicks=42/step;
+    if([a,b].some(p=>p.napping||p.rest<=weddingTicks*restLoss||
+      p.task?.job==='eat'||Work.hungerAfter(p.hunger,weddingTicks)>=100))return;
     const h=nearest(homes,(a.x+b.x)/2);
     if(w.actors.some(m=>hostile(m)&&Math.abs(m.x-h.x)<112))return;
-    w.court={pair:[a.id,b.id],home:h.id,x:h.x+5,until:w.tick+420};
+    w.court={pair:[a.id,b.id],home:h.id,x:h.x+5,until:w.tick+weddingTicks};
   }
   function attendWedding(w,a){
     const c=w.court,i=c?.pair.indexOf(a.id)??-1;
@@ -667,7 +674,7 @@ const Glenmoss = (() => {
   function childhood(w,a,home){
     const house=w.houses.find(h=>h.id===a.nursery&&safeHome(h))||home;
     if(house)a.nursery=house.id;
-    const meal=a.hunger>60&&w.food;
+    const meal=a.hunger>60&&mealAvailable(w);
     if(meal&&!house){
       a.action='Going to the mill for supper';
       if(walk(a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
@@ -682,11 +689,22 @@ const Glenmoss = (() => {
       }
       return;
     }
-    const parent=nearest(w.actors,a.x,p=>a.parents.some(q=>p.id===q.id)&&!p.dead&&!p.depth&&!p.down&&!p.inside,145);
+    const canVisit=p=>a.parents.some(q=>p.id===q.id)&&!p.dead&&!p.depth&&!p.down&&!p.inside;
+    // Keep following the same parent when both walk past one another.
+    const parent=w.actors.find(p=>p.id===a.companion&&canVisit(p)&&Math.abs(p.x-a.x)<145)||
+      nearest(w.actors,a.x,canVisit,145);
     const center=house?.x??parent?.x??0;
     const visit=parent&&Math.abs(parent.x-center)<125&&(a.age>=13||Math.floor(w.tick/130+a.id)%2);
+    if(visit)a.companion=parent.id;
+    else delete a.companion;
     const goal=visit?parent.x-parent.dir*13:center+Math.sin(Math.floor(w.tick/72)+a.id)*42;
-    const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,5);
+    // Follow a moving parent in stride. At a stop, give them room to shift
+    // their feet without switching between a walk and a lesson every tick.
+    const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,visit?(parent.move?0:a.move?3:10):5);
+    if(visit&&parent.move){
+      a.action='Following '+parent.kind;
+      return;
+    }
     a.action=visit?(arrived?(a.age>=13?'Learning from ':'Playing with '):'Following ')+parent.kind:
       arrived?'Picking wildflowers':'Exploring near home';
     if(arrived&&visit&&a.age>=13&&!a.mentor){
@@ -838,16 +856,16 @@ const Glenmoss = (() => {
     if(first&&first!==a)return false;
     // Only automatic workers take breaks between shifts or defer to other trades.
     if(!directed){
-      if(extended(w)){
-        // Count the other shift and any ore on its way to the store.
-        let pending=0;
-        for(const p of w.actors)if(!p.dead){
-          if(p.load==='ore')pending+=p.cargo.amount;
-          else if(p.task?.job==='mine')pending+=mining.load;
-        }
-        if(mine.ore+pending>=2*w.houses.length)return false;
-      }
       if(a.style===3||w.tick<mine.next)return false;
+      // Account for both tunnels and returning loads, exactly once. A village
+      // without shelter needs only enough iron to start the first job.
+      let iron=mine.ore;
+      for(const p of w.actors)if(!p.dead){
+        if(p.load==='ore')iron+=p.cargo.amount;
+        else if(p.task?.job==='mine')iron+=mining.load;
+      }
+      if(iron>=2*w.houses.length||(!w.houses.some(safeHome)&&
+          (iron||w.houses.some(h=>h.ironPaid&&!h.fire))))return false;
       if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
       if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
     }
@@ -1045,7 +1063,7 @@ const Glenmoss = (() => {
       if(a.wait>0||a.cargo||a.travel!==undefined||a.depth||a.task?.job==='collect'||
          w.court?.pair.includes(a.id))return false;
       // A builder working on the village's only shelter stays on the job.
-      if(!home&&a.task?.job==='build')return false;
+      if(!home&&['build','repair','fell'].includes(a.task?.job))return false;
       const night=dark(w);
       // Finish a meal and jobs already in progress. At night the usual
       // return home takes over from daytime work.
@@ -1298,12 +1316,17 @@ const Glenmoss = (() => {
     const rise=.9*Math.min(1,(distance/crossbowRange)**2);
     a.pitch=Math.atan2(dy-4*rise,Math.max(6,Math.abs(dx)));
     // Measure range before walk() clamps its destination at the valley edge.
-    if(Math.abs(dx)>crossbowRange){
+    // When a moving target slips out of range, close the gap before
+    // planting our feet again. An in-range shot never waits on footwork.
+    if(Math.abs(dx)>crossbowRange||a.closingOn===target.id&&Math.abs(dx)>crossbowRange-16&&
+        !(ready&&a.cd<=0)){
+      a.closingOn=target.id;
       // Take a full stride so a retreating target can't stay a step
       // outside firing range by moving before the next aiming check.
       walk(a,target.x,pace,0);
       return false;
     }
+    delete a.closingOn;
     a.move=false;a.goal=target.x;
     if(ready&&a.cd<=0){
       // Start at the tip of the loaded bolt, even when facing left or uphill.
@@ -1906,6 +1929,7 @@ const Glenmoss = (() => {
   }
 
   const needsFood=w=>w.food<=30;
+  const ripeCones=(w,t)=>t.type==='Pine'&&t.size>=1&&!t.fire&&w.tick>=(t.nextCones||0);
   const harvestGrowth=.94;
   const growing=c=>c.growth>0&&c.growth<harvestGrowth;
   const needsRepair=h=>h.build===10&&!h.fire&&(h.repairTicks!==undefined||h.health<86||h.scorch||h.tiles);
@@ -1951,6 +1975,10 @@ const Glenmoss = (() => {
     const empty=find(plots,'plant');
     const orchard=directed?find(w.trees,'pick_apples'):needsFood(w)&&nearest(w.trees,a.x,t=>readyOrchard(t)&&open(t));
     const nest=(directed||needsFood(w))&&find(w.nests,'collect_eggs');
+    // A real, finite fallback for long winters. Reserve trees just like
+    // picking apples so a woodcutter cannot claim the same one.
+    const pine=!directed&&w.food<=5&&season(w)==='Winter'&&
+      nearest(w.trees,a.x,t=>ripeCones(w,t)&&open(t));
     const bed=find(plots,'weed');
     const jobs={};
     const offer=(duty,target,label)=>jobs[duty]=siteTask(w,duty,target,label);
@@ -1960,6 +1988,7 @@ const Glenmoss = (() => {
       if(!orchard.fruit)task.x=windfallX(orchard);
     }
     if(nest)offer('collect_eggs',nest,'Collecting eggs');
+    if(pine)jobs.cones={...siteTask(w,'pick_apples',pine,'Gathering pine nuts'),cones:true};
     if(empty)offer('plant',empty,'Planting '+empty.type.toLowerCase());
     if(dry)offer('water',dry,'Watering '+dry.type.toLowerCase());
     if(bed)offer('weed',bed,'Weeding '+bed.type.toLowerCase());
@@ -2006,6 +2035,14 @@ const Glenmoss = (() => {
     return !!(a.down||a.fear||a.cargo||a.depth||a.task?.job==='mine'&&a.task.phase!=='approach'||
       a.task?.job==='collect');
   }
+  // Protect the last ration for each starving patient while aid is on
+  // the way. No food leaves the pantry until it is actually consumed.
+  function reservedMeals(w){
+    let count=0;
+    for(const p of w.actors)if(p.downCause==='hunger'&&p.down&&!p.dead)count++;
+    return Math.min(count,w.food);
+  }
+  const mealAvailable=w=>w.food>0&&w.food>reservedMeals(w);
   const supperTask=home=>({job:'eat',x:home?.x??220,label:'Eating supper'});
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
   function sleepAt(w,a,home){
@@ -2086,7 +2123,7 @@ const Glenmoss = (() => {
     }
     const home=nearestHome(w,a.x);
     if(home)jobs.sleep=sleepTask(home);
-    if(w.food)jobs.eat_supper=supperTask(home);
+    if(mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);
@@ -2112,7 +2149,7 @@ const Glenmoss = (() => {
     else if(duty==='rescue')site='aid for '+w.actors.find(a=>a.id===t.id)?.kind;
     else if(duty==='collect_eggs')site='nest at '+t.x;
     else site=(['pick','fell'].includes(t.job)?'tree':'plot')+' at '+t.x;
-    return {site,duty,owner:p.kind,sinceTick:t?.claimedAt??null};
+    return {site,duty:t?.cones?'gather_pine_nuts':duty,owner:p.kind,sinceTick:t?.claimedAt??null};
   }
   function conflict(w,a){
     if(dutyHold(a)||a.task&&a.task.job!=='watch')return;
@@ -2186,6 +2223,27 @@ const Glenmoss = (() => {
     const timber=(job==='repair'?1:10-h.build)-(h.repairTicks===undefined?0:1);
     return {timber,iron:h.ironPaid?0:1};
   }
+  // During a housing emergency compare time to a usable door, not time to
+  // 100% health. Finish active sites before starting a brand new foundation.
+  function emergencyProject(w,a){
+    let choice,soonest=Infinity;
+    const paid=!w.mine.ore&&w.houses.some(h=>h.ironPaid&&!h.fire);
+    for(const h of w.houses){
+      if(h.fire||paid&&!h.ironPaid)continue;
+      const job=h.burnedAt!==undefined?'rebuild':h.build===10?'repair':'build';
+      if(job==='build'&&!h.build)continue;
+      const cost=projectCost(h,job);
+      const work=job==='build'?(10-h.build)*workTicks.build:
+        (job==='repair'?Math.floor(5-h.health)+1:100-h.health)*workTicks.repair-(h.repairTicks||0);
+      const delay=job==='rebuild'?Math.max(0,h.burnedAt+45-w.tick):0;
+      const arrival=Work.walkTicks(h.x-a.x,speed.walk,a.age);
+      const trips=Math.ceil(Math.max(0,cost.timber-w.wood)/timberLoad);
+      const score=work+Math.max(delay,arrival)+trips*workTicks.fell+
+        (cost.iron>w.mine.ore?Work.climbTicks(w.mine.depth)*2:0);
+      if(score<soonest){choice={h,job,cost,delay};soonest=score}
+    }
+    return choice;
+  }
   function resources(w){
     // Count remaining materials for damaged homes, ruins and the next
     // construction site. A paid repair or rebuild section stays paid.
@@ -2227,8 +2285,9 @@ const Glenmoss = (() => {
     // Recheck periodically without reserving unavailable work.
     a.task=dutyTasks(w,a)[a.duty]||{job:'watch',x:a.x,work:35,label:standby[a.duty]||'Waiting to '+a.duty.replaceAll('_',' ')};
   }
+  const timberLoad=5;
   function chooseResident(w,a,home){
-    if(a.hunger>60&&w.food)return a.task={...supperTask(home),id:home?.id,claimedAt:w.tick};
+    if(a.hunger>60&&mealAvailable(w))return a.task=supperTask(home);
     if(a.retiredAt!==undefined){
       const cottage=w.houses.find(h=>h.id===a.home&&safeHome(h))||home;
       const stream=!cottage||Math.abs(a.x-16)>24;
@@ -2256,9 +2315,27 @@ const Glenmoss = (() => {
     const {harvest,collect_eggs:eggs,plant,pick_apples:apples,chop_wood:timber}=jobs;
     const builder=[0,5,2].includes(a.style);
     const grower=a.role==='Farmer'||a.role==='Gardener';
-    if((extended(w)&&w.food<=8)||(!w.food&&a.hunger>55)){
-      const food=eggs||harvest||apples;
+    if((extended(w)&&w.food<=8)||(!w.food&&a.hunger>55)||jobs.cones){
+      const food=eggs||harvest||apples||jobs.cones;
       if(food)return a.task=food;
+    }
+    if(!home){
+      const project=emergencyProject(w,a);
+      if(project){
+        const {h,job,cost,delay}=project;
+        const busy=w.actors.some(p=>p!==a&&p.task?.id===h.id);
+        // Any free working adult can take over an abandoned site until
+        // shelter returns. The ranger keeps watch and retirees stay retired.
+        if(!busy&&!delay&&cost.iron<=w.mine.ore&&(w.wood||h.repairTicks!==undefined)){
+          return a.task=siteTask(w,job,h,job==='repair'?'Repairing a cottage':
+            job==='rebuild'?'Rebuilding cottage '+(h.style+1):'Building a cottage');
+        }
+        // A second worker can fetch supplies without taking the builder's site.
+        if(cost.timber>w.wood&&timber&&!w.actors.some(p=>p.load==='wood'||p.task?.job==='fell'))
+          return a.task={...timber,label:'Cutting timber for shelter'};
+        if(cost.iron>w.mine.ore&&startShift(w,a))return;
+        return a.task=eggs||harvest||apples||{job:'watch',x:a.x,label:'Keeping watch'};
+      }
     }
     // Rebuild a lost home before expanding. The mill accepts deliveries
     // even when no cottage survives.
@@ -2320,7 +2397,7 @@ const Glenmoss = (() => {
     a.inside=true;a.move=false;
     a.action=a.fear?'Hiding from the '+a.fear.kind.toLowerCase():dark(w)?'Sleeping':'Sheltering';
     a.life=Math.min(10,a.life+.085);
-    if(!a.agent&&a.hunger>55&&w.food){w.food--;a.hunger=0}
+    if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
   function escapeDanger(w,a,threat,wasInside){
     // Remember the last sighting so reaching the edge of sight doesn't reverse a sprint.
@@ -2364,10 +2441,28 @@ const Glenmoss = (() => {
     }else{
       const dir=a.x>a.fear.x?1:-1;
       // With no clear path, get out of reach or shelter between two threats.
-      const safe=left>-edge&&right<edge&&right-left<222?(left+right)/2:clamp(a.fear.x+dir*124,left,right);
+      // Reserve separate stopping places within a fleeing group. The slots
+      // travel with the threat and remain stable through a save or a pause.
+      const trapped=left>-edge&&right<edge&&right-left<268;
+      // When boxed in, the same spot stays safe even as the nearest
+      // monster switches sides. Never reverse the order of the group.
+      const side=trapped?0:dir;
+      const peers=w.actors.filter(p=>p!==a&&p.fear?.side===side&&!p.inside&&
+        !p.dead&&!p.down&&(trapped||Math.abs(p.fear.x-a.fear.x)<100));
+      if(a.fear.side!==side||a.fear.mode==='shelter'){
+        a.fear.side=side;
+        let slot=0;
+        while(peers.some(p=>p.fear.slot===slot))slot++;
+        a.fear.slot=slot;
+      }
+      const last=peers.reduce((n,p)=>Math.max(n,p.fear.slot),a.fear.slot);
+      const space=Math.min(18,Math.max(0,right-left)/(last+1));
+      const front=clamp(a.fear.x+dir*(124+last*space),left,right);
+      const safe=trapped?(left+right)/2+(last/2-a.fear.slot)*space:
+        clamp(front-dir*a.fear.slot*space,left,right);
       // Never follow a retreating monster. Once at cover, wait until another
       // sprint would gain real distance, even as the monster moves each tick.
-      const room=(safe-a.x)*dir,running=a.fear.mode==='run';
+      const room=trapped?Math.abs(safe-a.x):(safe-a.x)*dir,running=a.fear.mode==='run';
       if(left>right||room<=(running?2:24)||(!running&&!threat)){
         if(a.fear.mode!=='cower')a.dir=-dir;
         a.fear.mode='cower';
@@ -2376,7 +2471,7 @@ const Glenmoss = (() => {
       }else{
         a.fear.mode='run';
         walk(a,safe,villagerRunSpeed,2);
-        a.action='Fleeing the '+a.fear.kind.toLowerCase();
+        a.action=trapped?'Seeking cover':'Fleeing the '+a.fear.kind.toLowerCase();
       }
     }
     return true;
@@ -2702,6 +2797,9 @@ const Glenmoss = (() => {
   }
   const patientsByUrgency=w=>w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
   function canReachPatient(w,a,p){
+    // First aid alone cannot feed someone. Leave workers free to get food
+    // instead of reviving a starving patient at 88 hunger every 36 seconds.
+    if(p.downCause==='hunger'&&!w.food)return false;
     // Avoid sending a civilian through a monster, or into a burning home.
     const x=p.depth?pitX:p.x;
     if(a.depth)return !!p.depth&&a.task?.id===p.id;
@@ -2736,6 +2834,7 @@ const Glenmoss = (() => {
   function helpUp(w,a){
     const t=a.task,p=w.actors.find(p=>p.id===t.id&&p.down&&!p.dead);
     if(!p){a.task=null;if(a.agent)idle(a);return false}
+    if(p.downCause==='hunger'&&!w.food){a.task=null;return false}
     if(p.depth&&(!a.depth||a.depth<p.depth)){
       if(!a.depth&&!walk(a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
       else{
@@ -2759,8 +2858,10 @@ const Glenmoss = (() => {
     const cause=p.downCause||'wounds';
     delete p.downCause;
     p.down=0;p.life=4;p.hunger=88;
-    if(w.food>=2){w.food-=2;p.life=8;p.hunger=30}
-    else if(w.food){w.food--;p.hunger=50}
+    if(w.food&&(cause==='hunger'||mealAvailable(w))){
+      w.food--;p.hunger=50;
+      if(mealAvailable(w)){w.food--;p.life=8;p.hunger=30}
+    }
     p.rest=Math.max(p.rest,restMax/2);
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
@@ -2791,7 +2892,7 @@ const Glenmoss = (() => {
       if(scorched(w,a.x))return false;
       // Let a hungry villager finish one meal without alternating between
       // supper and a nap as the rest meter crosses the wake-up threshold.
-      if(a.hunger>65&&w.food){
+      if(a.hunger>65&&mealAvailable(w)){
         const trip=Math.ceil(Math.abs(220-a.x)/(15*walkingPace(a.age)*step));
         const eaten=a.task?.job==='eat'?a.task.work||0:0;
         if(a.rest>(trip+workTicks.eat-eaten+3)*restLoss){delete a.napping;return false}
@@ -2810,12 +2911,15 @@ const Glenmoss = (() => {
     if(w.festival&&celebrate(w,a))return true;
     if(residentSleep(w,a,home))return true;
     if(!a.cargo&&a.hunger>65&&a.travel===undefined&&!w.court?.pair.includes(a.id)&&
-       !['eat','pick','reap','gather','collect','relight'].includes(a.task?.job)){
+       !['eat','pick','reap','gather','collect'].includes(a.task?.job)){
       // Stop a long construction job for supper, or forage if the pantry
       // is empty. Cottage progress is stored on the structure itself.
-      if(w.food){a.task=supperTask(home);a.wait=0}
+      if(mealAvailable(w)){a.task=supperTask(home);a.wait=0}
       else if(a.task?.job==='build'||a.task?.job==='repair')a.task=null;
     }
+    // A walk to supper is part of the meal. Don't replace it with a lamp
+    // round before the first bite, even if the nearest wick is on the way.
+    if(a.task?.job==='eat'||a.hunger>60&&mealAvailable(w))return false;
     return lampRound(w,a,wasInside,home);
   }
   function nightShift(w,a){
@@ -2910,6 +3014,11 @@ const Glenmoss = (() => {
   function performTask(w,a,home,wasInside,guard){
     const t=a.task;
     a.action=t.label;
+    if(t.cones){
+      const tree=w.trees.find(b=>b.id===t.id);
+      if(!tree||!ripeCones(w,tree)){a.task=null;return}
+      a.action='Walking to a pine';
+    }
     if(t.job==='relight'){lampRound(w,a,wasInside,home);return}
     if(t.job==='stroll'){
       if(walk(a,t.x,speed.leisure,4)){
@@ -2937,6 +3046,7 @@ const Glenmoss = (() => {
       if(t.job==='repair'||t.job==='build')a.action='Heading to the worksite';
       return;
     }
+    if(t.cones)a.action=t.label;
     a.dir=Math.sign(t.x-a.x)||a.dir;
     if(t.job==='repair'||t.job==='build'){
       const h=w.houses.find(h=>h.id===t.id);
@@ -2981,7 +3091,7 @@ const Glenmoss = (() => {
     a.task=null;
     switch(t.job){
       case 'eat':
-        if(w.food){w.food--;a.hunger=0;effect(w,a,'heart',23);completed(w,a,'eat_supper')}
+        if(mealAvailable(w)){w.food--;a.hunger=0;effect(w,a,'heart',23);completed(w,a,'eat_supper')}
         break;
       case 'build':
         if(!w.wood||b.build>=10||!payIron(w,b))break;
@@ -2994,7 +3104,7 @@ const Glenmoss = (() => {
         }
         break;
       case 'fell':
-        b.size=0;b.age=0;clearApples(b);carry(w,a,'wood',5);
+        b.size=0;b.age=0;clearApples(b);carry(w,a,'wood',timberLoad);
         log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
         effect(w,b,'leaf',32,'timber');break;
       case 'reap':
@@ -3003,6 +3113,12 @@ const Glenmoss = (() => {
         carry(w,a,'food',b.type==='Wheat'?1:2,b.type==='Wheat'?1:0,'harvest');
         log(w,a.kind+' gathered a basket of '+b.type.toLowerCase()+'.','leaf',b);break;
       case 'pick':
+        if(t.cones){
+          b.nextCones=w.tick+dayTicks;
+          carry(w,a,'food',2);
+          log(w,a.kind+' gathered pine nuts for the village.','leaf',b);
+          break;
+        }
         if(appleCount(b))carry(w,a,'food',appleCount(b),0,'pick_apples');
         clearApples(b);break;
       case 'gather':{
@@ -3025,15 +3141,21 @@ const Glenmoss = (() => {
 
   function weatherDamage(w){
     const storm=w.weather==='Storm';
+    // Give each roof a minute between direct weather hits. Existing fires,
+    // embers and monster attacks keep doing damage during that interval.
+    const vulnerable=h=>standing(h)&&w.tick>=(h.nextWeatherHit||0);
     if(storm&&rand(w)<.055){
       w.lightning=w.tick;
-      const roofs=w.houses.filter(standing);
+      const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(vulnerable):[];
       const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
       if(h){
+        // Follow-up flashes can still hit open ground while the village
+        // responds. Iron braces also reduce the chance of roof ignition.
+        w.nextRoofStrike=w.tick+300;h.nextWeatherHit=w.tick+600;
         w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
         h.scorch=true;h.health=Math.max(0,h.health-9);
         if(!h.health)collapse(w,h,'Lightning');
-        else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<.68){
+        else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
           ignite(w,h);w.nextFire=w.tick+600;
           log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
         }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
@@ -3043,12 +3165,12 @@ const Glenmoss = (() => {
       }
     }
     if((storm||w.weather==='Wind')&&w.tick>=(w.nextGust||0)&&rand(w)<(storm?.04:.018)){
-      const roofs=w.houses.filter(standing);
+      const roofs=w.houses.filter(vulnerable);
       if(roofs.length){
         const h=pick(w,roofs),force=storm?24:16;
         h.health=Math.max(0,h.health-(h.armor?force/2:force));
         if(h.armor)h.armor--;
-        h.tiles=true;w.nextGust=w.tick+140;
+        h.tiles=true;w.nextGust=w.tick+300;h.nextWeatherHit=w.tick+600;
         w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2});
         if(!h.health)collapse(w,h,'Strong winds');
         else log(w,'A gust tore shingles off cottage '+(h.style+1)+'.','sky',h);
@@ -3163,6 +3285,9 @@ const Glenmoss = (() => {
     if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
     if(!night&&dark(w)){
       pauseFuneral(w);
+      // Consolidate a daytime backlog when night falls. Reloading at night
+      // must leave the same graves and the same service waiting for dawn.
+      if(w.family?.archive)archiveGraves(w);
       const out=lanterns(w).filter(l=>!l.lit).length;
       log(w,out?'Night fell with '+out+(out===1?' lantern out.':' lanterns out.'):'The lamps are lit. Night has fallen.','sky');
       w.nextAttack=w.tick;
@@ -3229,7 +3354,7 @@ const Glenmoss = (() => {
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     restLoss,
-    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,
+    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

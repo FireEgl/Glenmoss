@@ -174,12 +174,21 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.equal(w.houses[1].build,10);
 });
 
-test('a cottage lost during an early storm is rebuilt even while the ranger patrols',()=>{
-  const w=v.create(26),home=w.houses[0];
-  for(let i=0;i<2000&&home.burnedAt===undefined;i++)v.tick(w);
+test('after a gust the village finishes its nearly complete house first, then rebuilds the ruin',()=>{
+  // Start at the last damaging gust. Repeated storm hits no longer guarantee
+  // that an undamaged roof will fall during the first two days.
+  const w=cottageWeather(20,'Wind'),home=w.houses[0];
+  home.health=14;w.food=31;
+  Object.assign(w.houses[1],{build:8,ironPaid:true});
+  run(w,10);
   assert.equal(home.health,0);
   assert.equal(home.build,0);
   const lost=home.burnedAt;
+  const second=w.houses[1];
+  assert.equal(second.build,8);
+  for(let i=0;i<300&&second.build<10;i++)v.tick(w);
+  assert.equal(second.build,10);
+  assert.equal(home.health,0);
   for(let i=0;i<5000&&home.build<10;i++)v.tick(w);
   assert.ok(w.tick-lost>=1000);
   assert.equal(home.health,100);
@@ -524,6 +533,21 @@ test('gusts tear off shingles and use one brace to halve damage',()=>{
   }
 });
 
+test('successive gusts give each damaged roof a minute of respite, including after a save',()=>{
+  const w=cottageWeather(20,'Wind'),initial=w.seed;
+  w.actors=[];w.food=0;w.forecast=1000;
+  run(w,10);
+  assert.equal(w.houses[0].health,84);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    // Replay the exact wind roll at the global and individual cooldowns.
+    world.tick=309;world.seed=initial;v.tick(world);
+    assert.equal(world.houses[0].health,84);
+    world.tick=609;world.seed=initial;v.tick(world);
+    assert.equal(world.houses[0].health,68);
+  }
+});
+
 function unattended(weather){
   const w=cottageWeather(1,weather);
   w.actors=[];w.trees=[];w.forecast=1000;w.nextGust=500;w.food=0;
@@ -596,6 +620,7 @@ test('a bucket saves a burning tree and leaves it soaked',()=>{
 
 test('a lone carpenter can rebuild the last home from zero food and timber',()=>{
   const w=cottageWeather(432,'Clear'),h=w.houses[0];
+  w.houses[1].build=0; // No quicker half-built cottage to finish first.
   w.actors=w.actors.filter(a=>a.role==='Carpenter');
   w.food=0;w.wood=0;w.forecast=10000;
   w.actors[0].x=h.x;
@@ -630,6 +655,7 @@ test('a lone carpenter can rebuild the last home from zero food and timber',()=>
 
 test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
   const w=cottageWeather(432,'Clear'),h=w.houses[0];
+  w.houses[1].build=0;
   w.actors=w.actors.filter(a=>a.role==='Carpenter');
   w.actors[0].x=h.x;
   w.actors[0].hunger=0;
@@ -651,6 +677,7 @@ test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
 
 test('an interrupted rebuild retains a partly used timber and fractional strike after reload',()=>{
   const w=cottageWeather(1,'Clear'),h=w.houses[0];
+  w.houses[1].build=0;
   w.actors=w.actors.filter(a=>a.role==='Carpenter');
   w.actors[0].x=h.x;
   w.tick=50;w.wood=1;

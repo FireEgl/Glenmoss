@@ -125,6 +125,19 @@ test('late daylight can sustain new families without night raids or unlimited ir
   assert.equal(v.time(w),18);
 });
 
+test('dusk groups unheld daytime services identically with and without a reload',()=>{
+  const w=locked(12);
+  w.actors=w.actors.slice(0,1);
+  for(let i=0;i<5;i++)w.actors.push({...v.create(i).actors[1],id:w.next++,kind:'Neighbor '+i,inside:true,down:1,life:0});
+  run(w,10);
+  assert.equal(w.family.graves.length,5);
+  v.setTimeLock(w,false,at(20));
+  assert.equal(w.family.graves.length,3);
+  assert.equal(w.family.sharedLosses,2);
+  v.setTimeLock(w,true,at(20));
+  assert.deepEqual(reload(w).family,w.family);
+});
+
 test('many overnight losses get one daylight memorial with bounded headstones and history',()=>{
   const w=locked(1),watcher=w.actors[0];
   w.actors=[watcher];w.nextAttack=w.forecast=w.mine.next=w.family.nextCourt=10000;
