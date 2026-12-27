@@ -359,6 +359,44 @@ test('visitors can light one lantern at midday, with no double booking or work o
   assert.equal(h.lantern.lit,false);
 });
 
+test('a guard order in shelter waits for recovery, then arms the visitor automatically',()=>{
+  const {w,a}=workshop(),foe=monster(w);
+  a.x=w.houses[0].x;a.life=4;
+  foe.x=a.x+24;w.actors.push(foe);
+  v.selectDuty(w,a,'harvest');
+  v.tick(w);
+  assert.ok(a.inside&&a.fear);
+  assert.equal(duties(w,a,'guard')[0].state,'waiting');
+  v.selectDuty(w,a,'guard');
+  run(w,10);
+  assert.ok(a.inside&&a.fear&&a.life<6);
+  assert.equal(a.duty,'guard');
+  for(let i=0;i<30&&a.inside;i++)v.tick(w);
+  assert.ok(a.life>=6&&!a.inside&&!a.fear);
+  assert.equal(a.action,'Defending the village');
+});
+
+test('a visitor under siege leaves the last ration for a patient and flees an unsafe dining room',()=>{
+  const {w,a}=workshop(),foe=monster(w);
+  const patient=v.joinVillage(w,'Skye');
+  Object.assign(patient,{x:400,down:v.woundTicks,downCause:'hunger',life:0});
+  a.x=w.houses[0].x;foe.x=a.x+24;
+  w.actors.push(foe);w.food=1;
+  v.selectDuty(w,a,'eat_supper');
+  run(w,20);
+  assert.ok(a.inside&&a.fear);
+  assert.equal(w.food,1);
+  assert.equal(duties(w,a,'eat_supper')[0].state,'waiting');
+  w.food=2;
+  run(w,4);
+  assert.ok(a.inside&&a.task?.job==='eat');
+  w.houses[0].health=0;
+  v.tick(w);
+  assert.ok(!a.inside&&a.fear);
+  assert.equal(w.food,2);
+  assert.equal(a.completedCycles.eat_supper,undefined);
+});
+
 test('a supper order consumes one portion, waits for an empty pantry and returns to sleep',()=>{
   const {w,a}=workshop();
   a.x=w.houses[0].x;a.hunger=71;w.food=0;
@@ -412,7 +450,7 @@ test('idle visitors read outside only while no cottage is safe and return as soo
   assert.equal(a.x,a.bed.x);
   assert.equal(a.duty,'sleep');
   assert.deepEqual(a.completedCycles,{});
-  assert.equal(a.rest,84);
+  assert.equal(a.rest,120-60*v.restLoss);
   home.build=10;
   v.tick(w);
   assert.ok(!a.resting&&!a.bed);

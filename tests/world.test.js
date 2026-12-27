@@ -54,7 +54,8 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 });
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
-  const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
+  // This valley sees an injury before the first founder reaches old age.
+  const w=v.create(1), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -384,8 +385,10 @@ test('a full pantry leaves the ranger on patrol and the villagers free for other
 });
 
 test('every new arrival starts beyond the widest camera and moves continuously',()=>{
-  // Both banks send raiders and a new resident arrives within this window.
+  // Leave room and provisions for a migrant before a newborn fills the spot.
   const w=v.create(10),sides=new Set(),groups=new Set(),raiders=new Set();
+  w.houses[1].build=10;
+  w.food=18;
   assert.ok(v.entry>v.valleyWidth/2+32);
   assert.ok(w.actors.filter(a=>a.group==='monster').every(a=>Math.abs(a.x)===v.entry));
   let young=false,landed=false;

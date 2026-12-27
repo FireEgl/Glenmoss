@@ -8,7 +8,9 @@ const duties=require('./duties');
 const needs=require('./needs');
 const watchDuty=require('./watch');
 
-const instructions='You are a visiting villager in Glenmoss. Call login once, then get_resources and list_duties. '+
+const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
+  'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
+  'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
   'Check outcome and completedDuty. Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
@@ -17,14 +19,15 @@ const instructions='You are a visiting villager in Glenmoss. Call login once, th
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
-  'Sleep restores awake time. Time until starvation decreases even during sleep. At zero on either timer you collapse and need rescue. '+
+  'Leave time to reach shelter and eat. Hunger rises even asleep. Collapse requires another villager to rescue you. '+
+  'Under attack you can order eat_supper in a safe cottage or guard to fight back at 6 HP or more. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
   'Use get_daily_summary for individual results. A short optional reason on select_duty is visible to viewers. '+
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
-    description:'Join this valley as one new villager. Pick a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
+    description:'Join as one villager and survive as long as possible in a single life. Pick a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   list_duties:{
@@ -57,13 +60,13 @@ const tools={
     readOnly:true
   },
   get_status:{
-    description:'Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
+    description:'villager.survivedSeconds counts simulation seconds in this life, excluding pauses and stopping at death. Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
-      'Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. If dead, login again.',
+      'Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. Death ends the run.',
     readOnly:true
   },
-  logout:{description:'Leave the village and release your current job. Undelivered goods leave with you.'}
+  logout:{description:'End this life and return final villager.survivedSeconds in simulation seconds. Your job is released and undelivered goods leave with you. Your next life starts at zero.'}
 };
 function serverFor(call){
   const server=new McpServer({name:'glenmoss',version},{instructions,capabilities:{logging:{}}});
@@ -140,20 +143,26 @@ function villageSession(getWorld){
     });
     background.set(duty,watch);
   }
-  function leave(){
+  function leave(w){
     pending?.finish('logged_out');
     for(const watch of background.values())watch.finish('logged_out');
-    if(visitor&&!visitor.dead)v.leaveVillage(getWorld(),visitor);
+    if(visitor&&!visitor.dead)v.leaveVillage(w??getWorld(),visitor);
     visitor=null;
   }
   const server=serverFor((name,args,request)=>{
     const w=getWorld();
     // Capture the clock and visitor together at reply time, including after a long wait.
-    const result=extra=>{
+    const result=(extra,life=visitor)=>{
       const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:w.weather,
         lastEventId:w.eventSerial??w.events.length,
         season:v.season(w),paused:w.paused,autoPaused:w.autoPaused||undefined,speed:w.speed,locked:!!w.timeLock};
-      return reply({clock,villager:status(visitor,w),...extra});
+      const villager=status(visitor,w);
+      // Score one life in simulation time. A session can outlive its villager.
+      if(life&&(name==='get_status'||name==='logout'||name==='login'||life.dead)){
+        const ticks=(life.deathTick??w.tick)-life.joined;
+        villager.survivedSeconds=Math.round(ticks*v.step*10)/10;
+      }
+      return reply({clock,villager,...extra});
     };
     pending?.check();
     for(const watch of background.values())watch.check();
@@ -168,7 +177,11 @@ function villageSession(getWorld){
     const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
     if(name==='get_status')return result({assignment:assignment()});
     if(name==='list_duties')return result({duties:duties(w,visitor)});
-    if(name==='logout'){leave();return result()}
+    if(name==='logout'){
+      const last=visitor;
+      leave(w);
+      return result({},last);
+    }
     if(name==='login'){
       const display=args.name.normalize('NFC').replace(/ +/g,' ');
       const match=s=>s.toLowerCase()===display.toLowerCase();

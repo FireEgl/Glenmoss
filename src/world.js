@@ -422,7 +422,7 @@ const Glenmoss = (() => {
     }
     if(w.court?.pair.includes(p.id))delete w.court;
     if(w.family.match?.pair.includes(p.id))delete w.family.match;
-    p.dead=true;p.deathCause=cause;w.stats.deaths++;
+    p.dead=true;p.deathTick=w.tick;p.deathCause=cause;w.stats.deaths++;
     memory(w,p,'Died of '+cause+' at '+p.age+'.','memorial');
     const record={id:p.id,name:p.kind,age:p.age,role:p.role,story:p.story,...stamp(w),cause};
     if(!p.inside&&!p.depth){
@@ -2094,9 +2094,15 @@ const Glenmoss = (() => {
     // A delivery can finish after the client has queued a different order.
     if(a.duty===id)idle(a);
   }
-  function dutyHold(a){
-    return !!(a.down||a.fear||a.cargo||a.depth||a.task?.job==='mine'&&a.task.phase!=='approach'||
-      a.task?.job==='collect');
+  const guardRecovery=6;
+  function dutyHold(a,duty=a.duty){
+    if(a.down||a.cargo||a.depth||a.task?.job==='mine'&&a.task.phase!=='approach'||a.task?.job==='collect')return true;
+    if(!a.fear)return false;
+    if(a.fear.friendly)return true;
+    // A visitor can take up the crossbow once healthy or meet their own
+    // needs under cover. Other orders still wait for the danger to pass.
+    if(duty==='guard')return a.life<guardRecovery;
+    return !a.inside||duty!=='sleep'&&duty!=='eat_supper';
   }
   // Protect the last ration for each starving patient while aid is on
   // the way. No food leaves the pantry until it is actually consumed.
@@ -2481,7 +2487,7 @@ const Glenmoss = (() => {
     a.cargo=null;a.load='';
   }
   const sleepReserve=a=>a.style===3?restMax/4:restMax*.15;
-  const sleepingIndoors=(w,a)=>a.napping||!a.fear&&(a.task?.job==='sleep'||a.age<2||dark(w));
+  const sleepingIndoors=(w,a)=>a.napping||!a.fear&&(a.task?.job==='sleep'||a.age<2||!a.agent&&dark(w));
   function hideIn(w,a){
     unload(w,a);
     a.inside=true;a.move=false;
@@ -3063,11 +3069,12 @@ const Glenmoss = (() => {
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(a.task?.job==='mine'&&a.task.phase!=='approach'){mineWork(w,a);return}
     const foe=nearbyFoe(w,a);
-    const retreat=!guard||a.life<3||(a.fear&&a.life<6);
-    // A visitor ordered to sleep can use the cottage reached while fleeing.
+    const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
+    // A visitor can eat or sleep in the cottage reached while fleeing.
     // A pending pickup still takes precedence over a queued order.
-    const asleep=wasInside&&a.agent&&a.duty==='sleep'&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3;
-    if(retreat&&!asleep){
+    const indoorOrder=wasInside&&a.agent&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3&&
+      (a.duty==='sleep'||a.duty==='eat_supper'&&mealAvailable(w));
+    if(retreat&&!indoorOrder){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
     // A visitor can flee or finish a prior haul, but never delegate
@@ -3172,6 +3179,7 @@ const Glenmoss = (() => {
       if(t.work>=workTicks.deliver){unload(w,a);a.task=null}
       return;
     }
+    if(t.job==='eat'&&a.agent&&home?.x===t.x)a.inside=true;
     if(t.job==='fish'){
       a.dir=1;
       if(t.work<52)return;

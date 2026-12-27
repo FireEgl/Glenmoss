@@ -364,7 +364,7 @@ test('a rescuer descends the shaft, reaches a fallen miner and both return via t
   assert.equal(w.stats.rescues,1);
 });
 
-test('everyone spends half a rest bar and gains 40 hunger in 120 seconds outdoors',()=>{
+test('everyone spends a quarter of a rest bar and gains 40 hunger in 120 seconds outdoors',()=>{
   const w=quiet(),resident=w.actors[0];
   const visitor=v.joinVillage(w,'Maple');
   v.selectDuty(w,visitor,'fight_fire');
@@ -372,17 +372,21 @@ test('everyone spends half a rest bar and gains 40 hunger in 120 seconds outdoor
   for(const p of w.actors)Object.assign(p,{x:0,travel:undefined,hunger:0,wait:400});
   run(w,1200);
   for(const p of [resident,visitor]){
-    assert.equal(p.rest,v.restMax/2);
+    assert.equal(p.rest,v.restMax*.75);
     assert.equal(p.hunger,40);
     assert.ok(!p.inside&&!p.down);
   }
 });
 
-test('a full rest bar lasts exactly 240 seconds awake at normal speed',()=>{
+test('a full rest bar lasts exactly 480 seconds awake at normal speed with a meal midway',()=>{
   const w=quiet(),a=v.joinVillage(w,'Maple');
   w.actors=[a];
   delete a.travel;a.x=0;
   v.selectDuty(w,a,'fight_fire');
+  run(w,2400);
+  assert.equal(a.rest,v.restMax/2);
+  assert.equal(a.hunger,80);
+  a.hunger=0;
   run(w,2399);
   assert.ok(!a.down&&a.rest>0);
   v.tick(w);
@@ -397,7 +401,6 @@ test('a full meal lasts exactly 300 seconds outdoors or asleep in a cottage',()=
     w.actors=[a];delete a.travel;a.x=w.houses[0].x;a.inside=inside;
     if(!inside)v.selectDuty(w,a,'fight_fire');
     run(w,1500);
-    if(!inside)a.rest=v.restMax; // isolate hunger from the shorter exhaustion timer
     assert.equal(a.hunger,50);
     assert.equal(!!a.inside,inside);
     run(w,1499);

@@ -4,7 +4,7 @@ const GlenmossWork=(()=>{
   const step=.1,yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
-  const restMax=1440,awakeSeconds=240,sleepSeconds=72,mealSeconds=300;
+  const restMax=1440,awakeSeconds=480,sleepSeconds=72,mealSeconds=300;
   const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
   const hungerGain=100/(mealSeconds/step);
   // Only ordinary rest is available for other work or shown in a meter.

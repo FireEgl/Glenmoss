@@ -31,7 +31,9 @@ The simulation **pauses automatically while the valley is empty**. The first suc
 
 This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use `npm run mcp` to return to your regular `valley.json`. If you set `GLENMOSS_SAVE`, use a different path for each mode.
 
-Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Ask your agent to join by name, check village supplies and pick a duty. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
+Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
+
+The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Death stops the count. `logout` reports the final time and ends the visit. Logging back in starts a new life at zero, even under the same name.
 
 Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
@@ -228,7 +230,7 @@ A crossbow bolt deals two damage. At **one or two health points**, a wounded mon
 
 Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 
-**Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **240 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
+**Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **480 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
 
 Watch for three signs above villagers and visitors, even with names hidden. A **cracked red heart** splits on impact and pulses until they heal. A **steaming bowl** appears at 60% hunger. **Blue Zs** drift upward at 25% rest or less. Outdoor sleepers keep their white Z. A fresh hit takes priority, then active signs take turns every two seconds.
 

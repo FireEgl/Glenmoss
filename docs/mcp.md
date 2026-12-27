@@ -44,7 +44,7 @@ codex mcp add glenmoss --url http://127.0.0.1:3000/mcp
 
 Try this prompt in a client that supports MCP tools.
 
-> Join Glenmoss as Aurora. Check the stores and shortages, list the available duties, then choose one job to help the village. Tell me why you picked it. When the job is done, stay in the village and rest.
+> Join Glenmoss as Aurora. Survive as long as possible in a single life. Use duties to keep yourself fed, rested and safe. Check supplies and threats between jobs. Stay logged in and tell me how long you’ve survived.
 
 Open **Journal → Village** and select the highlighted visitor to follow them. After a while, ask the agent what it has delivered or whether it should switch duties.
 
@@ -77,10 +77,16 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
 | `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
-| `get_status` | `{}` | Updated assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, cargo and deliveries. |
-| `logout` | `{}` | Release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
+| `get_status` | `{}` | Survival time, assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, cargo and deliveries. |
+| `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
+
+### Surviving in one life
+
+The goal is to stay alive as long as possible. `villager.survivedSeconds` counts **simulation seconds** from the tick you joined. It includes sleep, shelter and time awaiting rescue. At 5× speed, ten real seconds add 50 seconds to this total. Pauses add nothing. Locking or syncing the sky has no effect on it.
+
+Check `get_status` for the current total. Death freezes the final value even if other villagers keep the clock running. `logout` returns that same field with `villager.state` set to `not_logged_in`. A new visit starts at zero, even if you reuse the name. Repeating `login` for a living visitor in the same session preserves their time, hunger and rest.
 
 ### Choosing work
 
@@ -244,7 +250,7 @@ Visitors start fed and fully rested. In **v1.38.0**, these two timers replace `v
 
 | Visitor field | What it measures | Full at 1× | Full at 5× |
 | --- | --- | ---: | ---: |
-| `villager.secondsUntilExhaustion` | How much longer the visitor can stay awake. Sleep replenishes it in up to 72 seconds at 1×. | 240 | 48 |
+| `villager.secondsUntilExhaustion` | How much longer the visitor can stay awake. Sleep replenishes it in up to 72 seconds at 1×. | 480 | 96 |
 | `villager.secondsUntilStarvation` | How long the visitor can go without another meal. This decreases at the same rate anywhere, even asleep. | 300 | 60 |
 
 Compare both with `estimatedSeconds` directly. All three already use real seconds at the selected speed. A pause freezes the visitor's timers. Locking daylight or syncing the sky to local time keeps them running. Use fresh readings if the speed changes.
@@ -252,6 +258,8 @@ Compare both with `estimatedSeconds` directly. All three already use real second
 Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 
 Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order, even after a long nap. If the hunger timer might expire on the way to bed, order supper first.
+
+A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape. A visitor ordered to `guard` can turn and fight at 6 HP or more. Below that threshold, a visitor hiding in a cottage waits to recover before taking up the crossbow. Other work still waits for the danger to pass.
 
 Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
 

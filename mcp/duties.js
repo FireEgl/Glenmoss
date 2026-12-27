@@ -170,9 +170,9 @@ function duties(w,visitor,only){
   const a=joined?visitor:{agent:true,age:Work.visitorAge,style:5,hunger:0,x:w.next%2?v.entry:-v.entry,rest:v.restMax,life:10};
   const next=afterTrip(w,a);
   const jobs=v.dutyTasks(w,next.a,true);
-  const hold=v.dutyHold(a);
   return (only?[only]:Object.keys(v.dutyJobs)).map(id=>{
     const [label,estimateFor]=cycles[id];
+    const hold=v.dutyHold(a,id);
     const hauling=a.cargo?.duty===id&&a.task?.job==='deliver';
     const active=a.task&&(hauling||a.task.job===v.dutyJobs[id]&&
       (a.duty===id||id==='mine'&&a.task.phase!=='approach'));
