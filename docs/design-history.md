@@ -266,3 +266,9 @@ Each resident or visitor who would fall short on the walk to bed gets just enoug
 **1.45.0 · Sleep under siege.** Four villagers in the winter runs for seeds 25 and 28 collapsed inside cottages. A nearby monster kept refreshing the alarm, and fear blocked all sleep. Villagers now nap at their usual rest thresholds while sheltering. They keep checking the walls and flee a breach or fire. For visitors the nap preserves the client's assignment. An explicit sleep order counts normally in the same cottage. All four villagers slept through the moment of their former collapse when replayed from 50 seconds earlier.
 
 **1.45.0 · Zoom between frames.** Changing either canvas dimension clears its pixels. Zooming used to do that immediately, exposing the blue page background until the next scheduled draw. This reproduced as far back as 1.40.0, before the frame rate slider. The viewer now updates camera coordinates on input and changes the canvas dimensions just before painting. The [browser check](../tools/pi/check.mjs) samples the canvas between the zoom command and the next draw.
+
+## Reading a villager’s needs
+
+**1.46.0 · Signs above the sprites.** Viewers can now spot an injury or a missed meal before someone collapses, without opening the journal. Residents and visitors share a cracked heart for lost health, a steaming bowl at 60% hunger and drifting blue Zs at 25% rest. These are early warnings. Each villager still decides when to eat or sleep under the existing rules. The painter reads the same rest value as the journal, so the walk to bed never looks like a sudden recovery.
+
+A fresh hit takes priority. Other signs take turns to leave room for an alarm or visitor crystal. If someone falls, the sign identifies the cause while the rescue bar and mint treatment heart stay visible. The [painter tests](../tests/highlands.test.js) cover the thresholds, overlapping needs, outdoor naps and rescue states.

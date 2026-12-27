@@ -26,7 +26,7 @@ function canvas(){
   return {width:528,height:237,colors,layers,tops,getContext:()=>ctx};
 }
 const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
-const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
+const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document','GlenmossWork'])(Glenmoss,{createElement:canvas},require('../src/work'));
 function render(w,t=1){
   const screen=canvas();
   paint.render(screen,w,t,0);
@@ -35,6 +35,79 @@ function render(w,t=1){
   const trees=screen.layers.filter(({image})=>image.width===168&&image.height===178);
   return {houses,trees,layers:screen.layers};
 }
+
+// Recognize the cached signs by their highlight colors. Count just the
+// left half of the heart and the large Z, once per person.
+function signs(w,t){
+  const result={};
+  for(const layer of render(w,t).layers){
+    const {colors,width}=layer.image;
+    if(width===8&&colors.has('#ff4359'))result.hurt=layer;
+    if(colors.has('#f69935'))result.hunger=layer;
+    if(colors.has('#729aff'))result.exhaustion=layer;
+  }
+  return result;
+}
+
+test('injury, meal and rest signs follow the visible meters of residents and visitors',()=>{
+  const w=Glenmoss.create(123);
+  for(const a of [w.actors[0],Glenmoss.joinVillage(w,'Juniper')]){
+    w.actors=[a];
+    Object.assign(a,{x:0,hunger:59,rest:Glenmoss.restMax/4+1});
+    const normal=paint.nameHeight(a);
+    assert.deepEqual(signs(w),{});
+    a.hunger=60;
+    assert.deepEqual(Object.keys(signs(w)),['hunger']);
+    assert.ok(paint.nameHeight(a)>normal);
+    a.hunger=0;a.rest=Glenmoss.restMax/4;
+    assert.deepEqual(Object.keys(signs(w)),['exhaustion']);
+    a.rest=Glenmoss.restMax;a.bedWalk={unassisted:0};
+    assert.ok(signs(w).exhaustion);
+    delete a.bedWalk;
+    a.life=9;
+    assert.deepEqual(Object.keys(signs(w)),['hurt']);
+    a.inside=true;
+    assert.deepEqual(signs(w),{});
+    a.inside=false;a.life=10;
+    assert.deepEqual(signs(w),{});
+    assert.equal(paint.nameHeight(a),normal);
+  }
+});
+
+test('new hits lead, then warnings rotate one at a time without changing the world',()=>{
+  const w=Glenmoss.create(123),a=w.actors[0];
+  w.actors=[a];
+  Object.assign(a,{x:0,life:5,hurt:100,hunger:95,rest:12});
+  w.speed=10;
+  const saved=JSON.stringify(w);
+  const impact=signs(w,10).hurt,beat=signs(w,20).hurt;
+  assert.equal(impact.image,beat.image);
+  assert.notDeepEqual(impact.args,beat.args);
+  const rotation=[30,50,70].map(t=>{
+    const icons=Object.keys(signs(w,t));
+    assert.equal(icons.length,1);
+    return icons[0];
+  });
+  assert.deepEqual(rotation.sort(),['exhaustion','hunger','hurt']);
+  assert.equal(JSON.stringify(w),saved);
+});
+
+test('collapse shows its cause, treatment replaces the broken heart and naps keep their own Z',()=>{
+  const w=Glenmoss.create(123),a=w.actors[0];
+  w.actors=[a];
+  Object.assign(a,{x:0,life:0,hunger:100,rest:0,down:200});
+  assert.deepEqual(Object.keys(signs(w)),['hurt']);
+  a.tendedAt=0;
+  assert.deepEqual(signs(w),{});
+  for(const cause of ['exhaustion','hunger']){
+    a.downCause=cause;
+    assert.deepEqual(Object.keys(signs(w)),[cause]);
+  }
+  Object.assign(a,{down:0,life:10,hunger:0,camping:true});
+  assert.deepEqual(signs(w),{});
+  a.hunger=75;
+  assert.ok(signs(w).hunger);
+});
 
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
   const w=Glenmoss.create(234);

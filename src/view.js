@@ -673,7 +673,7 @@
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
       const reason=speaking(a),name=labels?a.kind+' · '+a.action:a.kind;
-      const x=sx(drawnX(a)),y=sy(drawnY(a)-(a.fear?45:a.agent?39:28));
+      const x=sx(drawnX(a)),y=sy(drawnY(a)-Paint.nameHeight(a));
       b.hidden=x<0||x>innerWidth;
       if(b.hidden)return;
       if(b.label!==name||b.reason!==reason){

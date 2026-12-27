@@ -218,6 +218,8 @@ Crossbow bolts keep flying past the original aim point until they hit a creature
 
 **Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **240 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
 
+Watch for three signs above villagers and visitors, even with names hidden. A **cracked red heart** splits on impact and pulses until they heal. A **steaming bowl** appears at 60% hunger. **Blue Zs** drift upward at 25% rest or less. Outdoor sleepers keep their white Z. A fresh hit takes priority, then active signs take turns every two seconds.
+
 During a monster attack, tired villagers and MCP visitors can sleep inside a safe cottage. They start a nap at 15% rest, or 25% for a ranger taking cover. If the cottage catches fire or its walls give way, they wake up and look for safety. Hunger keeps rising during sleep.
 
 While walking to a safe cottage to sleep, residents and visitors can reach the door even if their rest meter runs out. The meter shows the energy they can spend on other work. It starts to refill only when they sleep. Attacks can still wound a walker. Anyone who reaches 100% hunger during the walk must eat on arrival or collapse. Residents can eat from stores at the door. Visitors still need to order supper before setting out hungry.

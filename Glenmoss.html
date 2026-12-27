@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.45.0</footer>
+    <footer id="version">Glenmoss v1.46.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -5999,6 +5999,107 @@ const Paint=(()=>{
       {'#':'#22194b',w:'#ffffff',c:'#69fff3',b:'#288ed9'},-3,y);
     if(S(t*4+a.id)>.5)dot(5,y+1,'#f5fffc');
   }
+  // Show one warning at a time. A new hit takes the first beat, then
+  // lingering injuries and unmet needs trade places above the same head.
+  function warning(a,clock=0,hitAge=Infinity){
+    if(a.down)return a.downCause;
+    const hurt=a.life<10,hungry=a.hunger>=60;
+    // Outdoor naps already have a white Z. The other needs still matter.
+    const tired=!a.camping&&GlenmossWork.unassistedRest(a)<=Glenmoss.restMax/4;
+    if(hurt&&hitAge<1.5)return 'hurt';
+    const count=hurt+hungry+tired;
+    if(!count)return;
+    let turn=F(clock/2)%count;
+    if(hurt){
+      if(turn===0)return 'hurt';
+      turn--;
+    }
+    if(hungry&&turn===0)return 'hunger';
+    return 'exhaustion';
+  }
+  const nameHeight=a=>warning(a)?48:a.fear?45:a.agent||a.down?39:28;
+  const sinceHit=(a,t,speed)=>a.hurt===undefined?Infinity:(t-a.hurt*Glenmoss.step)/speed;
+  const painColors={'#':ink,w:'#fff6dc',p:'#ff99a0',r:'#ff4359',d:'#b82449'};
+  function crackedHeart(x,y,clock,hitAge){
+    // Separate the jagged halves on impact and on the pulse.
+    const split=hitAge<.24?1:0,beat=split||S(clock*5)>.75?1:0;
+    stamp('hurtLeft',[
+      '..###...',
+      '.#ppp#..',
+      '#pwwpr#.',
+      '#pwrp#..',
+      '#prr#...',
+      '#rrr###.',
+      '.#rrrrr#',
+      '..#rrr#.',
+      '...#d#..',
+      '....#...'
+    ],painColors,x-6-split,y-12-beat);
+    stamp('hurtRight',[
+      '....###..',
+      '...#prr#.',
+      '..#prrrd#',
+      '.#rrrrrd#',
+      '#rrrrrrd#',
+      '..#rrrdd#',
+      '...#rdd#.',
+      '..#rdd#..',
+      '.#rdd#...',
+      '.#dd#....',
+      '.#d#.....',
+      '..#......'
+    ],painColors,x-2+beat,y-12);
+    if(hitAge<.55){
+      for(const side of [-1,1]){
+        const d=R(8+hitAge*11);
+        dot(x+side*d,y-6-R(hitAge*9),'#ff5965',hitAge<.32?2:1);
+        dot(x+side*(d-3),y-12-R(hitAge*10),'#ffe6ac');
+      }
+    }
+  }
+  const soupColors={'#':ink,w:'#fff9cc',y:'#ffdb63',g:'#f69935',r:'#cb5625',b:'#813043'};
+  function supperBowl(x,y,clock){
+    stamp('supperBowl',[
+      '...#######...',
+      '.##wyygygg##.',
+      '#wwyyyyyyygg#',
+      '.#grrrrrrrb#.',
+      '.#rygggrrbb#.',
+      '..#rrrbbbb#..',
+      '...##ggg##...',
+      '....#####....'
+    ],soupColors,x-6,y-8);
+    for(const side of [-1,1]){
+      const phase=clock*4+side;
+      const top=3+R(S(phase));
+      for(let i=0;i<top;i++){
+        const u=x+side*2+R(S(phase-i*1.3));
+        dot(u+1,y-9-i,'#693846');
+        dot(u,y-9-i,i===top-1?'#ffdb8a':'#fff9da');
+      }
+    }
+  }
+  const tiredColors={'#':'#30204b',w:'#fcffff',c:'#a4edff',b:'#729aff'};
+  function sleepy(x,y,clock){
+    const rise=clock*.66%1,alpha=ctx.globalAlpha;
+    stamp('tiredZ',['########','#wwwwww#','.###wc#.','..#wc#..','.#cc#...','.#cb###.','#bbbccc#','########'],
+      tiredColors,x-7,y-8);
+    ctx.globalAlpha=alpha*Math.min(1,5*rise,5*(1-rise));
+    stamp('tiredSmallZ',['######','#wwww#','..#c#.','.#c#..','#bbcc#','######'],
+      tiredColors,x+1+R(3*rise),y-9-R(7*rise));
+    ctx.globalAlpha=alpha;
+  }
+  function warningSign(a,t,x,y,speed){
+    // Even at 10×, leave time to read each sign. Pausing freezes it.
+    const clock=t/speed+a.id*.73,hitAge=sinceHit(a,t,speed);
+    const sign=warning(a,clock,hitAge);
+    if(!sign)return;
+    if(!a.down&&(a.fear||a.agent&&!a.vigil))x+=12;
+    y-=(a.down?26:a.camping||a.age<13?21:29)+R(S(clock*3));
+    if(sign==='hurt')crackedHeart(x,y,clock,hitAge);
+    else if(sign==='hunger')supperBowl(x,y,clock);
+    else sleepy(x,y,clock);
+  }
   function person(a,t){
     if(a.age<13)return youngster(a,t);
     if(a.age<18)ctx.scale(.88,.88);
@@ -6337,7 +6438,7 @@ const Paint=(()=>{
     const offset=Math.min(6,position?.depth??a.depth,Math.max(0,6-distance/3));
     return x+(a.task.index===0?offset:-offset);
   }
-  function actor(a,t,position,torch){
+  function actor(a,t,position,torch,speed){
     if(a.inside||a.hidden)return;
     const x=actorX(a,position);
     ctx.save();
@@ -6354,7 +6455,8 @@ const Paint=(()=>{
         const treated=a.tendedAt!==undefined;
         const y=-23-R(S(t*(treated?4:7)));
         const color=treated?'#6ae7ad':'#ff5867';
-        sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
+        if(!treated&&!a.downCause)crackedHeart(0,-15,t/speed,sinceHit(a,t,speed));
+        else sprite(['.###.###.','#rww#rrr#','#rwrrrrr#','#rrrrrrr#','.#rrrrr#.','..#rrr#..','...#r#...','....#....'],
           {'#':ink,r:color,w:'#fff6dc'},-4,y);
         rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Glenmoss.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);
@@ -6378,6 +6480,8 @@ const Paint=(()=>{
       animal(a,t);
     }
     ctx.restore();
+    // Draw upright regardless of direction, age scaling or a prone pose.
+    if(a.group==='person')warningSign(a,t,R(x),y,speed);
   }
   function effects(w,t){
     for(const f of w.fx){
@@ -6994,7 +7098,7 @@ const Paint=(()=>{
       for(const a of w.actors){
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
-        actor(a,t,positions?.get(a.id),torches.get(a.id));
+        actor(a,t,positions?.get(a.id),torches.get(a.id),w.speed);
       }
     }
     ctx.globalAlpha=1;
@@ -7025,7 +7129,7 @@ const Paint=(()=>{
     }else animal(a,0);
     ctx.restore();
   }
-  return {render,pose,actorX,portrait,monsterHeights:monsters.heights};
+  return {render,pose,actorX,nameHeight,portrait,monsterHeights:monsters.heights};
 })();
 
 </script>
@@ -8694,7 +8798,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     visible.forEach((a,i)=>{
       const b=layer.children[i]||layer.appendChild(document.createElement('div'));
       const reason=speaking(a),name=labels?a.kind+' · '+a.action:a.kind;
-      const x=sx(drawnX(a)),y=sy(drawnY(a)-(a.fear?45:a.agent?39:28));
+      const x=sx(drawnX(a)),y=sy(drawnY(a)-Paint.nameHeight(a));
       b.hidden=x<0||x>innerWidth;
       if(b.hidden)return;
       if(b.label!==name||b.reason!==reason){
