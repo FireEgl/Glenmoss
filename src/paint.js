@@ -1497,7 +1497,7 @@ const Paint=(()=>{
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
-    const swing=effort&&(a.task.job==='repair'||a.task.rebuilding)?
+    const swing=effort&&a.task.job==='repair'?
       (1+C(2*PI*Glenmoss.step*(a.task.work+(t/Glenmoss.step)%1)))*.5:(1-C(t*7))*.5;
     if(effort){
       const bend=2*swing;

@@ -104,7 +104,7 @@ test('a winter pine is claimed, harvested once and credited only on delivery',()
   const copy=reload(w);
   for(const world of [w,copy]){
     run(world,200);
-    assert.equal(world.food,5);
+    assert.equal(world.food+Number(world.actors[0].ration),5);
     assert.ok(!world.actors[0].task?.cones);
     assert.equal(world.trees[0].size,1);
   }

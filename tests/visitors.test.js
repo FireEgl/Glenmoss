@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
 const duties=require('../mcp/duties');
+const watchDuty=require('../mcp/watch');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 
@@ -326,7 +327,12 @@ for(const age of [25,80])test('all duty estimates allow for travel and work at a
     const fast=duties(w,a,id)[0];
     assert.ok(fast.estimatedSeconds<job.estimatedSeconds&&fast.estimatedSeconds*10>=job.estimatedSeconds,id);
     assert.ok(v.selectDuty(w,a,id));
+    let report;
+    const watch=watchDuty(w,a,{},result=>{report=result});
     for(let i=0;i<job.estimatedSeconds/v.step&&!a.completedCycles[id];i++)v.tick(w);
+    watch.check();
+    watch.finish('cancelled');
+    assert.equal(report.outcome,'completed',id+' · '+report.reason);
     assert.equal(a.completedCycles[id],1,id+' · '+a.action);
     assert.equal(a.duty,'sleep',id);
     if(id!=='sleep')assert.equal(a.lastCompletedDuty,id);
@@ -335,6 +341,31 @@ for(const age of [25,80])test('all duty estimates allow for travel and work at a
       assert.ok(Object.values(a.delivered).some(n=>n>0));
     }
   }
+});
+
+test('a complete new house and a rebuild have the same work, breaks, materials and estimate',()=>{
+  function cottage(duty){
+    const {w,a}=workshop(),h=w.houses[1];
+    w.wood=10;w.mine.ore=1;h.build=0;a.x=h.x;
+    if(duty==='rebuild')Object.assign(h,{health:0,burnedAt:0});
+    const estimate=duties(w,a,duty)[0].estimatedSeconds;
+    v.selectDuty(w,a,duty);
+    const sections=[],strikes=[];
+    for(let tick=1;tick<=300&&!a.completedCycles[duty];tick++){
+      v.tick(w);
+      if(h.build>sections.length)sections.push(tick);
+      if(a.swing===w.tick)strikes.push(tick);
+    }
+    assert.equal(a.completedCycles[duty],1);
+    assert.equal(w.wood,0);
+    assert.equal(w.mine.ore,0);
+    assert.equal(h.health,100);
+    assert.equal(h.build,10);
+    assert.equal(w.tick,277);
+    assert.ok(estimate>=w.tick*v.step);
+    return {estimate,sections,strikes};
+  }
+  assert.deepEqual(cottage('build'),cottage('rebuild'));
 });
 
 test('visitors can light one lantern at midday, with no double booking or work on a burning porch',()=>{

@@ -77,7 +77,7 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
 | `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
-| `get_status` | `{}` | Survival time, assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, cargo and deliveries. |
+| `get_status` | `{}` | Survival time, assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. |
 | `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
@@ -127,13 +127,17 @@ By default, `select_duty` waits until the simulation records one completed cycle
 
 | Client request | Behavior |
 | --- | --- |
-| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including during pauses and waits for materials. |
+| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including when initially waiting for an unpaused world or missing materials. |
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment immediately. A [background completion](#background-completions) reports the result when the job finishes. |
 
 When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 
-Other outcomes include `reassigned`, `logged_out`, `interrupted`, `wounded`, `incapacitated` and `dead`. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
+**Interruptions.** A pending call returns on the first interruption, even between progress updates. For example, a miner may receive `outcome: "interrupted"` with `reason: "A Stone brute is blocking the mine entrance."` A bolt, unsafe shelter, a worksite lost to winter, a new pause or running out of materials mid-project can also end the wait. Standing by for an incident, joining a queue and completing an earlier delivery are normal waits.
+
+Read the top-level `reason` for the cause. The client's own speech bubble remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor will resume when able. Leave the order alone to receive a background completion, repeat it to wait again, or choose a different duty. An incident that has already ended, such as a missed funeral, can leave the visitor idle. An interruption gives no completion credit.
+
+The specific outcomes `wounded`, `incapacitated`, `dead`, `reassigned` and `logged_out` also include a reason. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
 
 For the JavaScript MCP SDK, pass `onprogress` to request a token and `resetTimeoutOnProgress` to renew the SDK's default 60-second timeout on each update. Some hosts impose their own fixed time limit even with progress enabled. Use `wait:false` if your client needs a shorter call.
 
@@ -169,7 +173,7 @@ Each notification echoes the token. `progress` counts elapsed real seconds. Duri
 
 ### Background completions
 
-If you used `wait:false` or received `in_progress`, the first result shows the levels when the call returned. When the visitor finishes, Glenmoss sends one `notifications/message` to that session, at level `info` with logger `glenmoss.duty`. Its `params.data` contains the duty and the current readings. For example, a delivered basket might produce this message payload.
+If you used `wait:false`, received `in_progress` or kept an interrupted order, the first result shows the levels when the call returned. When the visitor finishes, Glenmoss sends one `notifications/message` to that session, at level `info` with logger `glenmoss.duty`. Its `params.data` contains the duty and the current readings. For example, a delivered basket might produce this message payload.
 
 ```json
 {"completedDuty":"harvest","secondsUntilExhaustion":148.8,"secondsUntilStarvation":177}
@@ -240,7 +244,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 }
 ```
 
-- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
+- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
@@ -257,15 +261,19 @@ Compare both with `estimatedSeconds` directly. All three already use real second
 
 Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 
-Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order, even after a long nap. If the hunger timer might expire on the way to bed, order supper first.
+Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order for regular meals. Plan to eat before long trips and naps.
+
+**Emergency food.** A visitor starts with `villager.ration: false`. On departure after a stop at the mill or a safe cottage, they pack one portion if the pantry can spare it. Packing costs one food immediately. It leaves a shared meal and protects food for patients and current diners. Packed food travels separately from `villager.carrying`. Logout or a server restart returns unused visitor rations to storage.
+
+When `villager.ration` is true, reaching zero on the starvation timer automatically consumes that portion and resets the timer once, even while fleeing, underground or carrying a load. The timer shows time to the next meal and excludes the spare portion. Eating a ration appears in `get_events`. If supper was already ordered, that single meal completes it. Other duties and cargo stay in place.
 
 A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape. A visitor ordered to `guard` can turn and fight at 6 HP or more. Below that threshold, a visitor hiding in a cottage waits to recover before taking up the crossbow. Other work still waits for the danger to pass.
 
-Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
+Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk without a ration, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
 
 When a visitor collapses, `villager.state` becomes `incapacitated`. The response includes `cause` and a separate rescue deadline, `secondsLeft`, at the current speed. Only another villager can help. The same 45 simulation seconds and hands-on treatment rules apply as for wounds. Untreated villagers die when time runs out. A visitor can use `rescue` to help someone else.
 
-Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. A meal can start when `food > reservedForAid`. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. No food leaves stores until someone consumes it.
+Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. A meal can start when `food > reservedForAid`. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
 
 When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Fully rested visitors keep sleeping until their client selects another duty.
 

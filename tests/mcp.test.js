@@ -347,7 +347,8 @@ test('MCP explains remaining seconds, serves supper, lights one lantern and repo
     assert.equal(done.villager.duty,'sleep');
   }
   assert.ok(home.lantern.lit&&a.hunger<10);
-  assert.equal(w.food,9);
+  assert.equal(w.food,8);
+  assert.equal((await call('get_status')).villager.ration,true);
   assert.equal((await call('get_resources')).lanterns.monsterSpawnReductionPercent,45);
   await call('select_duty',{wait:false,duty:'guard'});
   a.rest=v.restLoss;w.speed=5;v.tick(w);
@@ -759,9 +760,11 @@ test('waiting orders can be superseded, interrupted or ended by logout',{timeout
   await call('select_duty',{duty:'unknown'},true);
   const guard=call('select_duty',{duty:'guard'});
   assert.equal((await standby).outcome,'reassigned');
+  assert.match((await standby).reason,/guard/);
   a.rest=v.restLoss;run(1);
   const interrupted=await guard;
   assert.equal(interrupted.outcome,'incapacitated');
+  assert.match(interrupted.reason,/exhaustion/);
   assert.equal(interrupted.villager.cause,'exhaustion');
   assert.equal(interrupted.completedDuty,undefined);
   a.down=0;a.rest=v.restMax;a.life=10;
@@ -769,6 +772,7 @@ test('waiting orders can be superseded, interrupted or ended by logout',{timeout
   await until(()=>a.duty==='rescue');
   await call('logout');
   assert.equal((await rescue).outcome,'logged_out');
+  assert.match((await rescue).reason,/left/);
 });
 
 // Speed up the server's wait timers only. MCP requests, SSE streams and
@@ -814,6 +818,148 @@ function completionMessages(client){
   client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>messages.push(params));
   return messages;
 }
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' reports the first alarm tick, keeps the order and sends one completion',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client}=await join('Aspen',stdio),messages=completionMessages(client);
+  w.speed=10;
+  const order=client.callTool({name:'select_duty',arguments:{duty:'harvest',reason:'Bring in wheat'}},undefined,
+    {onprogress:()=>assert.fail('No progress interval should be needed')});
+  await until(()=>a.duty==='harvest');
+  run(6);
+  const foe=monster(w,'Hollow shade');
+  foe.x=a.x+64;w.actors.push(foe);
+  const tick=w.tick+1;
+  run(1);
+  assert.ok(a.fear);
+  w.actors=w.actors.filter(p=>p!==foe);
+  // Advance beyond the entire alarm before the JS event loop can poll.
+  run(180);
+  const result=JSON.parse((await order).content[0].text);
+  assert.equal(result.outcome,'interrupted');
+  assert.equal(result.clock.tick,tick);
+  assert.match(result.reason,/Hollow shade/);
+  assert.equal(result.villager.reason,'Bring in wheat');
+  assert.equal(result.assignment.id,'harvest');
+  assert.equal(result.completedDuty,undefined);
+  assert.equal(a.completedCycles.harvest,1);
+  await until(()=>messages.length>0);
+  assert.deepEqual(messages.map(m=>m.data.completedDuty),['harvest']);
+});
+
+test('friendly fire interrupts a patrol with the shooter’s name and wounded visitors keep their orders',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Vale');
+  const village=v.create(42);
+  const ranger=village.actors.find(p=>p.role==='Ranger'),deer=village.actors.find(p=>p.kind==='Deer');
+  Object.assign(ranger,{id:w.next++,x:0});
+  Object.assign(deer,{id:w.next++,x:120,home:120,goal:120,wait:20});
+  w.actors=[ranger,deer];
+  run(14);
+  const bolt=structuredClone(w.arrows[0]);
+  a.x=30;w.actors.push(a);
+  const order=call('select_duty',{duty:'guard'});
+  await until(()=>a.duty==='guard');
+  run(1);
+  const shot=await order;
+  assert.equal(shot.outcome,'interrupted');
+  assert.match(shot.reason,/friendly fire from Ash/);
+  assert.equal(a.duty,'guard');
+  a.fear=null;a.life=1;a.x=30;
+  w.arrows.push({...bolt,born:bolt.born+1,hit:bolt.hit+1});
+  const wounded=call('select_duty',{duty:'guard',reason:'Cover the path'});
+  await until(()=>a.order?.reason==='Cover the path');
+  run(1);
+  const result=await wounded;
+  assert.equal(result.outcome,'wounded');
+  assert.match(result.reason,/Ash.*bolt/);
+  assert.equal(result.villager.duty,'guard');
+});
+
+test('a mine exit blocked by a monster returns immediately and a ration preserves the ore',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Cobalt');
+  a.x=w.houses[0].x;
+  run(1);
+  const work=call('select_duty',{duty:'mine'});
+  await until(()=>a.duty==='mine');
+  for(let i=0;i<1500&&!(a.task?.phase==='up'&&a.depth<=25);i++)run(1);
+  assert.ok(a.ration&&a.depth&&a.cargo);
+  const stores=w.food;
+  const foe=monster(w);
+  foe.x=v.pitX;w.actors.push(foe);
+  a.hunger=99.95;
+  run(1);
+  const stopped=await work;
+  assert.equal(stopped.outcome,'interrupted');
+  assert.match(stopped.reason,/Stone brute.*mine entrance/);
+  assert.equal(stopped.assignment.state,'waiting');
+  assert.equal(stopped.villager.ration,true);
+  assert.equal(stopped.villager.duty,'mine');
+  run(1);
+  const {villager}=await call('get_status');
+  assert.equal(villager.ration,false);
+  assert.equal(villager.secondsUntilStarvation,300);
+  assert.equal(villager.carrying.item,'ore');
+  assert.equal(w.food,stores);
+  assert.equal(w.mine.delivered,0);
+  w.actors=w.actors.filter(p=>p!==foe);
+  run(200);
+  assert.equal(a.completedCycles.mine,1);
+  assert.equal(w.mine.delivered,3);
+});
+
+test('a shortage interrupts construction only after it starts and a new order replaces the old one',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Hazel');
+  const messages=completionMessages(client),site=w.houses[1];
+  a.x=site.x;w.wood=0;
+  const work=call('select_duty',{duty:'build'});
+  await until(()=>a.duty==='build');
+  run(25);
+  assert.equal(a.task.job,'watch');
+  w.wood=1;
+  run(45);
+  const result=await work;
+  assert.equal(result.outcome,'interrupted');
+  assert.match(result.reason,/timber/);
+  assert.equal(result.assignment.id,'build');
+  assert.equal(site.build,6);
+  const second=call('select_duty',{duty:'harvest'});
+  await until(()=>a.duty==='harvest');
+  run(2);
+  v.setSeasonMode(w,'north',new Date('2030-01-01T12:00:00Z'));
+  run(1);
+  const frozen=await second;
+  assert.equal(frozen.outcome,'interrupted');
+  assert.match(frozen.reason,/Winter/);
+  assert.equal(frozen.villager.duty,'harvest');
+  await call('select_duty',{duty:'guard',wait:false});
+  w.wood=10;
+  run(250);
+  await until(()=>messages.length>0);
+  assert.deepEqual(messages.map(m=>m.data.completedDuty),['guard']);
+  assert.equal(site.build,6);
+});
+
+test('a lost sleeping place reports the cause, then the same sleep order resumes',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Linn');
+  a.rest=v.restMax/2;a.x=w.houses[0].x;
+  const order=call('select_duty',{duty:'sleep',reason:'Rest now'});
+  await until(()=>a.order?.reason==='Rest now');
+  run(22);
+  assert.ok(a.inside);
+  w.houses[0].fire=60;
+  run(1);
+  const result=await order;
+  assert.equal(result.outcome,'interrupted');
+  assert.match(result.reason,/Cottage 1.*fire/);
+  assert.equal(result.villager.duty,'sleep');
+  delete w.houses[0].fire;
+  run(500);
+  assert.equal(a.completedCycles.sleep,1);
+});
 
 test('switching to a blocking result and cancelling a nap leave no duplicate notices',{timeout:5000},async t=>{
   const {join,run}=await manualValley(t);

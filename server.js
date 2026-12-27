@@ -48,6 +48,8 @@ function persist(){
     // A session can end without notice. Persist its work, never a visitor
     // that no client will be able to control after a restart.
     const snapshot={...w,actors:w.actors.filter(a=>!a.agent)};
+    // Return each departing visitor's unused portion in the save only.
+    for(const a of w.actors)if(a.agent&&a.ration)snapshot.food++;
     if(snapshot.visitorsOnly)Glenmoss.setPaused(snapshot);
     fs.writeFileSync(save+'.new',JSON.stringify(snapshot));
     fs.renameSync(save+'.new',save);

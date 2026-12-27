@@ -75,7 +75,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
   builder.x=h.x;builder.hunger=0;builder.id=w.next++;builder.task={job:'build',id:h.id,x:h.x};
   w.actors=[builder];w.food=0;w.wood=10;
   w.tick+=45;
-  advance(w,999);
+  advance(w,276);
   assert.equal(h.health,99);
   assert.equal(h.build,9);
   advance(w,1);

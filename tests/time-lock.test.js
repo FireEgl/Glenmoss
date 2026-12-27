@@ -88,9 +88,9 @@ test('a long locked night and a slow synced night both sustain work, families an
     const w=locked(0);
     if(!hold)v.setTimeLock(w,false,at(0));
     let slept=false,worked=false;
-    // A night shift may have to reconstruct the original cottage before
-    // the village can resume expanding.
-    const seconds=800;
+    // Include the timber trip after the night shifts that restock the
+    // pantry and take iron to the first cottage.
+    const seconds=1000;
     for(let i=1;i<=seconds/v.step;i++){
       if(!hold&&i%10===0)v.refreshClock(w,new Date(+at(0)+i*100));
       v.tick(w);

@@ -13,13 +13,14 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
-  'Check outcome and completedDuty. Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
+  'Check outcome and completedDuty. On interruption read reason and assignment. The visitor resumes when safe unless you change duties. '+
+  'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
-  'Leave time to reach shelter and eat. Hunger rises even asleep. Collapse requires another villager to rescue you. '+
+  'Hunger rises even asleep. A carried ration is eaten automatically once at zero time to starvation. Collapse requires another villager to rescue you. '+
   'Under attack you can order eat_supper in a safe cottage or guard to fight back at 6 HP or more. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
@@ -35,7 +36,8 @@ const tools={
     readOnly:true
   },
   select_duty:{
-    description:'Choose one job, day or night. Waits for completion or interruption, including time waiting for a worksite or an unpaused world. '+
+    description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
+      'An interruption returns immediately with reason. Check assignment. Outstanding orders resume automatically unless replaced. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
@@ -62,6 +64,7 @@ const tools={
   get_status:{
     description:'villager.survivedSeconds counts simulation seconds in this life, excluding pauses and stopping at death. Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
+      'villager.ration is true when carrying one emergency meal. At zero starvation time it is eaten automatically and resets the timer once. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
       'Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. Death ends the run.',
     readOnly:true
@@ -119,7 +122,7 @@ function status(a,w){
     idle:a.duty==='sleep'&&!v.dutyHold(a),
     sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
-    health:Math.round(a.life*10)/10,maxHealth:10,
+    health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
     cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
@@ -144,7 +147,7 @@ function villageSession(getWorld){
     background.set(duty,watch);
   }
   function leave(w){
-    pending?.finish('logged_out');
+    pending?.finish('logged_out','The visitor left the village.');
     for(const watch of background.values())watch.finish('logged_out');
     if(visitor&&!visitor.dead)v.leaveVillage(w??getWorld(),visitor);
     visitor=null;
@@ -198,7 +201,7 @@ function villageSession(getWorld){
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
-    pending?.finish('reassigned');
+    pending?.finish('reassigned','A new order selected '+args.duty+'.');
     // A repeat can switch from a background order to waiting for its result.
     background.get(args.duty)?.finish('reassigned');
     v.selectDuty(w,visitor,args.duty);
@@ -218,7 +221,9 @@ function villageSession(getWorld){
         pending=null;
         // A reassigned order can still owe a delivery. The check after
         // selectDuty keeps that watch only while its trip is in progress.
-        if(report.outcome==='in_progress'||report.outcome==='reassigned')notifyOnCompletion(w);
+        if(report.outcome==='in_progress'||report.outcome==='reassigned'||
+           visitor.duty===report.requestedDuty&&['interrupted','wounded','incapacitated'].includes(report.outcome))
+          notifyOnCompletion(w);
         // The SDK suppresses the response to a cancelled request, so there
         // will be no final event to close the HTTP response stream for us.
         if(report.outcome==='cancelled')server.server.transport?.closeSSEStream?.(request.requestId);

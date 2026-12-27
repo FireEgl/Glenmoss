@@ -71,6 +71,7 @@ const GlenmossBackup=(()=>{
     for(const a of w.actors){
       if(!bounded(a.x,-2048,2048)||typeof a.kind!=='string'||!['person','animal','monster'].includes(a.group))invalid();
       if(a.group!=='person'&&!Object.hasOwn(simulation.species,a.kind))invalid();
+      if(a.ration!==undefined&&typeof a.ration!=='boolean')invalid();
     }
     const world=simulation.restore(w);
     // Check that the restored village can advance without consuming a tick of the save.

@@ -105,11 +105,11 @@ function duration(w,a,id,t,hauling,delay=0){
     const deficit=v.restMax-Work.afterAwake(Work.unassistedRest(a),travel);
     return travel+Math.max(v.minNap-done,Math.ceil(deficit/Work.restGain));
   }
-  if(id==='repair'||id==='rebuild'){
+  if(id==='repair'){
     const strikes=Math.max(1,Math.ceil(100-(house?.health||0)));
     return travel+strikes*workTicks.repair-(house?.repairTicks||0);
   }
-  if(id==='build')return travel+(10-(house?.build||0))*workTicks.build-done;
+  if(id==='build'||id==='rebuild')return travel+Work.constructionTicks(house,done);
   return travel+Math.max(0,work-done);
 }
 
@@ -177,7 +177,7 @@ function duties(w,visitor,only){
     const active=a.task&&(hauling||a.task.job===v.dutyJobs[id]&&
       (a.duty===id||id==='mine'&&a.task.phase!=='approach'));
     const t=active?a.task:jobs[id];
-    const waiting=!joined||w.paused||(!active&&hold)||!t;
+    const waiting=!joined||w.paused||(!active&&hold)||!t||t.blockedBy||id==='guard'&&a.guardRest;
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
     const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!t&&!hold&&a.travel===undefined;
     const showActivity=outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);

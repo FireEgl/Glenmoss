@@ -3,6 +3,7 @@ const {performance}=require('node:perf_hooks');
 const v=require('../src/world');
 const duties=require('./duties');
 const needs=require('./needs');
+const monitorDuty=require('./interruptions');
 
 // The simulation already advances independently. Observe its actual cycle
 // counters, even when a visitor spends much longer than estimated on a job.
@@ -13,28 +14,40 @@ function watchDuty(w,a,request,reply){
   const requestedDuty=a.duty,before=a.completedCycles[requestedDuty]||0,start=performance.now();
   const elapsed=()=>performance.now()-start;
   let finished=false;
-  function finish(outcome,completedDuty){
+  const interruption=request&&monitorDuty(w,a,requestedDuty);
+  function finish(outcome,reason){
     if(finished)return;
     finished=true;
+    unsubscribe?.();
     clearInterval(checkTimer);
     clearInterval(progressTimer);
     signal?.removeEventListener('abort',cancel);
-    reply({outcome,requestedDuty,completedDuty,elapsedSeconds:Math.round(elapsed()/1000)});
+    const completedDuty=outcome==='completed'?requestedDuty:undefined;
+    reply({outcome,requestedDuty,completedDuty,reason,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');
-  function check(){
+  function check(atTick=false){
     if(finished)return;
     if(signal?.aborted)return cancel();
-    if(a.dead)return finish('dead');
+    if(a.dead)return finish('dead','Died of '+a.deathCause+'.');
     const credited=a.completedCycles[requestedDuty]>before;
     const rested=requestedDuty==='sleep'&&a.rested&&a.inside&&a.rest===v.restMax;
-    if(credited||rested)return finish('completed',requestedDuty);
-    if(a.down)return finish(a.downCause?'incapacitated':'wounded');
+    // A later alarm cannot interrupt a cycle already credited. Keep the
+    // usual reply-time snapshot for completed jobs at the end of a batch.
+    if(credited||rested){
+      if(!atTick)finish('completed');
+      return;
+    }
+    if(request&&a.down)return a.downCause?
+      finish('incapacitated','Collapsed from '+a.downCause+'.'):
+      finish('wounded',a.struckBy?'Struck down by '+a.struckBy+'.':'Wounded and awaiting rescue.');
+    const reason=interruption?.();
+    if(reason)return finish('interrupted',reason);
     // A new order can queue behind a load already in transit. Only that
     // delivery (including a miner still underground) survives reassignment.
     const hauling=a.cargo?.duty===requestedDuty||
       requestedDuty==='mine'&&a.task?.job==='mine'&&a.task.phase!=='approach';
-    if(a.duty!==requestedDuty&&!hauling)return finish('interrupted');
+    if(a.duty!==requestedDuty&&!hauling)return finish('interrupted','The '+requestedDuty+' assignment ended.');
     // Tokenless clients cannot use progress to extend the common 60s timeout.
     if(request&&!notify&&elapsed()>=50_000)finish('in_progress');
   }
@@ -56,6 +69,7 @@ function watchDuty(w,a,request,reply){
     }catch{finish('disconnected')}
   }
   const checkTimer=setInterval(check,100);
+  const unsubscribe=request?v.onTick(w,()=>check(true)):undefined;
   // A background order must not keep a stopped server alive.
   if(!request)checkTimer.unref?.();
   const progressTimer=notify&&setInterval(progress,20_000);

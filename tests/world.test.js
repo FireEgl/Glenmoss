@@ -55,7 +55,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley sees an injury before the first founder reaches old age.
-  const w=v.create(1), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(11), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -198,7 +198,7 @@ test('after a gust the village finishes its nearly complete house first, then re
   // Allow for full mining shifts and breaks, but finish before the next raid.
   const deadline=w.nextAttack;
   while(w.tick<deadline&&home.build<10)v.tick(w);
-  assert.ok(w.tick-lost>=1000);
+  assert.ok(w.tick-lost>=277);
   assert.equal(home.health,100);
   assert.equal(home.build,10);
   assert.equal(home.burnedAt,undefined);
@@ -639,15 +639,14 @@ test('a lone carpenter can rebuild the last home from zero food and timber',()=>
   assert.equal(h.build,0);
   assert.equal(h.burnedAt,10);
   assert.ok(!w.actors[0].inside);
-  let spent=0,hits=0;
+  let spent=0,points=0;
   for(let i=0;i<4000&&h.build<10;i++){
     const {wood}=w,{build,health}=h;
     v.tick(w);
     if(w.wood<wood)spent+=wood-w.wood;
     if(h.health!==health){
       assert.equal(h.health,health+1);
-      assert.equal(w.actors[0].swing,w.tick);
-      hits++;
+      points++;
     }
     if(h.build===build)continue;
     assert.equal(h.build,build+1);
@@ -656,14 +655,14 @@ test('a lone carpenter can rebuild the last home from zero food and timber',()=>
     if(h.build<10)assert.equal(h.burnedAt,10);
   }
   assert.equal(h.build,10);
-  assert.equal(hits,100);
+  assert.equal(points,100);
   assert.equal(spent,10);
   assert.equal(h.burnedAt,undefined);
   assert.equal(w.stats.repairs,0);
   assert.ok(w.events.some(e=>e.msg.includes('finished rebuilding cottage 1')));
 });
 
-test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
+test('rebuilding advances one section per 25 work ticks with the same breaks as a new build',()=>{
   const w=cottageWeather(432,'Clear'),h=w.houses[0];
   w.houses[1].build=0;
   w.actors=w.actors.filter(a=>a.role==='Carpenter');
@@ -671,15 +670,16 @@ test('a full rebuild takes exactly 100 seconds on site and ten timber',()=>{
   w.actors[0].hunger=0;
   w.tick=50;w.forecast=2000;w.wood=10;w.food=0;
   Object.assign(h,{burnedAt:0,health:0,build:0});
-  for(let tick=1;tick<=1000;tick++){
+  for(let tick=1;tick<=277;tick++){
     // Measure uninterrupted work. A passing monster can scare the builder away.
     w.actors=w.actors.filter(a=>a.group!=='monster');
     v.tick(w);
-    assert.equal(h.health,Math.floor(tick/10));
-    assert.equal(h.build,Math.floor(tick/100));
-    assert.equal(w.wood,10-Math.ceil(tick/100));
-    assert.equal(w.actors[0].swing===w.tick,tick%10===0);
-    assert.equal(h.burnedAt===undefined,tick===1000);
+    const section=Math.floor((tick-1)/28),phase=(tick-1)%28+1;
+    assert.equal(h.health,10*section+Math.min(10,Math.floor(phase*10/25)));
+    assert.equal(h.build,section+Number(phase>=25));
+    assert.equal(w.wood,9-section);
+    assert.equal(w.actors[0].swing===w.tick,[4,13,22].includes(phase));
+    assert.equal(h.burnedAt===undefined,tick===277);
   }
   assert.equal(w.stats.built,1);
   assert.equal(w.stats.repairs,0);
@@ -692,15 +692,16 @@ test('an interrupted rebuild retains a partly used timber and fractional strike 
   w.actors[0].x=h.x;
   w.tick=50;w.wood=1;
   Object.assign(h,{burnedAt:0,health:40,build:4});
-  run(w,36);
+  run(w,8);
   assert.equal(h.health,43);
+  assert.equal(h.repairTicks,2);
   assert.equal(w.wood,0);
   w.actors[0].task=null;
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
   for(const world of [w,copy]){
-    run(world,3);assert.equal(world.houses[0].health,43);
+    run(world,1);assert.equal(world.houses[0].health,43);
     run(world,1);assert.equal(world.houses[0].health,44);
-    run(world,60);assert.equal(world.houses[0].health,50);
+    run(world,15);assert.equal(world.houses[0].health,50);
     run(world,15);assert.equal(world.houses[0].health,50);
     assert.equal(world.wood,0);
   }

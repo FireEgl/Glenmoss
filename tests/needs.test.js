@@ -23,7 +23,7 @@ test('residents eat and nap independently in locked daylight, including retireme
     if(age===73)a.retiredAt=0;
     a.x=w.houses[0].x;a.hunger=80;a.rest=v.restMax;
     run(w,20);
-    assert.equal(w.food,9);
+    assert.equal(w.food+Number(a.ration),9);
     assert.ok(a.hunger<2&&!a.down);
     a.rest=100;
     // Children can be back outside playing by the time the adults finish
@@ -153,9 +153,10 @@ test('a tired ranger puts the hunt on hold, wakes for danger and returns to the 
     for(let i=0;i<1600&&!guard.load;i++)v.tick(world);
     assert.equal(guard.load,'meat');
     assert.ok(Math.abs(guard.x-meat.x)<=3);
-    assert.equal(world.food,7);
+    assert.ok(guard.ration);
+    assert.equal(world.food,6);
     for(let i=0;i<600&&guard.load;i++)v.tick(world);
-    assert.equal(world.food,9);
+    assert.equal(world.food,8);
     assert.ok(!guard.down);
   }
   assert.deepEqual(copy,w);

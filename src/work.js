@@ -26,6 +26,15 @@ const GlenmossWork=(()=>{
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
     pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
+  // Each timber spans ten health points. Keep fractional work in the old
+  // repair units so a paid section from an older save can finish in place.
+  const sectionWait=.32,rebuildRate=10*workTicks.repair/workTicks.build;
+  const rebuiltTicks=h=>Math.floor(((h.health%10)*workTicks.repair+(h.repairTicks||0))/rebuildRate);
+  function constructionTicks(h,done=0){
+    const sections=10-(h?.build||0);
+    if(h?.burnedAt!==undefined)done=rebuiltTicks(h);
+    return sections*workTicks.build-done+Math.max(0,sections-1)*Math.floor(sectionWait/step);
+  }
   // A load takes about as long to break free as a round trip underground.
   const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
@@ -96,6 +105,7 @@ const GlenmossWork=(()=>{
   }
   return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
     hungerGain,unassistedRest,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+    sectionWait,rebuildRate,rebuiltTicks,constructionTicks,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,walkTicks,travelTicks};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWork;

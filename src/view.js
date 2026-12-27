@@ -923,7 +923,8 @@
       if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
       const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
         p.conflict&&Glenmoss.claimText(p.conflict),
-        'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'].filter(Boolean).join('\n');
+        'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
+        (p.ration?' · 1 ration':'')].filter(Boolean).join('\n');
       if(guests.length){
         for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
         title('Village');
