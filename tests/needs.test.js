@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
-const {unassistedRest,restGain}=require('../src/work');
+const {unassistedRest,restGain,yearTicks}=require('../src/work');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 
@@ -19,7 +19,7 @@ test('residents eat and nap independently in locked daylight, including retireme
   for(const age of [8,29,73]){
     const w=quiet(),a=w.actors[0];
     w.actors=[a];
-    a.age=age;a.birthday=-age*240;a.lifespan=95;
+    a.age=age;a.birthday=-age*yearTicks;a.lifespan=95;
     if(age===73)a.retiredAt=0;
     a.x=w.houses[0].x;a.hunger=80;a.rest=v.restMax;
     run(w,20);
@@ -112,7 +112,9 @@ test('old residents receive a full rest bar once and a mid-nap reload preserves 
 test('an older miner saves enough energy to come back from a deep drive',()=>{
   const w=quiet(),p=w.actors[0];
   w.actors=[p];w.mine.next=0;w.mine.ore=0;
-  p.age=73;p.x=0;p.rest=660*v.restLoss;p.hunger=10;
+  // The trip and meal would fit at today's pace. A birthday during the
+  // shift will slow the miner down for the walk back.
+  p.age=73;p.birthday=360-74*yearTicks;p.x=0;p.rest=1028*v.restLoss;p.hunger=10;
   for(const d of w.mine.drives.slice(0,-1))d.loads=1;
   v.tick(w);
   assert.notEqual(p.task?.job,'mine');
@@ -240,7 +242,7 @@ for(const visitor of [false,true]){
 test('a slower visitor can reroute to another intact cottage without gaining visible rest',()=>{
   const w=quiet(),a=v.joinVillage(w,'Ashby'),[first,second]=w.houses;
   delete a.travel;w.actors=[a];
-  Object.assign(a,{x:first.x-45,age:69,birthday:-69*240-230,lifespan:90,rest:v.restLoss});
+  Object.assign(a,{x:first.x-45,age:69,birthday:10-70*yearTicks,lifespan:90,rest:v.restLoss});
   run(w,4);
   const short=a.rest;
   first.fire=30;second.build=10;

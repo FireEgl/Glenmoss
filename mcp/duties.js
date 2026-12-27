@@ -29,10 +29,7 @@ const cycles={
 // Plan in simulation ticks and convert to real seconds only at the boundary.
 // Each leg uses the same walking speed as the worker, including birthdays en route.
 function mineTicks(w,a,t,delay=0){
-  return Work.mineTripTicks(w.mine,a,t,{
-    entrance:v.pitX,drop:v.deliveryX(w,v.pitX),
-    travel:(distance,rate,elapsed)=>Work.travelTicks(w,a,distance,rate,delay+elapsed)
-  });
+  return Work.mineTripTicks(w,a,t,{entrance:v.pitX,drop:v.deliveryX(w,v.pitX),delay});
 }
 function afterTravel(a,x,ticks){
   return {...a,x,rest:Work.afterAwake(a.rest,ticks),hunger:Work.hungerAfter(a.hunger,ticks)};

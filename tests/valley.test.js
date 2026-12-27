@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const backup=require('../src/backup');
 const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
@@ -11,9 +12,9 @@ test('a ranger retires on turning 65 and only a younger adult can take over',()=
   for(const age of [64,65]){
     const w=v.create(1),[p,q,ash]=w.actors;
     const helper={...v.create(2).actors[0],id:w.next++,kind:'Fern',role:'Forester',
-      style:2,age,birthday:10-age*240};
+      style:2,age,birthday:10-age*yearTicks};
     w.actors=[p,q,ash,helper];w.food=31;w.tick=8;
-    ash.age=64;ash.birthday=10-65*240;
+    ash.age=64;ash.birthday=10-65*yearTicks;
     v.tick(w);
     assert.equal(ash.task.job,'patrol');
     v.tick(w);
@@ -34,7 +35,7 @@ test('a ranger retires on turning 65 and only a younger adult can take over',()=
 test('an older ranger in a paused save retires once and seeks safety as a civilian',()=>{
   const w=v.create(1),ash=w.actors[2],m=makeMonster(w);
   w.actors=[ash,m];w.paused=true;m.x=ash.x+50;
-  ash.age=67;ash.birthday=-67*240;ash.task={job:'hunt',id:m.id};
+  ash.age=67;ash.birthday=-67*yearTicks;ash.task={job:'hunt',id:m.id};
   const copy=reload(reload(w)),retiree=copy.actors[0];
   assert.equal(retiree.role,'Retired ranger');
   assert.equal(retiree.task,null);

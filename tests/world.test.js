@@ -1,6 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const makeMonster=require('./monster');
 const bundle=require('../bundle');
 const run=(w,ticks)=>{for(let i=0;i<ticks;i++)v.tick(w)};
@@ -54,6 +55,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
     v.tick(w);
@@ -76,17 +78,18 @@ test('ecosystem remains active through a full seasonal cycle and every species a
   assert.equal(weather.size,6);
   assert.ok(w.stats.built>=2&&w.stats.repairs>0&&w.stats.harvests>0);
   assert.ok(w.stats.losses>0&&w.stats.hunts>5);
-  assert.ok(w.stats.deaths>0);
   assert.ok(peakResidents>3);
   assert.ok(w.actors.some(p=>p.role&&p.age>=18));
-  // Allow extra seasons for rare encounters if the patrol intercepts a raid.
+  // A full cycle covers only twelve years now. Allow rare encounters and
+  // the first death to happen by the end of the shortest founder lifespan.
   const allSeen=()=>[...v.animals,...v.monsters].every(k=>kinds.has(k));
-  for(let i=0;i<2*26500&&(!w.stats.injuries||!allSeen());i+=50){
+  while(w.tick<firstOldAge&&(!w.stats.injuries||!w.stats.deaths||!allSeen())){
     run(w,50);
     for(const a of w.actors)kinds.add(a.kind);
   }
   assert.ok(w.stats.injuries>0);
   assert.ok(allSeen());
+  assert.ok(w.stats.deaths>0);
 });
 
 test('a raid can still breach a cottage in an inhabited valley',()=>{
@@ -140,7 +143,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(166);
+  const w=v.create(57);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -160,9 +163,11 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.ok(w.crops[0].growth>0,'field replanted after harvest');
   run(w,330);
   assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
-  assert.ok(w.mine.delivered>0);
+  assert.ok(w.actors.some(a=>a.task?.phase==='extract'));
+  assert.equal(w.mine.delivered,0);
   // Only the night watch encounters the first wave.
   for(let i=0;i<1000&&w.houses[0].health===100;i++)v.tick(w);
+  assert.ok(w.mine.delivered>0);
   assert.ok(w.houses[0].health<100);
   assert.equal(w.houses[0].attackedAt,w.tick);
   // Include interruptions from later raids, weather and nights indoors.
@@ -189,7 +194,9 @@ test('after a gust the village finishes its nearly complete house first, then re
   for(let i=0;i<300&&second.build<10;i++)v.tick(w);
   assert.equal(second.build,10);
   assert.equal(home.health,0);
-  for(let i=0;i<5000&&home.build<10;i++)v.tick(w);
+  // Allow for full mining shifts and breaks, but finish before the next raid.
+  const deadline=w.nextAttack;
+  while(w.tick<deadline&&home.build<10)v.tick(w);
   assert.ok(w.tick-lost>=1000);
   assert.equal(home.health,100);
   assert.equal(home.build,10);
@@ -378,7 +385,7 @@ test('a full pantry leaves the ranger on patrol and the villagers free for other
 
 test('every new arrival starts beyond the widest camera and moves continuously',()=>{
   // Both banks send raiders and a new resident arrives within this window.
-  const w=v.create(6),sides=new Set(),groups=new Set(),raiders=new Set();
+  const w=v.create(10),sides=new Set(),groups=new Set(),raiders=new Set();
   assert.ok(v.entry>v.valleyWidth/2+32);
   assert.ok(w.actors.filter(a=>a.group==='monster').every(a=>Math.abs(a.x)===v.entry));
   let young=false,landed=false;

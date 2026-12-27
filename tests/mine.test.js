@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {extractionTicks}=require('../src/work');
 const duties=require('../mcp/duties');
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 function shortage(){
@@ -26,13 +27,14 @@ test('two residents share the ladder, work opposite faces, then deliver three ir
   assert.deepEqual(v.mineTunnels(w),{east:east.kind,west:west.kind});
   const strikes=[0,0];
   let copy,both=false;
-  for(let i=0;i<500&&w.mine.delivered<6;i++){
+  for(let i=0;i<500+extractionTicks&&w.mine.delivered<6;i++){
     v.tick(w);
     if(copy)v.tick(copy);
     if(east.task?.phase==='extract'&&west.task?.phase==='extract'){
       assert.equal(east.x,v.pitX+155);
       assert.equal(west.x,v.pitX-175);
-      both=true;copy??=reload(w);
+      both=true;
+      if(west.task.work>=extractionTicks/2)copy??=reload(w);
     }
     for(const [index,p] of [east,west].entries()){
       if(p.swing===w.tick&&p.swingJob==='mine')strikes[index]++;
@@ -41,11 +43,33 @@ test('two residents share the ladder, work opposite faces, then deliver three ir
     assert.equal(w.mine.ore+w.mine.used,w.mine.delivered);
   }
   assert.ok(both);
-  assert.deepEqual(strikes,[4,4]);
+  assert.deepEqual(strikes,[60,60]);
   assert.deepEqual(w.mine.drives.map(d=>d.loads),[1,1]);
   assert.equal(w.mine.delivered,6);
   assert.deepEqual(v.mineTunnels(w),{east:null,west:null});
   assert.deepEqual(copy,w);
+});
+
+test('a visitor works until the last strike and estimates only the remaining shift',()=>{
+  const w=shortage();
+  w.actors=[];
+  const p=visitor(w,'Fern'),estimate=()=>duties(w,p,'mine')[0].estimatedSeconds;
+  for(let i=0;i<200&&p.task.phase!=='extract';i++)v.tick(w);
+  assert.equal(p.task.phase,'extract');
+  const start=estimate();
+  for(let i=1;i<extractionTicks;i++)v.tick(w);
+  assert.equal(p.task.phase,'extract');
+  assert.ok(!p.load);
+  assert.equal(w.mine.drives[0].loads,0);
+  const remaining=estimate();
+  assert.ok(start-remaining>=35);
+  v.tick(w);
+  assert.equal(p.task.phase,'return');
+  assert.equal(p.swing,w.tick);
+  assert.equal(p.cargo.amount,3);
+  assert.equal(w.mine.ore,0);
+  for(let i=1;i<remaining/v.step&&!w.mine.delivered;i++)v.tick(w);
+  assert.equal(w.mine.delivered,3);
 });
 
 test('a resident and a visitor can work side by side and hand off a free tunnel before delivery',()=>{
@@ -57,7 +81,7 @@ test('a resident and a visitor can work side by side and hand off a free tunnel 
   assert.equal(duties(w,third,'mine')[0].state,'waiting');
   assert.deepEqual(v.resources(w).mine.queue,['Willow']);
   const waiting=reload(w);
-  for(let i=0;i<500&&resident.task?.job==='mine';i++){
+  for(let i=0;i<500+extractionTicks&&resident.task?.job==='mine';i++){
     v.tick(w);v.tick(waiting);
     assert.ok(w.actors.filter(a=>a.task?.job==='mine').length<=2);
   }

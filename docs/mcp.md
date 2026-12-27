@@ -67,7 +67,7 @@ The food shortage is the amount needed to bring the pantry back to nine portions
 
 ### Choosing work
 
-Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 24 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age because a single patrol leaves the village ranger’s permanent post open to residents.
+Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 216 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age because a single patrol leaves the village ranger’s permanent post open to residents.
 
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
 
@@ -217,7 +217,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 }
 ```
 
-- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, four ore strikes and delivery. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
+- `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site or materials can extend the actual duration.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 

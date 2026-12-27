@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
@@ -35,7 +36,7 @@ test('a renamed village retains its events, founding chapter and living and arch
 
 test('a procession reaches the grave, mourns for seven seconds, leaves flowers and resumes work',()=>{
   const w=quiet(),[p,q,r]=w.actors;
-  w.tick=9;p.lifespan=p.age+1;p.birthday=10-p.lifespan*240;
+  w.tick=9;p.lifespan=p.age+1;p.birthday=10-p.lifespan*yearTicks;
   p.spouse=q.id;q.spouse=p.id;
   p.x=q.x=-380;r.x=-500;
   run(w,2);
@@ -119,7 +120,7 @@ test('earlier saves start dated records without replaying old services or resett
 
 test('a teenager learning from a parent creates a shared memory just once',()=>{
   const w=quiet(),[p,q]=w.actors;
-  q.age=13;q.role='Teen';q.birthday=-13*240;
+  q.age=13;q.role='Teen';q.birthday=-13*yearTicks;
   q.parents=[{name:p.kind,id:p.id}];p.x=-143;q.x=-156;p.wait=4;
   run(w,20);
   assert.equal(q.mentor,p.id);

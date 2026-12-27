@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {extractionTicks}=require('../src/work');
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 
 // Reproduce old five-drive saves at the points where loading could leave
@@ -23,7 +24,7 @@ function legacyMine(index,phase,depth,offset=0){
   return w;
 }
 function delivered(w,amount){
-  for(let i=0;i<600&&w.mine.delivered===9;i++)v.tick(w);
+  for(let i=0;i<600+extractionTicks&&w.mine.delivered===9;i++)v.tick(w);
   assert.equal(w.mine.delivered,9+amount);
   assert.equal(w.mine.ore,7+amount);
   assert.equal(w.stats.deaths,0);

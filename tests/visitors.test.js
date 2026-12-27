@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
@@ -130,10 +131,11 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.ok(a.depth>0);
   const queued=duties(w,a,'sleep')[0];
   assert.equal(queued.state,'waiting');
-  assert.ok(queued.estimatedSeconds>duties(w,a,'mine')[0].estimatedSeconds);
+  const remaining=duties(w,a,'mine')[0].estimatedSeconds;
+  assert.ok(queued.estimatedSeconds>remaining);
   assert.ok(v.selectDuty(w,a,'auto'));
   assert.equal(a.task.job,'mine');
-  for(let i=0;i<600&&!a.delivered.ore;i++)v.tick(w);
+  for(let i=0;i<remaining/v.step&&!a.delivered.ore;i++)v.tick(w);
   assert.equal(a.delivered.ore,3);
   assert.equal(c.task.index,0);
   v.leaveVillage(w,c);
@@ -168,7 +170,7 @@ test('turning 65 on guard leaves the resident ranger vacancy open and keeps visi
   w.actors=[p,q,r,recruit,a];
   v.setTimeLock(w,true);
   w.tick=9;
-  for(const guard of [a,r]){guard.age=64;guard.birthday=10-65*240}
+  for(const guard of [a,r]){guard.age=64;guard.birthday=10-65*yearTicks}
   assert.ok(v.selectDuty(w,a,'guard'));
   v.tick(w);
   assert.equal(a.age,65);
@@ -218,7 +220,7 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
 for(const age of [25,80])test('all duty estimates allow for travel and work at age '+age+' and different speeds',()=>{
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
-    Object.assign(a,{age,birthday:-age*240,lifespan:88,x:610,hunger:id==='guard'?80:22});
+    Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610,hunger:id==='guard'?80:22});
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.drives[0].loads=1;
     if(id==='plant')w.crops[0].growth=0;
@@ -513,9 +515,11 @@ test('a visitor shares resident birthdays on a locked day without joining the ho
   assert.equal(a.age,25);
   assert.ok(a.lifespan>=72&&a.lifespan<=88);
   const age=p.age;
-  run(w,239);
+  run(w,yearTicks-1);
   assert.equal(a.age,25);
-  run(w,241);
+  run(w,1);
+  assert.equal(a.age,26);
+  run(w,yearTicks);
   assert.equal(a.age,27);
   assert.equal(p.age,age+2);
   assert.equal(v.time(w),8);
@@ -529,7 +533,7 @@ test('old age follows the normal discovery and burial rules and releases the min
   for(const place of ['surface','cottage','mine']){
     const {w,a}=workshop();
     const b=v.joinVillage(w,'Sky');
-    a.age=a.lifespan-1;a.birthday=10-a.lifespan*240;
+    a.age=a.lifespan-1;a.birthday=10-a.lifespan*yearTicks;
     w.tick=9;
     const ore=w.mine.ore;
     if(place==='cottage')a.inside=true;
@@ -563,7 +567,7 @@ test('travel estimates follow aging across a duty while rescue sprints stay at f
   const times=[];
   for(const age of [25,80]){
     const {w,a}=workshop();
-    Object.assign(a,{age,birthday:-age*240,lifespan:88,x:610});
+    Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610});
     assert.ok(v.selectDuty(w,a,'eat_supper'));
     const before=JSON.stringify(w);
     const estimate=duties(w,a,'eat_supper')[0].estimatedSeconds;
@@ -587,7 +591,7 @@ test('a resident and an equally old visitor follow the same nest claim, pickup a
     w.actors=[];
     const a=visitor?v.joinVillage(w,'Nova'):p;
     w.actors=[a];w.forecast=w.nextAttack=w.mine.next=1e6;
-    Object.assign(a,{x:150,travel:undefined,hunger:0,age:60,birthday:-60*240});
+    Object.assign(a,{x:150,travel:undefined,hunger:0,age:60,birthday:-60*yearTicks});
     const nest=w.nests[0];
     nest.eggs=2;
     const food=w.food;

@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
@@ -182,7 +183,7 @@ test('a retreating boar does not make the hunter stutter at the edge of range',(
 
 test('children keep following one moving parent instead of stopping for a lesson every other tick',()=>{
   const w=quiet(),[p,q,child]=w.actors;
-  Object.assign(child,{age:15,birthday:-3600,style:6,role:'Teen',x:-156,parents:[{id:p.id},{id:q.id}]});
+  Object.assign(child,{age:15,birthday:-15*yearTicks,style:6,role:'Teen',x:-156,parents:[{id:p.id},{id:q.id}]});
   for(const [person,x] of [[p,-143],[q,-140]]){
     Object.assign(person,{x,hunger:0,task:{job:'stroll',x:40,label:'Walking'}});
   }

@@ -29,7 +29,7 @@ Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. 
 
 Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, meals and emergency responses. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
-Visitors arrive at 25 and age one year every 24 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
+Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
 A visitor can still take a `guard` order at 65 or older. This is a single patrol. The permanent ranger retires at 65 and another resident can take over. Visitors leave family and trade slots open for residents.
 
@@ -270,7 +270,7 @@ Adults can court and marry at a cottage. Couples can postpone a wedding for slee
 
 Look for a baby in a cottage window. Children start exploring at two, become teens at 13 and take up an available trade at 18. Through age 30, adults walk at full speed. Each year after 30 subtracts one percentage point from walking speed, down to half speed at 80. Emergency sprints to escape danger, rescue a neighbor or reach crossbow range keep their usual pace. Hair turns gray with age. Villagers die of old age between 72 and 88. Surviving spouses mourn before courting again. Other adults take over essential jobs, and settlers can arrive from the valley edges when too few adults remain.
 
-Each year of life takes 24 seconds at normal speed. At **10×**, a newborn grows up in about 43 seconds and lives for roughly three minutes.
+Residents and visitors age one year every **216 simulation seconds**. That matches one normal village day. Locking the sky or syncing it to local time leaves aging on the simulation clock. At **1×**, a newborn reaches 18 in about 65 minutes and can live for 4 hours 19 minutes to 5 hours 17 minutes. At **10×**, adulthood takes about 6½ minutes. Existing saves keep each person’s age and progress toward their next birthday.
 
 ## Funerals and living history
 
@@ -288,7 +288,7 @@ For long-running worlds, Glenmoss keeps 48 entries per life, including the openi
 
 Press **B**, select the timber frame just west of the bridge, or choose **Journal → Village → Iron mine**. The ladder goes straight to the old lowest level. The east and west tunnels are open from the start and the mine never collapses.
 
-Two villagers can share the ladder and work opposite ends of the mine. Residents and visiting miners follow the same rule of one worker per tunnel. Each miner takes four swings at the rock and carries three iron back to the ladder. If a monster is guarding the entrance, the miner waits below ground. Once they surface, another worker can take that tunnel.
+Two villagers can share the ladder and work opposite ends of the mine. Residents and visiting miners follow the same rule of one worker per tunnel. Each miner takes 60 swings to free a load of three iron, about 36 seconds at 1×. They carry it back to the ladder and wait below ground if a monster is guarding the entrance. Once they surface, another worker can take that tunnel.
 
 Iron enters the stores when the miner reaches a safe cottage or, when none is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. Both seams keep yielding ore. Open **Journal → Village** to check the stock and see who is working on each side.
 

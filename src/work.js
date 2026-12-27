@@ -1,7 +1,7 @@
 /* Rules used by both the simulation and the Node visitor estimates.
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
-  const step=.1,yearTicks=240,visitorAge=25;
+  const step=.1,yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
   const restMax=1440,awakeSeconds=240,sleepSeconds=72,mealSeconds=300;
@@ -26,7 +26,8 @@ const GlenmossWork=(()=>{
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
     pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
-  const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:4,load:3};
+  // A load takes about as long to break free as a round trip underground.
+  const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
   const dutyJobs={
     auto:'leisure',guard:'patrol',harvest:'reap',pick_apples:'pick',collect_eggs:'gather',plant:'sow',
@@ -55,7 +56,7 @@ const GlenmossWork=(()=>{
     return Math.ceil(Math.abs(distance)/(personSpeed(age,rate)*step));
   }
   // Advance by birthdays, without ticking a copy of the world or consuming RNG.
-  // A visitor can age several years on a single trip across the valley.
+  // A worker can have a birthday partway through a shift.
   function travelTicks(w,a,distance,rate,delay=0){
     const age=a.age??visitorAge;
     const phase=a.birthday===undefined?0:(w.tick-a.birthday)%yearTicks;
@@ -72,12 +73,12 @@ const GlenmossWork=(()=>{
     return elapsed;
   }
   // Budget the same phases used by mineWork, starting at the current phase.
-  // The caller supplies its walking forecast (current pace or future birthdays).
-  function mineTripTicks(m,a,t,{entrance,drop,travel}){
-    const phase=t?.phase||'approach',d=m.drives[t?.index]||m.drives.at(-1);
+  // Birthdays spent mining also affect how fast the worker can haul the load home.
+  function mineTripTicks(w,a,t,{entrance,drop,delay=0}){
+    const phase=t?.phase||'approach',d=w.mine.drives[t?.index]||w.mine.drives.at(-1);
     const length=Math.abs(d.offset),depth=a.depth||0;
     let ticks=0;
-    const walk=(distance,rate)=>{ticks+=travel(distance,rate,ticks)};
+    const walk=(distance,rate)=>{ticks+=travelTicks(w,a,distance,rate,delay+ticks)};
     if(phase==='approach')walk(a.x-entrance,speed.toMine);
     if(phase==='approach'||phase==='down')ticks+=climbTicks(d.level-depth);
     if(['approach','down','tunnel'].includes(phase)){

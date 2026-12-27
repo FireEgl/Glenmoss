@@ -128,10 +128,10 @@ test('only one worker claims a lantern, walks to it and finishes lighting it acr
     const tenders=w.actors.filter(a=>a.task?.job==='relight');
     assert.equal(tenders.length,1);
     const [p]=tenders;
-    // The carpenter has turned 32 by the tenth tick of the round.
-    assert.ok(Math.abs(p.x-(l.x-10.2))<1e-6);
+    // At age 29 the carpenter still walks at the full 25 pixels per second.
+    assert.equal(p.x,l.x-10);
     assert.equal(p.task.work,0);
-    advance(w,9);
+    advance(w,8);
     assert.equal(p.task.work,8);
     const copy=reload(w);
     for(const valley of [w,copy]){

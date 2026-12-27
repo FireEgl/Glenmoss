@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const midnight=day=>((day-1)*24-8)*v.hour/v.step;
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 const events=w=>w.events.filter(e=>e.icon==='fireworks');
@@ -49,7 +50,7 @@ test('only the midnight starting each hundredth day opens a show, once at every 
 
 test('adults walk to their racks and light fuses, while children stay in shelter',()=>{
   const w=beforeMidnight(100),child=w.actors.at(-1);
-  child.age=10;child.birthday=w.tick-2400;child.style=6;child.x=w.houses[0].x;
+  child.age=10;child.birthday=w.tick-10*yearTicks;child.style=6;child.x=w.houses[0].x;
   for(const p of w.actors){p.x=child.x;p.inside=true}
   run(w,50);
   assert.ok(child.inside);

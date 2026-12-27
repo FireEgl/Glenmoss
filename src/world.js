@@ -339,12 +339,16 @@ const Glenmoss = (() => {
     a.joined=w.tick;a.generation=1;
     a.parents=[];a.kin=[];a.children=[];
   }
+  const firstBabyWait=30/step;
   function initFamilies(w){
-    w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300};
+    w.family??={names:0,history:[],graves:[],nextCourt:w.tick+300,yearTicks};
     for(const key of ['marriages','births','deaths','rescues'])w.stats[key]??=0;
     w.family.chronicle??=[];w.family.archive??=[];w.family.bodies??=[];
+    const oldYear=w.family.yearTicks??240,oldLives=[];
+    if(!Number.isSafeInteger(oldYear)||oldYear<=0)throw Error('Invalid year length');
     for(const p of w.actors)if(p.group==='person'){
       if(p.birthday===undefined)initLife(w,p,[29,26,22,41,30,24][p.style]??28);
+      else if(oldYear!==yearTicks)oldLives.push(p);
       p.rest??=restMax;
       if(!p.story){
         if(w.tick)recoverStory(w,p);
@@ -356,6 +360,16 @@ const Glenmoss = (() => {
       checkFieldwork(w,p);
     }
     for(const g of w.family.graves)if(!g.story)recoverStory(w,g);
+    // Recover stories against the original birth dates first. Rebase only
+    // age and year-based waits, keeping fractional years and journal dates.
+    const rescale=t=>w.tick+Math.round((t-w.tick)*yearTicks/oldYear);
+    for(const p of oldLives){
+      p.birthday=rescale(p.birthday);
+      if(p.mourning>w.tick)p.mourning=rescale(p.mourning);
+      // The first baby has a fixed 30-second wait after the wedding.
+      if(p.nextBaby>w.tick&&p.nextBaby!==p.married+firstBabyWait)p.nextBaby=rescale(p.nextBaby);
+    }
+    w.family.yearTicks=yearTicks;
     if(dark(w))archiveGraves(w);
     return w;
   }
@@ -563,7 +577,7 @@ const Glenmoss = (() => {
         c.wed=w.tick;
         for(const [p,q] of [[a,b],[b,a]]){
           memory(w,p,'Married '+q.kind+' at cottage '+(homes.find(h=>h.id===c.home).style+1)+'.');
-          p.spouse=q.id;p.married=w.tick;p.home=c.home;p.nextBaby=w.tick+300;
+          p.spouse=q.id;p.married=w.tick;p.home=c.home;p.nextBaby=w.tick+firstBabyWait;
           delete p.widowed;delete p.mourning;
           effect(w,p,'heart',29);
         }
@@ -880,10 +894,7 @@ const Glenmoss = (() => {
     if(!task)return false;
     // The resident planner reserves energy for a round trip and a meal.
     // Direct orders leave that decision to the visitor.
-    const trip=Work.mineTripTicks(w.mine,a,task,{
-      entrance:pitX,drop:deliveryX(w,pitX),
-      travel:(distance,rate)=>Work.walkTicks(distance,rate,a.age)
-    });
+    const trip=Work.mineTripTicks(w,a,task,{entrance:pitX,drop:deliveryX(w,pitX)});
     const budget=Math.max(65/step,trip+workTicks.eat+10);
     if(a.rest<=budget*restLoss||a.hunger>60||Work.hungerAfter(a.hunger,budget)>=100)return false;
     a.task=task;

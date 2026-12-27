@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const Glenmoss=require('../src/world');
+const {extractionTicks,mine}=require('../src/work');
 const sound=['../assets/reactions','../src/sound'].map(file=>fs.readFileSync(require.resolve(file),'utf8')).join('\n');
 
 // Capture Web Audio scheduling requests without requiring an output device.
@@ -130,20 +131,22 @@ test('wildlife calls fade smoothly from and to silence',()=>{
   }
 });
 
-test('all four ore strikes are evenly spaced at each speed despite uneven frame times',()=>{
+test('ore strikes stay evenly spaced for the entire shift despite uneven frame times',()=>{
   for(const speed of [1,2,5,10]){
     const {ctx,audio,times}=recorder();
     const w=Glenmoss.create(12345);
     // Arrival travel times affect when the first miner reaches the ore.
     while(w.tick<2000&&!w.actors.some(a=>a.task?.phase==='extract'))Glenmoss.tick(w);
-    w.actors=w.actors.filter(a=>a.task?.job==='mine');
+    const miner=w.actors.find(a=>a.task?.phase==='extract');
+    assert.ok(miner);
     w.speed=speed;
-    for(let i=0;i<22;i++){
+    for(let i=0;i<extractionTicks;i++){
       ctx.currentTime=i*Glenmoss.step/speed+(i%3)*.007;
-      Glenmoss.tick(w);audio.step(w,-98,548);
+      Glenmoss.tick(w);
+      audio.step({tick:w.tick,speed,actors:[miner],fx:[]},-98,548);
     }
     const strikes=[...new Set(times)];
-    assert.equal(strikes.length,4);
+    assert.equal(strikes.length,mine.extractionStrikes);
     for(let i=1;i<strikes.length;i++){
       assert.ok(Math.abs(strikes[i]-strikes[i-1]-.6/speed)<.001);
     }

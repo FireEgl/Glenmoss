@@ -14,6 +14,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const monster=require('./monster');
 const token='temporary-test-world';
 const auth={Authorization:'Bearer '+token};
@@ -949,11 +950,11 @@ test('MCP reports birthdays, ends the pending order on natural death and allows 
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Birch');
   assert.equal((await call('get_status')).villager.age,25);
-  run(240);
+  run(yearTicks);
   assert.equal((await call('get_status')).villager.age,26);
   const waiting=call('select_duty',{duty:'fight_fire'});
   await until(()=>a.duty==='fight_fire');
-  a.age=a.lifespan-1;a.birthday=w.tick+10-a.lifespan*240;
+  a.age=a.lifespan-1;a.birthday=w.tick+10-a.lifespan*yearTicks;
   run(10);
   const result=await waiting;
   assert.equal(result.outcome,'dead');
