@@ -715,8 +715,8 @@
             const activity=document.createElement('small');
             activity.textContent=action;b.append(activity);
           }
-          if(n.speech)b.append(captionLine('speech',n.speech));
           if(n.reason)b.append(captionLine('reason',n.reason));
+          if(n.speech)b.append(captionLine('speech',n.speech));
         }else b.textContent=a.kind+' · '+action;
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
@@ -940,11 +940,11 @@
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.speech)detail.append('\n',captionLine('speech','Says'),' “'+p.speech+'”');
         if(p.order?.reason)detail.append('\n',captionLine('reason','Duty reason'),' · '+p.order.reason);
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
+        if(p.speech)detail.append('\n',captionLine('speech','Says'),' “'+p.speech+'”');
         return detail;
       };
       if(guests.length){

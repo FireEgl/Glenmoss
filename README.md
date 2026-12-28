@@ -71,7 +71,7 @@ The visitor’s bubble shows their name and duty at the top, with the current st
 
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
 
-To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. For ten real seconds, a teal chat icon marks the message in the same bubble, above any visible duty reason. **Journal → Village** also shows both lines.
+To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. For ten real seconds, a teal chat icon marks the message at the bottom of the bubble, below any visible duty reason. **Journal → Village** also shows the message last.
 
 Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
