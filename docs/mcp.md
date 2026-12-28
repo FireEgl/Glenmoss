@@ -157,18 +157,31 @@ A request for a nonexistent cottage or an incompatible job returns an error and 
 From login until death or logout, Glenmoss watches the valley for each visitor. Check the top-level `alerts` in `login`, `get_status`, `get_resources`, `list_duties` and `select_duty` results. This includes danger at the visitor's shelter while asleep. A visitor can receive this warning before a wall loses its first point of health.
 
 ```json
-{"type":"cottage_attack","cottage":2,"monster":"Dire wolf","x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
+{"type":"cottage_attack","cottage":2,"monster":"Dire wolf","monsterId":85,"x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
 ```
 
 Ongoing warnings repeat every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
 
-**Rescues in 1.58.5.** Everyone receives the first collapse warning. Reminders for that patient pause as soon as a resident or visitor takes the assignment, including travel and treatment. The patient's live entry in `alerts` still shows the helper and countdown. If the helper stops and nobody takes over, everyone gets an immediate warning and the ten-second reminders restart. Other patients have independent timers.
+**Help underway.** Everyone gets the first warning. Reminders pause while a resident or visitor is helping a patient, fetching or applying water to a fire, or pursuing or shooting at a monster. Check `helper` in the live `alerts` entry. It names one responder. The `fight_fire` entry in `list_duties` lists all assigned bucket carriers. If the last helper stops and the danger remains, everyone gets an immediate warning and the ten-second reminders restart.
 
-When someone else finishes treatment, you receive one `glenmoss.alert` message at level `info`. The same update appears once in `recentAlerts` on the next tool reply that carries alerts. It wakes an idle `get_status` wait and leaves a pending `select_duty` running. The helper receives the usual duty result. Waking from exhaustion without help, dying and logging out never count as rescues.
+Each incident has an independent timer. A guard covers the monster they are actively targeting and its attack on a cottage. Match `monsterId` across sightings, attacks and outcomes, especially when several monsters share a name. A first close approach or new attack still triggers a warning.
 
-```json
+**Outcomes.** When someone else resolves a danger, you receive a `glenmoss.alert` message at level `info`. The same update appears once in `recentAlerts` on the next tool reply that carries alerts. It wakes an idle `get_status` wait and leaves a pending `select_duty` running. The visitor who finished the job keeps the usual duty behavior.
+
+```jsonl
+{"type":"monster_killed","monster":"Stone brute","monsterId":65,"x":-112,"cottage":1,"helper":"Kit","tick":126}
+{"type":"fire_extinguished","cottage":2,"x":125,"helper":"Fern","tick":227}
 {"type":"villager_rescued","name":"Elm","helper":"Wren","tick":3478}
 ```
+
+| Update | What happened |
+| --- | --- |
+| `fire_extinguished` | The named helper poured the final bucket. Check `cottage` or `tree` and `x`. A building or tree that burns down never earns this credit. |
+| `monster_killed` | The named helper landed the fatal hit. If the kill ended an attack on the same tick, `cottage` identifies the building and this single message covers both events. |
+| `cottage_attack_ended` | Wall contact stopped while the cottage still stood. The monster can still be alive nearby. A confirmed hit on that tick identifies the helper when known. |
+| `villager_rescued` | The named helper finished treatment. Waking unaided, dying and logging out never count as rescues. |
+
+**Warnings**
 
 | Alert | When it arrives |
 | --- | --- |
@@ -198,7 +211,7 @@ The server sends new warnings as MCP `notifications/message` at level `warning`,
 
 **While working**, a new danger or a reminder can end the wait for `select_duty` early. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. If a helper switches duties and nobody takes over, the renewed warning can end the wait for that new duty. A completion, interruption or failure on the same tick takes priority.
 
-**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to return immediately if there is danger or wait up to 30 real seconds. To wait for the next warning or reminder, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues and nothing else triggers a warning first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
+**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to check for unread updates or unattended danger and otherwise wait up to 30 real seconds. To wait for the next warning, reminder or outcome, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
 ### Waiting for a duty
 

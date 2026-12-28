@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.5</footer>
+    <footer id="version">Glenmoss v1.58.6</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1043,6 +1043,22 @@ if(typeof module!=='undefined')module.exports=GlenmossVillagers;
 const GlenmossChronicle = (() => {
   const {day,stamp}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
+  // A completed task or defeated monster can be gone before tick listeners
+  // run. Keep the actual participants for this tick only, outside the save.
+  const responses=new WeakMap();
+  function recordResponse(w,target,helper,outcome){
+    let batch=responses.get(w);
+    if(batch?.tick!==w.tick){
+      batch={tick:w.tick,entries:[]};
+      responses.set(w,batch);
+    }
+    batch.entries.push({target,helper,outcome});
+  }
+  function responsesThisTick(w){
+    const batch=responses.get(w);
+    return batch?.tick===w.tick?batch.entries:[];
+  }
+
   function log(w,msg,icon='leaf',at=null){
     w.eventSerial=(w.eventSerial??w.events.length)+1;
     w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
@@ -1131,7 +1147,7 @@ const GlenmossChronicle = (() => {
     }else if(entries.length)p.story={entries};
   }
 
-  return {log,tally,closeRow,rollDay,dailySummary,remember,memory,beginStory,chapter,recoverStory};
+  return {log,recordResponse,responsesThisTick,tally,closeRow,rollDay,dailySummary,remember,memory,beginStory,chapter,recoverStory};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossChronicle;
 
@@ -1639,7 +1655,7 @@ const GlenmossSurvival = (() => {
   const {step,walkingPace,speed,workTicks,restMax,restLoss}=Work;
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,tally,memory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,danger,responds,minNap,idle,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
 
   // Pack one real portion on the way out. Going past the door underground,
@@ -1836,13 +1852,6 @@ const GlenmossSurvival = (() => {
   }
   const patientsByUrgency=w=>w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
   const rescueHelper=(w,p)=>w.actors.find(a=>!a.dead&&a.task?.job==='rescue'&&a.task.id===p.id);
-  // The task is gone by the time listeners run. Record only actual rescues,
-  // so waking from exhaustion cannot be credited to a helper still en route.
-  const rescues=new WeakMap();
-  function rescuedBy(w,p){
-    const rescue=rescues.get(p);
-    if(rescue?.tick===w.tick)return rescue.helper;
-  }
   function canReachPatient(w,a,p){
     // First aid alone cannot feed someone. Leave workers free to get food
     // instead of reviving a starving patient at 88 hunger every 36 seconds.
@@ -1920,7 +1929,7 @@ const GlenmossSurvival = (() => {
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
     w.stats.rescues++;a.story.rescues++;
-    rescues.set(p,{tick:w.tick,helper:a.kind});
+    recordResponse(w,p,a,'rescued');
     completed(w,a,'rescue');
     memory(w,a,cause==='exhaustion'?'Helped '+p.kind+' recover from exhaustion.':'Saved '+p.kind+' from dying of '+cause+'.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
@@ -1986,7 +1995,7 @@ const GlenmossSurvival = (() => {
   }
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
-    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,rescuedBy,
+    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
     canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;
@@ -1999,7 +2008,7 @@ const GlenmossConstruction = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,suitableSite,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
@@ -2166,7 +2175,8 @@ const GlenmossConstruction = (() => {
   function putOut(w,b,who){
     delete b.fire;delete b.fireAge;delete b.spread;
     b.soakedUntil=w.tick+380;
-    log(w,who+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
+    recordResponse(w,b,who,'extinguished');
+    log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
     for(const a of w.actors)if(a.agent&&a.fireTarget===b.id){
       if(a.task?.job==='douse')a.task=null;
       if(a.doused)completed(w,a,'fight_fire');
@@ -2264,6 +2274,8 @@ const GlenmossConstruction = (() => {
       task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
       a.wait=0;
     }
+    // Include the tick between emptying a bucket and fetching the next one.
+    recordResponse(w,h,a);
     if(task.phase==='fill'){
       a.action='Running to the stream';
       if(!walk(a,task.x,speed.toWater,2))return true;
@@ -2286,7 +2298,7 @@ const GlenmossConstruction = (() => {
         if(a.agent)a.doused=true;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
-          putOut(w,h,a.kind);
+          putOut(w,h,a);
           memory(w,a,'Put out the fire at '+fireName(h)+'.','fire');
         }
         a.task=null;
@@ -2842,7 +2854,7 @@ const GlenmossCombat = (() => {
   const {step,restMax}=Work;
   const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,tally,memory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {woundStatus,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {collapse}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
@@ -2911,6 +2923,7 @@ const GlenmossCombat = (() => {
       }
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
+        recordResponse(w,a,attacker,'hit');
         if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
         delete a.prey;delete a.lastHouse;delete a.patrol;
         a.wait=0;
@@ -2934,6 +2947,7 @@ const GlenmossCombat = (() => {
     a.dead=true;
     feedMonster(w,attacker);
     if(a.group==='monster'){
+      recordResponse(w,a,attacker,'killed');
       if(attacker.story){
         attacker.story.kills++;
         if(attacker.story.kills===1||attacker.story.kills%5===0)
@@ -2985,7 +2999,10 @@ const GlenmossCombat = (() => {
   }
   function aimCrossbow(w,a,target,pace,ready){
     const dx=target.x-a.x,defending=target.group==='monster';
-    if(defending)a.activityCode='defend';
+    if(defending){
+      a.activityCode='defend';
+      recordResponse(w,target,a);
+    }
     a.dir=Math.sign(dx)||a.dir;
     // Measure range before walk() clamps its destination at the valley edge.
     // When a moving target slips out of range, close the gap before stopping.
@@ -3173,7 +3190,7 @@ const GlenmossCombat = (() => {
     // Count contact time on the cottage, once per simulation tick across all
     // attackers. A partial second survives interruptions and save/reload.
     if(h.attackedAt===w.tick)return;
-    attackers.set(h,a.kind);
+    attackers.set(h,a);
     h.attackedAt=w.tick;
     h.attackTicks=(h.attackTicks||0)+1;
     if(h.attackTicks*step<1)return;

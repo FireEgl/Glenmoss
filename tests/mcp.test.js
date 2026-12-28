@@ -2197,7 +2197,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping c
   assert.match(answer.reason,/Stone brute.*attacking cottage 1/);
   assert.doesNotMatch(answer.reason,/guard|shoot|crossbow/i);
   const wall=answer.alerts.find(b=>b.type==='cottage_attack');
-  assert.deepEqual(wall,{tick,type:'cottage_attack',cottage:1,x:h.x,intactPercent:100,yourShelter:true,monster:'Stone brute'});
+  assert.deepEqual(wall,{tick,type:'cottage_attack',cottage:1,x:h.x,intactPercent:100,yourShelter:true,monster:'Stone brute',monsterId:foe.id});
   const updated=(await call('get_resources')).alerts.find(b=>b.type==='cottage_attack');
   assert.equal(updated.intactPercent,96);
   assert.equal(updated.tick,tick);
@@ -2252,6 +2252,160 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   assert.equal(cleared.alerts,undefined);
   assert.equal(cleared.recentAlerts[0].type,'cottage_destroyed');
   assert.equal((await call('get_status')).recentAlerts,undefined);
+});
+
+test('a firefighter covers both bucket trips and the last bucket wakes an observer once',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const helper=await join('Kit'),observer=await join('Vale',true);
+  const messages=collectNotices(observer.client),own=collectNotices(helper.client);
+  const h=Object.assign(w.houses[0],{fire:60,fireAge:0,spread:true});
+  run(1);
+  const first=(await observer.call('get_status')).alerts[0];
+  const job=helper.call('select_duty',{duty:'fight_fire'});
+  await until(()=>helper.a.duty==='fight_fire');
+  run(105);
+  const status=await observer.call('get_status');
+  assert.equal(status.alerts[0].helper,'Kit');
+  assert.equal(status.alerts[0].bucketsRemaining,1);
+  assert.equal(status.alerts[0].tick,first.tick);
+  const wait=observer.call('get_status',{waitForAlertSeconds:30});
+  await delay(35);
+  for(let i=0;i<130&&h.fire;i++)run(1);
+  assert.ok(!h.fire&&h.health>0);
+  const out={type:'fire_extinguished',cottage:1,x:h.x,helper:'Kit',tick:w.tick};
+  const cleared=await wait;
+  assert.equal(cleared.clock.tick,w.tick);
+  assert.equal(cleared.alerts,undefined);
+  assert.deepEqual(cleared.recentAlerts,[out]);
+  assert.equal((await job).completedDuty,'fight_fire');
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),[out]);
+  assert.deepEqual(warnings(messages),[first]);
+  assert.deepEqual(notices(own,'info'),[]);
+  assert.equal((await observer.call('list_duties')).recentAlerts,undefined);
+});
+
+test('a fire losing its last responder warns immediately, even while another fire has help',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Kit'),second=await join('Fern'),observer=await join('Vale');
+  const [west,east]=w.houses;
+  first.a.x=-500;second.a.x=500;
+  for(const h of [west,east])Object.assign(h,{build:10,fire:30,fireAge:0,spread:true});
+  await first.call('select_duty',{duty:'fight_fire',cottage:1,wait:false});
+  await second.call('select_duty',{duty:'fight_fire',cottage:2,wait:false});
+  run(1);
+  const start=await observer.call('get_status');
+  assert.deepEqual(start.alerts.map(b=>b.helper),['Kit','Fern']);
+  await first.call('select_duty',{duty:'sleep',wait:false});
+  run(1);
+  const lost=await observer.call('get_status');
+  assert.deepEqual(lost.alerts.map(b=>b.tick),[2,1]);
+  assert.equal(lost.alerts[0].helper,undefined);
+  run(100);
+  assert.deepEqual((await observer.call('get_status')).alerts.map(b=>b.tick),[102,1]);
+});
+
+test('a resident saves one tree while a tree that burns down earns no credit',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call,client}=await join('Vale'),messages=collectNotices(client);
+  const resident=v.create(11).actors.find(a=>a.group==='person');
+  resident.x=16;
+  w.actors.push(resident);
+  const tree=w.trees.find(b=>Math.abs(b.x)<100),lost=w.trees[0];
+  Object.assign(tree,{fire:30,fireAge:0,spread:true});
+  Object.assign(lost,{fire:30,fireAge:13,spread:true});
+  run(1);
+  const active=(await call('get_status')).alerts;
+  assert.equal(active.find(b=>b.x===tree.x).helper,resident.kind);
+  for(let i=0;i<80&&tree.fire;i++)run(1);
+  assert.ok(tree.soakedUntil>w.tick&&lost.burnedAt);
+  const result=await call('get_resources');
+  assert.equal(result.alerts,undefined);
+  assert.deepEqual(result.recentAlerts,[{type:'fire_extinguished',helper:resident.kind,
+    tree:tree.type,x:tree.x,tick:w.tick}]);
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),result.recentAlerts);
+  assert.equal((await call('get_status')).recentAlerts,undefined);
+});
+
+test('the guard covers only its actual target and the wall that monster is attacking',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const observer=await join('Vale'),guard=await join('Kit');
+  const h=w.houses[0],messages=collectNotices(observer.client);
+  observer.a.x=h.x;guard.a.x=450;
+  run(1);
+  const foe=Object.assign(monster(w),{x:h.x+31,cd:0});
+  const other=Object.assign(monster(w),{x:-600,raid:false,wait:60,patrol:-600});
+  w.actors.push(foe,other);
+  run(1);
+  const first=w.tick;
+  await guard.call('select_duty',{duty:'guard',wait:false});
+  run(100);
+  const readings=(await observer.call('get_status')).alerts;
+  assert.deepEqual(readings.map(b=>[b.monsterId,b.helper,b.tick]),[
+    [foe.id,'Kit',first],[foe.id,'Kit',first],[other.id,undefined,w.tick]]);
+  await guard.call('select_duty',{duty:'sleep',wait:false});
+  run(1);
+  await until(()=>warnings(messages).some(b=>b.tick===w.tick));
+  assert.deepEqual(warnings(messages).slice(3).map(b=>[b.monsterId,b.tick]),[
+    [other.id,first+100],[foe.id,w.tick],[foe.id,w.tick]]);
+});
+
+test('one fatal shot closes both the attack and the sighting for other visitors',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const observer=await join('Vale'),guard=await join('Kit');
+  const messages=collectNotices(observer.client),own=collectNotices(guard.client);
+  const h=w.houses[0];
+  observer.a.x=h.x;guard.a.x=450;
+  run(1);
+  const foe=Object.assign(monster(w),{x:h.x+31,cd:0,life:2});
+  w.actors.push(foe);
+  run(1);
+  await guard.call('select_duty',{duty:'guard',wait:false});
+  run(3);
+  const attack=await observer.call('get_status');
+  assert.equal(attack.alerts[0].type,'cottage_attack');
+  const wait=observer.call('get_status',{waitForAlertSeconds:30,afterTick:w.tick});
+  await delay(35);
+  for(let i=0;i<150&&!foe.dead;i++)run(1);
+  assert.ok(foe.dead);
+  const saved=await wait;
+  const kill={type:'monster_killed',monster:foe.kind,monsterId:foe.id,x:foe.x,cottage:1,helper:'Kit',tick:w.tick};
+  assert.equal(saved.alerts,undefined);
+  assert.deepEqual(saved.recentAlerts,[kill]);
+  assert.equal((await observer.call('get_status')).recentAlerts,undefined);
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),[kill]);
+  assert.deepEqual(notices(own,'info'),[]);
+  assert.equal(warnings(messages).length,2);
+});
+
+test('breaking wall contact, retreat and a later kill are distinct events',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const observer=await join('Vale'),h=w.houses[0];
+  observer.a.x=h.x;
+  run(1);
+  const foe=Object.assign(monster(w),{x:h.x+31,cd:0});
+  w.actors.push(foe);
+  run(1);
+  const ranger=v.create(11).actors.find(a=>a.role==='Ranger');
+  ranger.x=20;
+  w.actors.push(ranger);
+  for(let i=0;i<50&&foe.life===8;i++)run(1);
+  const diverted=await observer.call('get_status');
+  assert.deepEqual(diverted.recentAlerts,[{type:'cottage_attack_ended',monsterId:foe.id,
+    monster:foe.kind,cottage:1,helper:ranger.kind,tick:w.tick}]);
+  assert.equal(diverted.alerts[0].helper,ranger.kind);
+  for(let i=0;i<60&&!foe.retreat;i++)run(1);
+  assert.ok(foe.retreat&&!foe.dead);
+  const retreat=await observer.call('get_status');
+  assert.equal(retreat.alerts,undefined);
+  assert.equal(retreat.recentAlerts,undefined);
+  for(let i=0;i<50&&!foe.dead;i++)run(1);
+  assert.ok(foe.dead);
+  const victory=await observer.call('get_status');
+  assert.deepEqual(victory.recentAlerts,[{type:'monster_killed',monster:foe.kind,monsterId:foe.id,
+    x:Math.round(foe.x),helper:ranger.kind,tick:w.tick}]);
 });
 
 test('a collapse repeats for each connected visitor with the current countdown at 10×',{timeout:6000},async t=>{

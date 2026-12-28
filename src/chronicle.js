@@ -2,6 +2,22 @@
 const GlenmossChronicle = (() => {
   const {day,stamp}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
+  // A completed task or defeated monster can be gone before tick listeners
+  // run. Keep the actual participants for this tick only, outside the save.
+  const responses=new WeakMap();
+  function recordResponse(w,target,helper,outcome){
+    let batch=responses.get(w);
+    if(batch?.tick!==w.tick){
+      batch={tick:w.tick,entries:[]};
+      responses.set(w,batch);
+    }
+    batch.entries.push({target,helper,outcome});
+  }
+  function responsesThisTick(w){
+    const batch=responses.get(w);
+    return batch?.tick===w.tick?batch.entries:[];
+  }
+
   function log(w,msg,icon='leaf',at=null){
     w.eventSerial=(w.eventSerial??w.events.length)+1;
     w.events.unshift({msg,icon,...stamp(w),x:at?.x??null,id:at?.id??null});
@@ -90,6 +106,6 @@ const GlenmossChronicle = (() => {
     }else if(entries.length)p.story={entries};
   }
 
-  return {log,tally,closeRow,rollDay,dailySummary,remember,memory,beginStory,chapter,recoverStory};
+  return {log,recordResponse,responsesThisTick,tally,closeRow,rollDay,dailySummary,remember,memory,beginStory,chapter,recoverStory};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossChronicle;

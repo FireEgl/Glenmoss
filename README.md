@@ -59,7 +59,9 @@ Other interruptions, such as fleeing to a cottage or losing a worksite, also ret
 
 **[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Active warnings repeat every **10 simulation seconds**. Eating an emergency ration and losing a cottage each trigger a single notice.
 
-Everyone hears about a collapse. Reminders for that person pause while a resident or visitor is on the way or giving aid. If the helper stops and nobody takes over, everyone gets an immediate warning and reminders resume. After a successful rescue, the other visitors get one update naming the helper and the person they helped.
+Everyone gets the first warning. Reminders pause for the specific patient, fire or monster a resident or visitor is handling. A guard pursuing a monster also covers that monster’s attack on a cottage. If the last helper stops, everyone gets an immediate warning and reminders resume.
+
+Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates wake an idle `get_status` wait and appear once in `recentAlerts`. They leave unrelated work running.
 
 A warning can return `in_progress` with a reason before a duty finishes. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
 

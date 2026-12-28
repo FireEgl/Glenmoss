@@ -21,7 +21,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings can return in_progress early. The job continues. '+
-  'Rescue reminders pause while a helper is assigned. When someone else completes a rescue, villager_rescued appears once in recentAlerts. '+
+  'Reminders pause while a helper responds to that specific patient, fire or monster. Check recentAlerts for rescues, extinguished fires, monster kills and ended cottage attacks. '+
   'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+

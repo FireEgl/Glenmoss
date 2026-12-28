@@ -4,7 +4,7 @@ const GlenmossCombat = (() => {
   const {step,restMax}=Work;
   const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,tally,memory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {woundStatus,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {collapse}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
@@ -73,6 +73,7 @@ const GlenmossCombat = (() => {
       }
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
+        recordResponse(w,a,attacker,'hit');
         if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
         delete a.prey;delete a.lastHouse;delete a.patrol;
         a.wait=0;
@@ -96,6 +97,7 @@ const GlenmossCombat = (() => {
     a.dead=true;
     feedMonster(w,attacker);
     if(a.group==='monster'){
+      recordResponse(w,a,attacker,'killed');
       if(attacker.story){
         attacker.story.kills++;
         if(attacker.story.kills===1||attacker.story.kills%5===0)
@@ -147,7 +149,10 @@ const GlenmossCombat = (() => {
   }
   function aimCrossbow(w,a,target,pace,ready){
     const dx=target.x-a.x,defending=target.group==='monster';
-    if(defending)a.activityCode='defend';
+    if(defending){
+      a.activityCode='defend';
+      recordResponse(w,target,a);
+    }
     a.dir=Math.sign(dx)||a.dir;
     // Measure range before walk() clamps its destination at the valley edge.
     // When a moving target slips out of range, close the gap before stopping.
@@ -335,7 +340,7 @@ const GlenmossCombat = (() => {
     // Count contact time on the cottage, once per simulation tick across all
     // attackers. A partial second survives interruptions and save/reload.
     if(h.attackedAt===w.tick)return;
-    attackers.set(h,a.kind);
+    attackers.set(h,a);
     h.attackedAt=w.tick;
     h.attackTicks=(h.attackTicks||0)+1;
     if(h.attackTicks*step<1)return;

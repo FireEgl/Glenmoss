@@ -4,7 +4,7 @@ const GlenmossConstruction = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,suitableSite,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
@@ -171,7 +171,8 @@ const GlenmossConstruction = (() => {
   function putOut(w,b,who){
     delete b.fire;delete b.fireAge;delete b.spread;
     b.soakedUntil=w.tick+380;
-    log(w,who+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
+    recordResponse(w,b,who,'extinguished');
+    log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
     for(const a of w.actors)if(a.agent&&a.fireTarget===b.id){
       if(a.task?.job==='douse')a.task=null;
       if(a.doused)completed(w,a,'fight_fire');
@@ -269,6 +270,8 @@ const GlenmossConstruction = (() => {
       task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
       a.wait=0;
     }
+    // Include the tick between emptying a bucket and fetching the next one.
+    recordResponse(w,h,a);
     if(task.phase==='fill'){
       a.action='Running to the stream';
       if(!walk(a,task.x,speed.toWater,2))return true;
@@ -291,7 +294,7 @@ const GlenmossConstruction = (() => {
         if(a.agent)a.doused=true;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
-          putOut(w,h,a.kind);
+          putOut(w,h,a);
           memory(w,a,'Put out the fire at '+fireName(h)+'.','fire');
         }
         a.task=null;

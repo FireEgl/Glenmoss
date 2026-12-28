@@ -4,7 +4,7 @@ const GlenmossSurvival = (() => {
   const {step,walkingPace,speed,workTicks,restMax,restLoss}=Work;
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,tally,memory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,danger,responds,minNap,idle,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
 
   // Pack one real portion on the way out. Going past the door underground,
@@ -201,13 +201,6 @@ const GlenmossSurvival = (() => {
   }
   const patientsByUrgency=w=>w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
   const rescueHelper=(w,p)=>w.actors.find(a=>!a.dead&&a.task?.job==='rescue'&&a.task.id===p.id);
-  // The task is gone by the time listeners run. Record only actual rescues,
-  // so waking from exhaustion cannot be credited to a helper still en route.
-  const rescues=new WeakMap();
-  function rescuedBy(w,p){
-    const rescue=rescues.get(p);
-    if(rescue?.tick===w.tick)return rescue.helper;
-  }
   function canReachPatient(w,a,p){
     // First aid alone cannot feed someone. Leave workers free to get food
     // instead of reviving a starving patient at 88 hunger every 36 seconds.
@@ -285,7 +278,7 @@ const GlenmossSurvival = (() => {
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
     w.stats.rescues++;a.story.rescues++;
-    rescues.set(p,{tick:w.tick,helper:a.kind});
+    recordResponse(w,p,a,'rescued');
     completed(w,a,'rescue');
     memory(w,a,cause==='exhaustion'?'Helped '+p.kind+' recover from exhaustion.':'Saved '+p.kind+' from dying of '+cause+'.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
@@ -351,7 +344,7 @@ const GlenmossSurvival = (() => {
   }
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
-    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,rescuedBy,
+    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
     canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;
