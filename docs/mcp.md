@@ -160,23 +160,27 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 {"type":"cottage_attack","cottage":2,"monster":"Dire wolf","x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
 ```
 
+Starting with **1.58.4**, each ongoing warning repeats every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
+
 | Alert | When it arrives |
 | --- | --- |
 | `monster` | A monster enters the valley or returns from retreat. A distant monster also triggers a warning the first time it gets within 150 units of a visitor on the surface. Check `nearby` and `x`. Retreating monsters still count in `get_resources.threats`. |
-| `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Continued hits update the percentage silently. |
+| `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Reminders show the remaining wall strength. |
 | `fire` | A cottage or tree catches fire, including spread to another site. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
-| `villager_down` | A resident or visitor collapses, or the cause changes. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `helper` names the assigned rescuer, even while traveling. `wakeInSeconds` and `receivingAid` appear when applicable. |
+| `villager_down` | A resident or visitor collapses, the cause changes, or their rescuer breaks off and nobody takes over. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `helper` names the assigned rescuer, even while traveling. A value of `null` means nobody is assigned. `wakeInSeconds` and `receivingAid` appear when applicable. |
 | `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. With a ration, the timer counts down to its automatic use. |
 | `exhaustion` | Your visitor has 60 simulation seconds of awake time left. Check `secondsUntilExhaustion`. The warning clears when sleep begins. |
 | `ration_eaten` | Your visitor consumed their emergency portion. `secondsUntilStarvation` shows the replenished timer at that instant. Packing a portion and eating an ordinary supper do not trigger this alert. |
 
-**Personal warnings** go only to the affected visitor's session. The threshold is one simulation minute. Like duty estimates, the readings use real seconds at the current speed. The first warning shows 60 seconds at 1×, 30 at 2×, 12 at 5× or 6 at 10×. The countdown updates silently until the need clears. A new warning can occur after eating or resting. A collapse still sends `villager_down` to everyone.
+**Personal warnings** go only to the affected visitor's session. The threshold is one simulation minute. Like duty estimates, the readings use real seconds at the current speed. The first warning shows 60 seconds at 1×, 30 at 2×, 12 at 5× or 6 at 10×. A collapse still sends `villager_down` to everyone.
 
-For example, at 10× a visitor carrying food who goes without supper receives these two warnings six real seconds apart if the world keeps running at that speed.
+At 10× a visitor who misses supper gets a hunger countdown from six real seconds to one. These are the first, second and last warnings before the emergency ration is eaten.
 
 ```jsonl
 {"type":"hunger","secondsUntilStarvation":6,"ration":true,"tick":2400}
+{"type":"hunger","secondsUntilStarvation":5,"ration":true,"tick":2500}
+{"type":"hunger","secondsUntilStarvation":1,"ration":true,"tick":2900}
 {"type":"ration_eaten","secondsUntilStarvation":30,"tick":3000}
 ```
 
@@ -184,9 +188,9 @@ The server sends new warnings as MCP `notifications/message` at level `warning`,
 
 **If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight unseen incidents that already ended, once, on the next such reply. Those readings are historical. Empty arrays are omitted. The event log and daily summary keep their existing formats.
 
-**While working**, a new danger can end the wait for `select_duty` early, including when the danger arose between the previous check and this order. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. Warnings about a threat the visitor is already handling still reach the session without repeatedly ending the wait. An actual completion, interruption or failure on the same tick takes priority.
+**While working**, a new danger or a reminder can end the wait for `select_duty` early. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. A rescuer on the way to a patient still gets notifications without breaking the wait for that rescue. If they switch to another duty, an outstanding rescue can wake that duty's wait. A completion, interruption or failure on the same tick takes priority.
 
-**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to return immediately if there is danger or wait up to 30 real seconds. To wait for a new warning while an existing danger persists, include `"afterTick"` with the last result's `clock.tick`. For example, `{"waitForAlertSeconds":30,"afterTick":1730}` can wait for an attack after a sighting. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
+**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to return immediately if there is danger or wait up to 30 real seconds. To wait for the next warning or reminder, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues and nothing else triggers a warning first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
 ### Waiting for a duty
 

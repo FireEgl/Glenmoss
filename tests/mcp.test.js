@@ -2202,8 +2202,15 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping c
   await until(()=>warnings(messages).some(b=>b.type==='cottage_attack'));
   assert.deepEqual(warnings(messages).map(b=>b.type),['monster','cottage_attack']);
   assert.ok(messages.every(m=>m.level==='warning'));
+  run(58);
+  await until(()=>warnings(messages).length>=4);
+  const [sighting,attack]=warnings(messages).slice(2);
+  assert.equal(sighting.type,'monster');
+  assert.equal(sighting.tick,tick+99);
+  assert.deepEqual(attack,{...wall,tick:tick+100,intactPercent:90});
   w.actors=[a];run(470);
   await until(()=>messages.some(m=>m.logger==='glenmoss.duty'));
+  assert.equal(warnings(messages).length,4);
   assert.deepEqual(messages.filter(m=>m.logger==='glenmoss.duty').map(m=>m.data.completedDuty),['sleep']);
   assert.equal((await call('get_status')).alerts,undefined);
 });
@@ -2227,17 +2234,25 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   run(30);
   assert.ok(h.health<100&&h.health>0);
   assert.equal((await call('get_status')).alerts[0].intactPercent,Math.ceil(h.health));
+  h.fire=30;
+  const update=call('get_status',{waitForAlertSeconds:30,afterTick:w.tick});
+  await delay(35);
+  run(70);
+  const reminder=await update;
+  assert.equal(reminder.clock.tick,fire.tick+100);
+  assert.deepEqual(reminder.alerts,[{type:'fire',tick:w.tick,x:h.x,cottage:1,
+    intactPercent:Math.ceil(h.health),bucketsRemaining:1}]);
   h.health=1;
-  run(10);
-  await until(()=>warnings(messages).length===2);
-  assert.deepEqual(warnings(messages).map(b=>b.type),['fire','cottage_destroyed']);
+  run(110);
+  await until(()=>warnings(messages).length>=3);
+  assert.deepEqual(warnings(messages).map(b=>b.type),['fire','fire','cottage_destroyed']);
   const cleared=await call('get_status');
   assert.equal(cleared.alerts,undefined);
   assert.equal(cleared.recentAlerts[0].type,'cottage_destroyed');
   assert.equal((await call('get_status')).recentAlerts,undefined);
 });
 
-test('a collapse reaches both visitors immediately and timers update without new warnings',{timeout:6000},async t=>{
+test('a collapse repeats for each connected visitor with the current countdown at 10×',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
   const first=await join('Elder'),other=await join('Holly');
   const m=collectNotices(first.client),n=collectNotices(other.client);
@@ -2258,15 +2273,65 @@ test('a collapse reaches both visitors immediately and timers update without new
   assert.equal((await other.call('get_status')).villager.state,'incapacitated');
   run(200);
   assert.equal((await first.call('get_status')).alerts[0].secondsLeft,8);
-  await until(()=>warnings(m).length&&warnings(n).length);
-  assert.deepEqual(warnings(m),[down]);
-  assert.deepEqual(warnings(n),[down]);
+  await until(()=>warnings(m).length>=3&&warnings(n).length>=3);
+  const expected=[down,{...down,tick:101,secondsLeft:9},{...down,tick:201,secondsLeft:8}];
+  assert.deepEqual(warnings(m),expected);
+  assert.deepEqual(warnings(n),expected);
   await first.call('logout');
   const tree=w.trees[0];tree.fire=30;tree.fireAge=0;
-  run(2);
-  await until(()=>warnings(n).some(b=>b.tree===tree.type));
-  assert.equal(warnings(m).length,1);
+  tree.spread=true;
+  run(101);
+  await until(()=>warnings(n).filter(b=>b.tree===tree.type).length>=2);
+  assert.equal(warnings(m).length,3);
   assert.ok(!(await first.call('get_status')).alerts);
+});
+
+test('a monster hits the rescuer, the abandoned patient alerts again until helped',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const rescuer=await join('Wren'),patient=await join('Elm');
+  const {a,call,client}=rescuer,messages=collectNotices(client);
+  a.x=-70;
+  Object.assign(patient.a,{x:380,life:0,down:v.woundTicks});
+  run(1);
+  const first=(await call('get_status')).alerts[0];
+  assert.equal(first.name,'Elm');
+  const rescue=call('select_duty',{duty:'rescue'});
+  await until(()=>a.duty==='rescue');
+  run(3);
+  assert.equal((await call('get_status')).alerts[0].helper,'Wren');
+  const foe=Object.assign(monster(w),{x:a.x+4,cd:0});
+  w.actors.push(foe);
+  run(1);
+  assert.ok(a.life<10&&a.fear);
+  const hit=await rescue;
+  assert.equal(hit.outcome,'interrupted');
+  const abandoned=hit.alerts.find(b=>b.type==='villager_down');
+  assert.equal(abandoned.helper,null);
+  assert.equal(abandoned.tick,w.tick);
+  w.actors=w.actors.filter(p=>p!==foe);
+  await call('select_duty',{duty:'sleep',wait:false});
+  run(40);
+  const other=call('select_duty',{duty:'auto'});
+  await until(()=>a.duty==='auto');
+  run(60);
+  const reminder=await other;
+  assert.equal(reminder.clock.tick,abandoned.tick+100);
+  assert.equal(reminder.outcome,'in_progress');
+  assert.equal(a.duty,'auto');
+  assert.match(reminder.reason,/Elm.*No helper/);
+  assert.deepEqual(reminder.alerts,[{...abandoned,tick:w.tick,secondsLeft:abandoned.secondsLeft-10}]);
+  const retry=call('select_duty',{duty:'rescue'});
+  await until(()=>a.duty==='rescue');
+  run(320);
+  assert.equal((await retry).completedDuty,'rescue');
+  assert.equal(patient.a.down,0);
+  await until(()=>warnings(messages).some(b=>b.helper==='Wren'));
+  const calls=warnings(messages).filter(b=>b.type==='villager_down');
+  assert.deepEqual(calls.map(b=>b.tick),[first.tick,abandoned.tick,abandoned.tick+100,abandoned.tick+200]);
+  assert.equal(calls.at(-1).helper,'Wren');
+  const clear=await call('get_status');
+  assert.equal(clear.alerts,undefined);
+  assert.equal(clear.recentAlerts,undefined);
 });
 
 test('a passing threat is retained until a normal reply even without a notification handler',async t=>{
@@ -2349,7 +2414,7 @@ test('a dead visitor never gets a stale prompt for their own rescue',async t=>{
   assert.equal(last.recentAlerts,undefined);
 });
 
-for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' reports the final minute of hunger and exhaustion privately, once per need',{timeout:6000},async t=>{
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' repeats hunger and exhaustion privately with fresh readings',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
   w.speed=10;
   const {a,client,call}=await join('Aster',stdio),other=await join('Brook');
@@ -2383,6 +2448,15 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' reports the final 
   const paused=await call('get_resources');
   assert.equal(paused.alerts[0].secondsUntilStarvation,58.9);
   assert.equal(paused.alerts[1].secondsUntilExhaustion,58.9);
+  w.paused=false;
+  run(89);
+  await until(()=>warnings(messages).length>=4);
+  assert.equal(messages.length,2);
+  assert.deepEqual(messages[1].data.alerts,[
+    {type:'hunger',tick:102,secondsUntilStarvation:50,ration:false},
+    {type:'exhaustion',tick:102,secondsUntilExhaustion:50}
+  ]);
+  assert.deepEqual(warnings(others),[]);
 });
 
 test('hunger warns during sleep, wakes an idle wait on ration use and warns again before collapse',{timeout:6000},async t=>{
@@ -2418,8 +2492,11 @@ test('hunger warns during sleep, wakes an idle wait on ration use and warns agai
   const down=await call('get_status');
   assert.deepEqual(down.alerts.map(b=>b.type),['villager_down']);
   assert.equal(down.alerts[0].cause,'hunger');
-  await until(()=>warnings(messages).length>=4);
-  assert.deepEqual(warnings(messages).map(b=>b.type),['hunger','ration_eaten','hunger','villager_down']);
+  await until(()=>warnings(messages).length>=14);
+  const all=warnings(messages);
+  assert.deepEqual(all.filter(b=>b.type==='hunger').map(b=>b.secondsUntilStarvation),
+    [60,50,40,30,20,10,12,10,8,6,4,2]);
+  assert.deepEqual(all.filter(b=>b.type!=='hunger').map(b=>b.type),['ration_eaten','villager_down']);
 });
 
 test('a ration releases an unrelated wait and reaches a client without a message handler once',{timeout:5000},async t=>{

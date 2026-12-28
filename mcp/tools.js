@@ -10,7 +10,7 @@ const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../s
 const duties=require('./duties');
 const needs=require('./needs');
 const watchDuty=require('./watch');
-const {watchAlerts,warningSeconds}=require('./alerts');
+const {watchAlerts,warningSeconds,reminderSeconds}=require('./alerts');
 
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
@@ -20,7 +20,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
-  'Check alerts in replies. New warnings from glenmoss.alert can return in_progress early. The job continues. '+
+  'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings can return in_progress early. The job continues. '+
   'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
@@ -46,7 +46,7 @@ const tools={
       'You can stand by before work appears. If the last matching job ends first, the order fails with a reason. Rescue also fails if every patient has a helper. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
-      'New danger can return in_progress with alerts while the order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
+      'New danger or a reminder can return in_progress with alerts while the order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
@@ -80,7 +80,7 @@ const tools={
     input:{waitForAlertSeconds:z.number().int().min(0).max(45).optional()
       .describe('If quiet, wait up to this many real seconds for danger. Default 0 returns immediately.'),
       afterTick:z.number().int().nonnegative().optional()
-        .describe('With waitForAlertSeconds, pass the last clock.tick to wait past already reported dangers.')},
+        .describe('With waitForAlertSeconds, pass the last clock.tick to wait for the next warning or reminder.')},
     readOnly:true
   },
   logout:{description:'End this life and return final villager.survivedSeconds in simulation seconds. Your job is released and undelivered goods leave with you. Your next life starts at zero.'}
