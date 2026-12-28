@@ -1621,3 +1621,153 @@ test('MCP reports birthdays, ends the pending order on natural death and allows 
   assert.deepEqual(again.villager.completedCycles,{});
   assert.ok(w.actors.some(p=>p.agent&&p.id!==a.id));
 });
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' selects a numbered cottage and can change targets on the same duty',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Wren',stdio);
+  const [near,far]=w.houses;
+  Object.assign(near,{health:4});
+  Object.assign(far,{build:10,health:96});
+  a.x=near.x;
+  const {tools}=await client.listTools();
+  assert.equal(tools.find(t=>t.name==='select_duty').inputSchema.properties.cottage.type,'integer');
+  const order=call('select_duty',{duty:'repair',cottage:1});
+  await until(()=>a.task?.id===near.id);
+  const changed=await call('select_duty',{duty:'repair',cottage:2,wait:false,reason:'Fix the east roof'});
+  assert.equal((await order).outcome,'reassigned');
+  assert.equal(changed.assignment.cottage,2);
+  assert.equal(changed.assignment.x,far.x);
+  assert.equal(changed.assignment.claim.site,'cottage 2');
+  assert.equal(a.task.id,far.id);
+  const eta=changed.assignment.estimatedSeconds;
+  const repeat=call('select_duty',{duty:'repair',cottage:2,reason:'Finish the east roof'});
+  await until(()=>a.order?.reason==='Finish the east roof');
+  const plan=(await call('list_duties')).duties.find(d=>d.id==='repair');
+  assert.equal(plan.cottage,2);
+  assert.equal(plan.estimatedSeconds,eta);
+  assert.equal(plan.context.sites[0].worker,null);
+  assert.equal(plan.context.sites[1].worker,'Wren');
+  run(eta/v.step);
+  const done=await repeat;
+  assert.equal(done.cottage,2);
+  assert.equal(done.completedDuty,'repair');
+  assert.equal(done.assignment.cottage,undefined);
+  assert.equal(far.health,100);
+  assert.equal(near.health,4);
+  assert.equal(a.completedCycles.repair,1);
+  assert.equal((await call('select_duty',{duty:'repair',wait:false})).assignment.x,near.x);
+});
+
+test('incompatible cottage requests leave the pending job intact',async t=>{
+  const {w,join}=await manualValley(t);
+  const {a,client,call}=await join('Briar');
+  const order=call('select_duty',{duty:'build',cottage:3});
+  await until(()=>a.duty==='build');
+  const task=a.task;
+  assert.equal(task.id,w.houses[2].id);
+  for(const [duty,cottage,reason] of [
+    ['mine',1,/does not accept/],['repair',1,/no repairs/],['fight_fire',1,/not on fire/],
+    ['repair',2,/under construction/],['build',1,/already standing/],
+    ['rebuild',99,/no cottage 99/]
+  ]){
+    const reply=await client.callTool({name:'select_duty',arguments:{duty,cottage}});
+    assert.ok(reply.isError);
+    const data=JSON.parse(reply.content[0].text);
+    assert.match(data.reason,reason);
+    assert.equal(data.assignment.cottage,3);
+    assert.equal(a.task,task);
+  }
+  for(const cottage of ['1',0,1.5])await call('select_duty',{duty:'build',cottage},true);
+  assert.equal(a.task,task);
+  const automatic=await call('select_duty',{duty:'build',wait:false});
+  assert.equal(automatic.assignment.claim.site,'cottage 2');
+  assert.equal((await order).outcome,'reassigned');
+});
+
+for(const pinned of [false,true])test('a '+(pinned?'numbered':'default')+' repair reports a fire at its site before other cottages’ shortages',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Wren');
+  const [site,other]=w.houses;
+  site.health=75;other.build=10;w.mine.ore=1;a.x=site.x;
+  const order=call('select_duty',{duty:'repair',...(pinned?{cottage:1}:{})});
+  await until(()=>a.task?.id===site.id);
+  run(2);
+  assert.ok(site.ironPaid);
+  assert.equal(w.mine.ore,0);
+  other.health=88;
+  Object.assign(site,{fire:60,fireAge:0,spread:true});
+  run(1);
+  const result=await order;
+  assert.equal(result.outcome,'interrupted');
+  assert.equal(result.reason,'Cottage 1 caught fire.');
+  assert.equal(result.clock.tick,3);
+  run(5);
+  assert.equal(a.failedDuty,undefined);
+  assert.equal(a.duty,'repair');
+  delete site.fire;run(305);
+  assert.equal(site.health,100);
+  assert.equal(other.health,88);
+  assert.equal(a.completedCycles.repair,1);
+});
+
+test('numbered rebuilds check only their own costs and carry the number into a background result',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Elder');
+  const [first,second]=w.houses;
+  Object.assign(first,{build:9,burnedAt:0,health:90,ironPaid:true});
+  Object.assign(second,{build:9,burnedAt:0,health:90});
+  w.wood=1;w.mine.ore=0;a.x=second.x;
+  const stopped=failedDuty(await client.callTool({name:'select_duty',arguments:{duty:'rebuild',cottage:2}}),'rebuild');
+  assert.equal(stopped.cottage,2);
+  assert.match(stopped.reason,/cottage 2.*iron/);
+  assert.equal((await call('get_status')).lastFailure.cottage,2);
+  const messages=completionMessages(client);
+  w.mine.ore=1;
+  await call('select_duty',{duty:'rebuild',cottage:2,wait:false});
+  run(26);
+  await until(()=>messages.length);
+  assert.equal(messages[0].data.cottage,2);
+  assert.equal(messages[0].data.completedDuty,'rebuild');
+  assert.equal(first.build,9);
+  assert.equal(second.build,10);
+});
+
+test('two visitors cannot double-book a specific repair or switch to an unrequested site',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Sable'),second=await join('Kit');
+  const [home,other]=w.houses;
+  home.health=98;Object.assign(other,{build:10,health:20});
+  first.a.x=home.x;
+  await first.call('select_duty',{duty:'repair',cottage:1,wait:false});
+  const pending=second.client.callTool({name:'select_duty',arguments:{duty:'repair',cottage:1}});
+  await until(()=>second.a.duty==='repair');
+  const {assignment}=await second.call('get_status');
+  assert.equal(assignment.state,'waiting');
+  assert.equal(assignment.x,home.x);
+  assert.equal(assignment.conflict.owner,'Sable');
+  assert.equal(assignment.conflict.site,'cottage 1');
+  run(21);
+  const stopped=failedDuty(await pending,'repair');
+  assert.match(stopped.reason,/Cottage 1 needs no repairs/);
+  assert.equal(second.a.completedCycles.repair,undefined);
+  assert.equal(other.health,20);
+});
+
+test('a numbered firefighting order stays at the chosen cottage for both buckets',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Linn');
+  const [first,second]=w.houses;
+  a.x=first.x;
+  for(const h of [first,second])Object.assign(h,{build:10,health:100,fire:60,fireAge:0,spread:true});
+  const fires=(await call('list_duties')).duties.find(d=>d.id==='fight_fire').context.fires;
+  assert.deepEqual(fires.map(f=>f.cottage),[1,2]);
+  const order=call('select_duty',{duty:'fight_fire',cottage:2});
+  await until(()=>a.duty==='fight_fire');
+  run(1);
+  assert.equal(a.fireTarget,second.id);
+  assert.equal((await call('get_status')).assignment.cottage,2);
+  for(let i=0;i<245&&second.fire;i++)run(1);
+  assert.equal((await order).completedDuty,'fight_fire');
+  assert.ok(!second.fire);
+  assert.equal(first.fire,60);
+});

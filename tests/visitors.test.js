@@ -896,3 +896,65 @@ test('previewing the next patrol is read-only and matches the leg taken after en
     assert.ok((w.tick-start)*v.step<=guard.estimatedSeconds);
   }
 });
+
+test('a numbered building site can finish ahead of the default foundation',()=>{
+  const {w,a}=workshop(),[,near,chosen]=w.houses;
+  w.wood=10;
+  const plan=duties(w,a,'build')[0];
+  assert.equal(plan.x,near.x);
+  assert.deepEqual(plan.context.sites.map(s=>s.cottage),[2,3,4,5,6]);
+  a.x=chosen.x;
+  assert.ok(v.selectDuty(w,a,'build',3));
+  run(w,28);
+  assert.equal(chosen.build,1);
+  assert.equal(near.build,5);
+  assert.deepEqual(v.resources(w).projects.map(p=>p.cottage),[2,3]);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    const worker=world.actors.find(p=>p.agent);
+    const job=duties(world,worker,'build')[0];
+    assert.equal(job.cottage,3);
+    assert.equal(job.claim.site,'cottage 3');
+    run(world,Math.ceil(job.estimatedSeconds/v.step));
+    assert.equal(worker.completedCycles.build,1);
+    assert.equal(worker.duty,'sleep');
+    assert.equal(worker.dutyCottage,undefined);
+    assert.equal(world.houses[2].build,10);
+    assert.equal(world.houses[1].build,5);
+    assert.equal(world.wood,0);
+    assert.equal(duties(world,worker,'build')[0].context.sites[0].cottage,2);
+  }
+});
+
+test('a specific repair waits for a delivery and keeps its destination',()=>{
+  const {w,a}=workshop(),[first,second]=w.houses;
+  first.health=3;
+  Object.assign(second,{build:10,health:92});
+  w.crops[0].growth=1;
+  a.x=w.crops[0].x;
+  v.selectDuty(w,a,'harvest');
+  for(let i=0;i<60&&!a.cargo;i++)v.tick(w);
+  assert.ok(a.cargo);
+  v.selectDuty(w,a,'repair',2);
+  const job=duties(w,a,'repair')[0];
+  assert.equal(job.state,'waiting');
+  assert.equal(job.cottage,2);
+  assert.equal(job.x,second.x);
+  run(w,Math.ceil(job.estimatedSeconds/v.step));
+  assert.equal(a.completedCycles.harvest,1);
+  assert.equal(a.completedCycles.repair,1);
+  assert.equal(second.health,100);
+  assert.equal(first.health,3);
+});
+
+test('a shortage during a walk names the actual project even if others also need supplies',()=>{
+  const {w,a}=workshop(),[first,second]=w.houses;
+  first.health=76;Object.assign(second,{build:10,health:68});
+  a.x=second.x+100;
+  assert.ok(v.selectDuty(w,a,'repair'));
+  assert.equal(a.task.id,second.id);
+  w.mine.ore=0;
+  v.tick(w);
+  assert.match(a.failedDuty.reason,/cottage 2.*iron/);
+  assert.equal(a.duty,'sleep');
+});

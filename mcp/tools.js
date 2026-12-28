@@ -36,12 +36,14 @@ const tools={
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
+      'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
+      cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
       reason:z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u)
         .optional().describe('A short public message explaining this choice, displayed above the visitor. No private information.')}
   },
@@ -134,13 +136,13 @@ function villageSession(getWorld){
   // each explicit order once, only to its own session, on completion or failure.
   const background=new Map();
   function notifyOnCompletion(w){
-    const {duty}=visitor;
+    const {duty,dutyCottage:cottage}=visitor;
     if(duty==='sleep'&&visitor.rested&&visitor.inside&&visitor.rest===v.restMax)return;
     const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason})=>{
       background.delete(duty);
       if(!completedDuty&&outcome!=='failed')return;
       const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason};
-      const data={...result,...needs(w,visitor)};
+      const data={...result,cottage,...needs(w,visitor)};
       server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
         .catch(err=>console.error('MCP duty message failed:',err.message));
     });
@@ -201,10 +203,14 @@ function villageSession(getWorld){
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
+    // Reject an incompatible target before replacing a valid pending order.
+    const issue=v.cottageIssue(w,args.duty,args.cottage);
+    if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,
+      reason:issue,elapsedSeconds:0,assignment:assignment()});
     pending?.finish('reassigned','A new order selected '+args.duty+'.');
     // A repeat can switch from a background order to waiting for its result.
     background.get(args.duty)?.finish('reassigned');
-    v.selectDuty(w,visitor,args.duty);
+    v.selectDuty(w,visitor,args.duty,args.cottage);
     // Stop replaced orders now, before an unrelated idle nap can earn credit.
     for(const watch of background.values())watch.check();
     const selected=assignment();
@@ -228,7 +234,7 @@ function villageSession(getWorld){
         // The SDK suppresses the response to a cancelled request, so there
         // will be no final event to close the HTTP response stream for us.
         if(report.outcome==='cancelled')server.server.transport?.closeSSEStream?.(request.requestId);
-        resolve(result({...report,assignment:assignment()}));
+        resolve(result({...report,cottage:args.cottage,assignment:assignment()}));
       });
       pending.check();
     });

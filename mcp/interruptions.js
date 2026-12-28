@@ -33,6 +33,7 @@ function monitorDuty(w,a,duty){
       return;
     }
     if(last.job==='funeral'&&previous)return;
+    if(last.job==='build'||last.job==='repair')return lostTask(w,last);
     if(a.conflict)return v.claimText(a.conflict)+'.';
     return lostTask(w,last);
   };
@@ -48,11 +49,13 @@ function lostTask(w,t){
     }
     case 'build':case 'repair':{
       const h=w.houses.find(h=>h.id===t.id);
-      if(h?.fire)return 'The worksite caught fire.';
-      if(!h||t.job==='repair'&&h.build!==10)return 'The cottage was destroyed.';
-      if(!h.ironPaid&&!w.mine.ore)return 'Construction ran out of iron.';
-      if(!w.wood&&h.repairTicks===undefined)return 'Construction ran out of timber.';
-      return 'The cottage project is no longer available.';
+      if(!h)return 'The worksite is gone.';
+      const name='Cottage '+(h.style+1);
+      if(h.fire)return name+' caught fire.';
+      if(t.job==='repair'&&h.build!==10)return name+' was destroyed.';
+      if(!h.ironPaid&&!w.mine.ore)return name+' ran out of iron.';
+      if(!w.wood&&h.repairTicks===undefined)return name+' ran out of timber.';
+      return name+' is no longer available for this job.';
     }
     case 'douse':return 'The fire ended before the visitor could put it out.';
     case 'rescue':{

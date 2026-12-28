@@ -298,17 +298,70 @@ test('friendly fire from a hunt sends even a healthy guard running, then release
   assert.equal(guard.life,10);
 });
 
-test('the rail can hit a nearby villager but spares people behind the shooter',()=>{
+test('a nearby villager blocks the rail until the ranger steps past them',()=>{
   const {w,guard,target}=scene('Stone brute',120);
   const behind=bystander(w,'Pip',-2),near=bystander(w,'Rowan',11);
   near.life=2;
   v.tick(w);
-  assert.ok(near.down);
-  assert.equal(w.stats.injuries,1);
+  assert.equal(guard.action,'Seeking a clear shot');
+  assert.equal(guard.x,4);
+  assert.equal(guard.shot,undefined);
+  assert.ok(guard.cd<=0);
+  assert.equal(w.arrows.length,0);
+  for(let i=0;i<18&&target.life===8;i++)v.tick(w);
+  assert.equal(target.life,6);
+  assert.equal(near.hurt,undefined);
+  assert.equal(w.stats.injuries,0);
   assert.equal(behind.life,10);
   assert.equal(guard.life,10);
-  assert.equal(target.life,8);
+});
+
+test('guards and visitors check the whole path in either direction before firing',()=>{
+  for(const visitor of [false,true])for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',side*120);
+    const archer=visitor?v.joinVillage(w,'Vale'):guard;
+    if(visitor){
+      delete archer.travel;archer.x=0;
+      w.actors=[archer,target];
+      v.selectDuty(w,archer,'guard');
+    }
+    const person=bystander(w,'Pip',side*48);
+    v.tick(w);
+    assert.equal(archer.action,'Seeking a clear shot');
+    assert.equal(archer.x,side*4);
+    assert.equal(archer.shot,undefined);
+    assert.equal(w.arrows.length,0);
+    person.inside=true;
+    v.tick(w);
+    assert.equal(archer.shot,w.tick);
+    assert.equal(w.arrows[0].id,target.id);
+  }
+});
+
+test('the ranger can aim higher over a deer and still hit the monster',()=>{
+  const {w,guard,target}=scene('Sporeling',120);
+  const deer=bystander(w,'Deer',22);
+  v.tick(w);
+  assert.equal(guard.x,0);
+  assert.ok(w.arrows[0].endY<v.ground(target.x)-v.monsterHeights.Sporeling/2);
+  for(let i=0;i<8;i++)v.tick(w);
+  assert.equal(target.life,6);
+  assert.equal(deer.life,3);
+  assert.equal(w.stats.losses,0);
+});
+
+test('a hunter holds fire when a villager blocks the hunting shot',()=>{
+  const {w,guard}=scene('Deer',120);
+  for(let i=0;i<13;i++)v.tick(w);
+  const person=bystander(w,'Pip',60);
+  v.tick(w);
+  assert.equal(guard.action,'Seeking a clear shot');
+  assert.equal(guard.task.job,'hunt');
   assert.equal(w.arrows.length,0);
+  person.x=-100;
+  v.tick(w);
+  assert.equal(guard.shot,w.tick);
+  assert.equal(person.life,10);
 });
 
 test('a low flying bird can intercept a bolt without becoming a hunt',()=>{

@@ -45,6 +45,8 @@ In a regular valley, each logged-in visitor lowers the limit for incoming settle
 
 `select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
+To choose a cottage, pass its number to `select_duty`, for example `{"duty":"repair","cottage":2}`. This works for `build`, `rebuild`, `repair` and `fight_fire`. Omit `cottage` for automatic selection. See [choosing a cottage](docs/mcp.md#choosing-a-cottage) for available sites and claims.
+
 If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion, and rescuing a starving villager needs food. The failed order ends and the visitor returns to idle behavior. Check `get_status.lastFailure` for the failed order and its cause until the next selection.
 
 Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
@@ -226,7 +228,7 @@ Resident rangers use quiet stretches to rest. They head home with about **120 se
 
 Rangers retire at 65. They stay with their families, take walks and shelter at night. An available forester, gardener or builder aged 18–64 can take over the watch. Otherwise, the post stays open until an eligible villager is available. Look in **Journal → History** for the retirement and succession entries.
 
-The ranger sprints toward a monster until it comes within 150 world pixels, then stops to fire the crossbow. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
+Rangers and MCP visitors on patrol sprint to within 150 world pixels of a monster. Before firing, they check the path from the crossbow to the target. If a villager or animal is in the way, they try aiming higher or lower on the target. If neither angle works, they keep the bolt loaded and move forward until they have a clear shot. Watch for **Seeking a clear shot**. Rangers also check for bystanders on hunts. The ranger walks while tracking game and retreats when wounded if shelter is accessible. Watch for the steel limbs snapping forward, then the ranger drawing the string back and loading another bolt. The bolts fly nearly straight and can reach airborne monsters.
 
 When hit, a monster turns on whoever hurt it, even if it intercepted a shot meant for someone else. It prioritizes the attacker over nearby prey and cottages until the attacker falls, hides or gets away underground.
 
@@ -264,7 +266,7 @@ Monsters attacking the same cottage deal a combined 1% damage per second of cont
 
 At zero health a cottage collapses, loses its iron braces and leaves a ruin. A full rebuild now takes the same time as building from scratch. At 1×, ten sections take 25 seconds of work plus 2.7 seconds of breaks, for **27.7 seconds on site** with all materials ready. Each section costs one timber, with one iron for the whole project. A partly rebuilt section keeps its progress and timber if work stops. Travel, waiting for a safe site and gathering supplies add time. Repairs to standing cottages still restore one point per second. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
 
-When several cottages lie in ruins, residents and visiting builders give priority to an unclaimed cottage they can finish with the timber and iron in stores. If supplies fall short everywhere, they work on the ruin that needs the least extra timber, provided they can make progress. They count materials already paid for and break ties by walking and building time.
+When several cottages lie in ruins, residents and visitors without a specific target give priority to an unclaimed cottage they can finish with the timber and iron in stores. If supplies fall short everywhere, they work on the ruin that needs the least extra timber, provided they can make progress. They count materials already paid for and break ties by walking and building time.
 
 If every cottage is unsafe, working adults look for the quickest way to open a door. They compare the walk, materials and work left on damaged cottages, unfinished frames and ruins. Another worker can bring timber or take over an abandoned project. The ranger keeps watch.
 

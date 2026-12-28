@@ -1394,7 +1394,7 @@ const Paint=(()=>{
   }
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
-  const defending=a=>a.action==='Defending the village'||a.action==='Running into range';
+  const defending=a=>a.action==='Defending the village'||a.action==='Running into range'||a.action==='Seeking a clear shot';
   const running=a=>a.move&&((a.fear&&!a.inside)||defending(a)||a.task?.job==='rescue');
   const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
   // The wandering crystal stays visible above tools and the mining helmet.

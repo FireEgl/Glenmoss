@@ -80,7 +80,7 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | `get_status` | `{}` | Survival time, assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. |
 | `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
-The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages cover outstanding repairs, rebuilding and the next cottage, allowing for materials already paid.
+The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages account for repairs, rebuilds, the next cottage and other unfinished frames. They exclude materials already paid for.
 
 ### Surviving in one life
 
@@ -120,6 +120,29 @@ Each adult hen can lay one egg per village day. `get_resources.eggsInNests` coun
 Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. Any of these orders can wait for spring. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
 
 An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen, and a rescuer can stand by for the next injury. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
+
+### Choosing a cottage
+
+Starting with **1.55.0**, pass an optional positive integer `cottage` to `select_duty` to work on a particular site.
+
+```json
+{"duty":"repair","cottage":2}
+```
+
+Use the numbers from `list_duties`. They match the village journal. The number identifies a site even if the building burns down.
+
+| Duty | Where to find the number | Eligible site |
+| --- | --- | --- |
+| `build` | `context.sites[].cottage` | Unfinished frame or vacant plot |
+| `rebuild` | `context.sites[].cottage` | Ruin, including a partial rebuild |
+| `repair` | `context.sites[].cottage` | Damaged standing cottage |
+| `fight_fire` | `context.fires[].cottage` | Burning cottage, including all bucket trips |
+
+Omitting the number keeps automatic selection. Builders start with the first eligible plot, and a firefighting order can also cover a tree. To switch sites, send the same duty with a different number. Repeat the number when switching from `wait:false` to a blocking call for that site.
+
+A numbered order waits for its particular site if another worker has the claim. See `assignment.cottage`, `assignment.conflict` and `assignment.estimatedSeconds`. The estimate covers travel and work and excludes the wait for the claim. If another worker finishes the project, the waiting visitor gets no completion credit. A shortage at the chosen site ends the order even if supplies would cover another cottage.
+
+A request for a nonexistent cottage or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "interrupted"` and names the affected cottage. A numbered repair can resume there once the fire is out. If the cottage is destroyed, the numbered repair ends.
 
 ### Waiting for a duty
 
@@ -233,7 +256,7 @@ Each row tracks delivered food, wheat, timber and iron, gross HP lost before hea
 
 `remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miners on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
 
-For `rebuild`, the visitor checks every unclaimed ruin where the next section can proceed. A cottage that can be finished from current stores takes priority. If all need more timber, the visitor picks the one with the smallest shortfall. The shorter combined walk and construction time wins ties. The target and `estimatedSeconds` in `list_duties` follow the same rule. An order waiting on a claim checks again when the worker leaves. A failed order needs a fresh selection.
+For `rebuild` without a cottage number, the visitor checks every unclaimed ruin where the next section can proceed. A cottage that can be finished from current stores takes priority. If all need more timber, the visitor picks the one with the smallest shortfall. The shorter combined walk and construction time wins ties. The target and `estimatedSeconds` in `list_duties` follow the same rule. An order waiting on a claim checks again when the worker leaves. A failed order needs a fresh selection.
 
 The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
 

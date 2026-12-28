@@ -1370,44 +1370,62 @@ const Glenmoss = (() => {
   const monsterHeights={'Stone brute':29,'Moss blob':21,Sporeling:24,Nightwing:19,
     'Marsh wisp':21,'Thorn imp':26,'Dire wolf':19,'Hollow shade':26};
   const aimHeight=a=>ground(a.x)-a.alt-(monsterHeights[a.kind]||10)/2;
-  function aimCrossbow(w,a,target,pace,ready){
-    const dx=target.x-a.x,dy=aimHeight(target)-(ground(a.x)-11);
-    a.dir=Math.sign(dx)||a.dir;
+  function boltAngle(a,target,endY){
+    const dx=target.x-a.x,dy=endY-(ground(a.x)-11);
     const distance=Math.hypot(dx,dy);
     const rise=.9*Math.min(1,(distance/crossbowRange)**2);
-    a.pitch=Math.atan2(dy-4*rise,Math.max(6,Math.abs(dx)));
+    const pitch=Math.atan2(dy-4*rise,Math.max(6,Math.abs(dx)));
+    return {distance,rise,pitch};
+  }
+  function sightBolt(w,a,target,endY){
+    const {distance,rise,pitch}=boltAngle(a,target,endY);
+    const offset=Math.min(19,distance*.6);
+    const ticks=Math.max(2,Math.ceil((distance-offset)/boltSpeed));
+    const x=a.x+a.dir*offset*Math.cos(pitch),y=ground(a.x)-11+offset*Math.sin(pitch);
+    const shot={owner:a.id,shooter:a.kind,id:target.id,x,y,born:w.tick,hit:w.tick+ticks,rise,
+      endX:target.x,endY,rangeLeft:Math.max(0,crossbowRange-Math.hypot(target.x-x,endY-y))};
+    // Include the loaded rail, then trace the same curved segments as a live
+    // bolt. Only check up to the target. Nothing reserves a clear path.
+    const rail=firstContact(w,shot,{x:a.x,y:ground(a.x)-11},shot,w.tick,a.dir);
+    let first=rail;
+    for(let t=w.tick;!first&&t<shot.hit;t++)first=boltStep(w,shot,t).contact;
+    if(first&&first.actor!==target&&first.actor.group!=='monster')return;
+    return {shot,rail,pitch};
+  }
+  function aimCrossbow(w,a,target,pace,ready){
+    const dx=target.x-a.x,defending=target.group==='monster';
+    a.dir=Math.sign(dx)||a.dir;
     // Measure range before walk() clamps its destination at the valley edge.
-    // When a moving target slips out of range, close the gap before
-    // planting our feet again. An in-range shot never waits on footwork.
+    // When a moving target slips out of range, close the gap before stopping.
     if(Math.abs(dx)>crossbowRange||a.closingOn===target.id&&Math.abs(dx)>crossbowRange-16&&
         !(ready&&a.cd<=0)){
       a.closingOn=target.id;
-      // Take a full stride so a retreating target can't stay a step
-      // outside firing range by moving before the next aiming check.
       walk(a,target.x,pace,0);
+      if(defending)a.action='Running into range';
       return false;
     }
     delete a.closingOn;
     a.move=false;a.goal=target.x;
+    a.action=defending?'Defending the village':'Aiming at a '+target.kind.toLowerCase();
     if(ready&&a.cd<=0){
-      // Start at the tip of the loaded bolt, even when facing left or uphill.
-      const offset=Math.min(19,distance*.6);
-      const ticks=Math.max(2,Math.ceil((distance-offset)/boltSpeed));
-      const x=a.x+a.dir*offset*Math.cos(a.pitch),y=ground(a.x)-11+offset*Math.sin(a.pitch);
-      // Freeze the aim on release. A moving target can dodge a real bolt.
-      const shot={owner:a.id,shooter:a.kind,id:target.id,x,y,born:w.tick,hit:w.tick+ticks,rise,
-        endX:target.x,endY:aimHeight(target)};
-      // The aim point isn't a collision. An unobstructed bolt can keep
-      // travelling beyond it, up to its full range from the tip of the rail.
-      shot.rangeLeft=Math.max(0,crossbowRange-Math.hypot(shot.endX-x,shot.endY-y));
-      // Check the rail too, so someone standing right in front of the ranger
-      // cannot be skipped just because the sprite is nineteen pixels long.
-      const near=firstContact(w,shot,{x:a.x,y:ground(a.x)-11},shot,w.tick,a.dir);
-      if(near)strikeBolt(w,shot,near,a);
-      else w.arrows.push(shot);
+      // Aim at the centre first. Try higher and lower on the same body
+      // before moving past a bystander. Keep the bolt loaded while moving.
+      const centre=aimHeight(target),height=monsterHeights[target.kind]||bodies[target.kind][1];
+      const aim=sightBolt(w,a,target,centre)||sightBolt(w,a,target,centre-height*.28)||
+        sightBolt(w,a,target,centre+height*.25);
+      if(!aim){
+        walk(a,target.x,pace,0);
+        a.action='Seeking a clear shot';
+        return false;
+      }
+      // Freeze the aim on release. A moving target can dodge a real bolt,
+      // and people and animals can still cross in front of it.
+      a.pitch=aim.pitch;
+      if(aim.rail)strikeBolt(w,aim.shot,aim.rail,a);
+      else w.arrows.push(aim.shot);
       a.shot=a.swing=w.tick;
-      a.cd=target.group==='monster'?1.35:1.65;
-    }
+      a.cd=defending?1.35:1.65;
+    }else a.pitch=boltAngle(a,target,aimHeight(target)).pitch;
     return true;
   }
   function boltPose(shot,target,tick){
@@ -2034,9 +2052,28 @@ const Glenmoss = (() => {
     sleep:safeHome
   };
   const isProject=id=>id==='build'||id==='rebuild'||id==='repair';
-  function projectSites(w,id){
+  const cottageByNumber=(w,n)=>w.houses.find(h=>h.style+1===n);
+  function cottageIssue(w,id,n){
+    if(n===undefined)return;
+    if(!isProject(id)&&id!=='fight_fire')return 'The '+id+' duty does not accept a cottage number.';
+    const h=cottageByNumber(w,n);
+    if(!h)return 'There is no cottage '+n+'.';
+    const name='Cottage '+n;
+    if(id==='fight_fire')return h.fire?undefined:name+' is not on fire.';
+    if(h.fire)return name+' is on fire.';
+    if(suitableSite[id](h))return;
+    if(h.burnedAt!==undefined)return name+' was destroyed.';
+    if(h.build<10)return name+' is still under construction.';
+    return name+(id==='repair'?' needs no repairs.':' is already standing.');
+  }
+  const matchesSite=(a,id,h)=>a.duty!==id||a.dutyCottage===undefined||h.style+1===a.dutyCottage;
+  function projectSites(w,id,cottage){
+    if(cottage!==undefined){
+      const h=cottageByNumber(w,cottage);
+      return h&&suitableSite[id](h)?[h]:[];
+    }
     const sites=w.houses.filter(suitableSite[id]);
-    if(id==='build')sites.splice(1); // Expand one site at a time.
+    if(id==='build')sites.splice(1); // Automatic expansion starts at the first open plot.
     return sites;
   }
   const nextSection=h=>({timber:h.repairTicks===undefined?1:0,iron:h.ironPaid?0:1});
@@ -2068,12 +2105,13 @@ const Glenmoss = (() => {
   // are the same for a resident's choice and an explicit visitor order.
   function siteTasks(w,a,directed=false){
     const open=b=>siteOpen(w,a,b);
-    const ruins=w.houses.filter(h=>suitableSite.rebuild(h)&&open(h));
+    const ruins=w.houses.filter(h=>suitableSite.rebuild(h)&&matchesSite(a,'rebuild',h)&&open(h));
     const rebuild=rebuildTarget(w,a,ruins,directed);
-    const site=directed?w.houses.find(suitableSite.build):!ruins.length&&w.houses.find(h=>h.build<10);
+    const site=directed?w.houses.find(h=>suitableSite.build(h)&&matchesSite(a,'build',h)):
+      !ruins.length&&w.houses.find(h=>h.build<10);
     const supplied=h=>h.ironPaid||w.mine.ore>=1;
     const ready=site&&supplied(site)&&site.burnedAt===undefined&&(directed||site.build>0||w.food>=7);
-    const damaged=h=>(directed?suitableSite.repair(h):needsRepair(h))&&
+    const damaged=h=>(directed?suitableSite.repair(h)&&matchesSite(a,'repair',h):needsRepair(h))&&
       open(h)&&supplied(h)&&(h.repairTicks!==undefined||w.wood);
     const breach=nearest(w.houses,a.x,h=>h.health<=5&&damaged(h));
     const repair=breach||nearest(w.houses,a.x,damaged);
@@ -2123,10 +2161,12 @@ const Glenmoss = (() => {
   function idle(a){
     a.duty='sleep';a.style=5;a.wait=0;
     delete a.order;delete a.conflict;delete a.ticket;
+    delete a.dutyCottage;delete a.projectId;
     delete a.rested;delete a.fireTarget;delete a.doused;
   }
   function failDuty(a,reason){
     a.failedDuty={requestedDuty:a.duty,reason};
+    if(a.dutyCottage!==undefined)a.failedDuty.cottage=a.dutyCottage;
     // Bring existing goods home, but never credit a failed order. A
     // different load or mine shift preceding this order still has its owner.
     if(a.cargo?.duty===a.duty)delete a.cargo.duty;
@@ -2150,21 +2190,42 @@ const Glenmoss = (() => {
   function projectShortage(w,a){
     if(w.wood&&w.mine.ore)return;
     let blocked;
-    for(const h of projectSites(w,a.duty)){
+    for(const h of projectSites(w,a.duty,a.dutyCottage)){
       if(h.fire)continue;
       const cost=nextSection(h);
       const timber=cost.timber>w.wood,iron=cost.iron>w.mine.ore;
       // An affordable site can still have a worker. That is a claim wait.
       if(!timber&&!iron)return;
       if(!siteOpen(w,a,h))continue;
-      if(!blocked||blocked.timber&&blocked.iron)blocked={h,timber,iron};
+      if(!blocked||h.id===a.projectId||
+          blocked.h.id!==a.projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
     }
     if(!blocked)return;
     const {h,timber,iron}=blocked;
     const missing=timber&&iron?'timber and iron':timber?'timber':'iron';
     return 'Cannot '+a.duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
   }
-  function checkVisitorSupplies(w,a){
+  function checkVisitorWork(w,a){
+    // A blaze can clear the actual task before the end-of-tick supply
+    // check. While that site burns, let the interruption name it instead
+    // of reporting a shortage at an unrelated cottage.
+    if(isProject(a.duty)){
+      if(a.task?.job===dutyJobs[a.duty])a.projectId=a.task.id;
+      const site=a.projectId&&w.houses.find(h=>h.id===a.projectId);
+      if(site?.fire)return;
+      if(site&&!suitableSite[a.duty](site)&&a.dutyCottage===undefined){
+        delete a.projectId;
+        return;
+      }
+    }
+    if(a.dutyCottage!==undefined){
+      const issue=cottageIssue(w,a.duty,a.dutyCottage);
+      if(issue){
+        failDuty(a,issue);
+        a.action='Worksite unavailable';a.move=false;
+        return;
+      }
+    }
     // Finish an earlier shift or delivery first. It may supply this order.
     if(a.down||a.fear||a.cargo||a.task?.job==='mine'||a.task?.job==='collect')return;
     let reason;
@@ -2374,7 +2435,7 @@ const Glenmoss = (() => {
     let targets;
     if(id==='rescue')targets=patientsByUrgency(w).filter(p=>p!==a&&canReachPatient(w,a,p));
     else if(id==='light_lantern')targets=lanterns(w).filter(l=>reachableLamp(w,l));
-    else if(isProject(id))targets=projectSites(w,id);
+    else if(isProject(id))targets=projectSites(w,id,a.dutyCottage);
     else if(suitableSite[id]){
       const sites=id==='collect_eggs'?w.nests:['pick_apples','chop_wood'].includes(id)?w.trees:farmPlots(w);
       targets=sites.filter(suitableSite[id]);
@@ -2399,7 +2460,7 @@ const Glenmoss = (() => {
     for(const a of w.actors)if(a.agent&&!a.dead){
       // Check after all workers have spent or delivered supplies this tick,
       // before a pending MCP call observes a dropped task as an interruption.
-      checkVisitorSupplies(w,a);
+      checkVisitorWork(w,a);
       const held=conflict(w,a);
       if(!held){delete a.conflict;continue}
       const old=a.conflict;
@@ -2411,12 +2472,12 @@ const Glenmoss = (() => {
       w.events[0].conflict=true;
     }
   }
-  function selectDuty(w,a,duty){
-    if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
+  function selectDuty(w,a,duty,cottage){
+    if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||cottageIssue(w,duty,cottage))return false;
     delete a.failedDuty;
-    if(a.duty===duty){
+    if(a.duty===duty&&a.dutyCottage===cottage){
       stopUnsafeDuty(w,a);
-      checkVisitorSupplies(w,a);
+      checkVisitorWork(w,a);
       return !a.failedDuty;
     }
     endBedWalk(a);
@@ -2425,13 +2486,16 @@ const Glenmoss = (() => {
     if(duty==='mine')a.ticket=w.nextTicket=(w.nextTicket||0)+1;
     delete a.rested;
     delete a.vigil;
-    if(duty!=='fight_fire'){delete a.fireTarget;delete a.doused}
+    delete a.fireTarget;delete a.doused;delete a.projectId;
+    if(a.task?.job==='douse')a.task=null;
+    if(cottage===undefined)delete a.dutyCottage;
+    else a.dutyCottage=cottage;
     a.duty=duty;
     if(duty==='auto')a.style=5;
     stopUnsafeDuty(w,a);
     if(a.failedDuty)return false;
     if(dutyHold(a))return true;
-    if(a.task&&a.task.job===dutyJobs[duty]&&['rescue','douse'].includes(a.task.job))return true;
+    if(a.task?.job==='rescue'&&duty==='rescue')return true;
     a.style=duty==='guard'?3:5;
     const task=dutyTasks(w,a)[duty];
     a.task=task?.job?task:null;
@@ -2474,7 +2538,8 @@ const Glenmoss = (() => {
     const next=w.houses.find(h=>h.build<10&&h.burnedAt===undefined);
     const projects=[];
     for(const h of w.houses){
-      const job=h.burnedAt!==undefined?'rebuild':needsRepair(h)?'repair':h===next?'build':null;
+      const constructing=h===next||h.build>0&&h.build<10;
+      const job=h.burnedAt!==undefined?'rebuild':needsRepair(h)?'repair':constructing?'build':null;
       if(!job)continue;
       projects.push({cottage:h.style+1,job,...projectCost(h,job),
         progress:cottagePercent(h)});
@@ -2805,6 +2870,8 @@ const Glenmoss = (() => {
   function fireTarget(w,a){
     if(a.life<3)return null;
     if(a.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.fireTarget&&needsWater(w,b));
+    if(a.duty==='fight_fire'&&a.dutyCottage!==undefined)
+      return w.houses.find(h=>matchesSite(a,'fight_fire',h)&&needsWater(w,h));
     return nearest(w.houses,a.x,b=>needsWater(w,b))||nearest(w.trees,a.x,b=>needsWater(w,b));
   }
   // Responders carry water from the bridge. A threat can interrupt the run,
@@ -3252,7 +3319,7 @@ const Glenmoss = (() => {
     if(guard&&foe){
       if(!['deliver','collect'].includes(a.task?.job))a.task=null;
       a.wait=0;
-      a.action=aimCrossbow(w,a,foe,villagerRunSpeed,true)?'Defending the village':'Running into range';
+      aimCrossbow(w,a,foe,villagerRunSpeed,true);
       return;
     }
     if(a.travel!==undefined){
@@ -3294,10 +3361,7 @@ const Glenmoss = (() => {
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
       if(!prey||Math.abs(prey.x)>(winterPatrol(w)?edge:336)){a.task=null;return}
-      if(aimCrossbow(w,a,prey,23,t.work>=13)){
-        a.action='Aiming at a '+prey.kind.toLowerCase();
-        t.work=(t.work||0)+1;
-      }
+      if(aimCrossbow(w,a,prey,23,t.work>=13))t.work=(t.work||0)+1;
       return;
     }
     const reach=({build:11,repair:17,fell:9,reap:7,gather:10,sow:7,tend:7,water:7})[t.job]||3;
@@ -3663,7 +3727,7 @@ const Glenmoss = (() => {
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
-    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
+    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

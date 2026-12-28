@@ -129,7 +129,7 @@ function afterTrip(w,a){
 function context(w,a,id){
   const owner=b=>w.actors.find(p=>p.task?.id===b.id)?.kind??null;
   if(v.isProject(id)){
-    return {stores:{timber:w.wood,iron:w.mine.ore},sites:v.projectSites(w,id).map(h=>({
+    return {stores:{timber:w.wood,iron:w.mine.ore},sites:w.houses.filter(v.suitableSite[id]).map(h=>({
       cottage:h.style+1,x:h.x,worker:owner(h),remaining:v.projectCost(h,id),nextStep:v.nextSection(h)
     }))};
   }
@@ -143,7 +143,7 @@ function context(w,a,id){
       unlit:lamps.filter(l=>!l.lit).map(l=>({name:l.name,x:l.x,worker:owner(l),reachable:v.reachableLamp(w,l)}))};
   }
   if(id==='fight_fire')return {fires:[...w.houses,...w.trees].filter(b=>b.fire).map(b=>({
-    x:b.x,site:b.type||'Cottage '+(b.style+1),bucketsRemaining:Math.ceil(b.fire/30),
+    x:b.x,site:b.type||'Cottage '+(b.style+1),cottage:b.type?undefined:b.style+1,bucketsRemaining:Math.ceil(b.fire/30),
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
   if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
@@ -173,18 +173,22 @@ function duties(w,visitor,only){
     const active=a.task&&(hauling||a.task.job===v.dutyJobs[id]&&
       (a.duty===id||id==='mine'&&a.task.phase!=='approach'));
     const t=active?a.task:jobs[id];
+    const cottage=a.duty===id?a.dutyCottage:undefined;
+    // A claim can delay the start, but the client already chose the walk
+    // and the amount of work. Don't estimate a trip to a different site.
+    const site=cottage===undefined?undefined:v.cottageByNumber(w,cottage);
     const waiting=!joined||w.paused||(!active&&hold)||!t||t.blockedBy||id==='guard'&&a.guardRest;
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
     const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!t&&!hold&&a.travel===undefined;
     const showActivity=outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);
     const describeDuty=id==='auto'||id==='guard'&&!active;
     const ticks=resting?60/v.step:active?duration(w,a,id,t,hauling):
-      next.delay+duration(w,next.a,id,t,false,next.delay);
+      next.delay+duration(w,next.a,id,t||site,false,next.delay);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
-    return {id,activity:id==='auto'?t.activity:undefined,
+    return {id,cottage,activity:id==='auto'?t.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,conflict:id===a.duty?a.conflict:undefined,
-      description:describeDuty?label:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
+      description:describeDuty?label:showActivity?a.action:t?.label||label,x:site?.x??t?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};
   });
