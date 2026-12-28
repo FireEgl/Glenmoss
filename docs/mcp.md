@@ -159,8 +159,20 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 | `fire` | A cottage or tree catches fire, including spread to another site. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
 | `villager_down` | A resident or visitor collapses, or the cause changes. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `wakeInSeconds` and `receivingAid` appear when applicable. |
+| `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. With a ration, the timer counts down to its automatic use. |
+| `exhaustion` | Your visitor has 60 simulation seconds of awake time left. Check `secondsUntilExhaustion`. The warning clears when sleep begins. |
+| `ration_eaten` | Your visitor consumed their emergency portion. `secondsUntilStarvation` shows the replenished timer at that instant. Packing a portion and eating an ordinary supper do not trigger this alert. |
 
-The server sends new warnings as MCP `notifications/message` at level `warning`, with logger `glenmoss.alert` and an array in `params.data.alerts`. No progress token is required. The [client example](#background-completions) handles both warnings and completions.
+**Personal warnings** go only to the affected visitor's session. The threshold is one simulation minute. Like duty estimates, the readings use real seconds at the current speed. The first warning shows 60 seconds at 1×, 30 at 2×, 12 at 5× or 6 at 10×. The countdown updates silently until the need clears. A new warning can occur after eating or resting. A collapse still sends `villager_down` to everyone.
+
+For example, at 10× a visitor carrying food who goes without supper receives these two warnings six real seconds apart if the world keeps running at that speed.
+
+```jsonl
+{"type":"hunger","secondsUntilStarvation":6,"ration":true,"tick":2400}
+{"type":"ration_eaten","secondsUntilStarvation":30,"tick":3000}
+```
+
+The server sends new warnings as MCP `notifications/message` at level `warning`, with logger `glenmoss.alert` and an array in `params.data.alerts`. No progress token is required. The tool result and notification can arrive in either order. Use the alert type, tick and subject to recognize the same warning in both. The [client example](#background-completions) handles both warnings and completions.
 
 **If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight unseen incidents that already ended, once, on the next such reply. Those readings are historical. Empty arrays are omitted. The event log and daily summary keep their existing formats.
 
@@ -327,7 +339,7 @@ Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper
 
 **Emergency food.** A visitor starts with `villager.ration: false`. On departure after a stop at the mill or a safe cottage, they pack one portion if the pantry can spare it. Packing costs one food immediately. It leaves a shared meal and protects food for patients and current diners. Packed food travels separately from `villager.carrying`. Logout or a server restart returns unused visitor rations to storage.
 
-When `villager.ration` is true, reaching zero on the starvation timer automatically consumes that portion and resets the timer once, even while fleeing, underground or carrying a load. The timer shows time to the next meal and excludes the spare portion. Eating a ration appears in `get_events`. If supper was already ordered, that single meal completes it. Other duties and cargo stay in place.
+When `villager.ration` is true, reaching zero on the starvation timer automatically consumes that portion and resets the timer once, even while fleeing, underground or carrying a load. The timer shows time to the next meal and excludes the spare portion. Eating a ration appears in `get_events` and sends a [personal alert](#danger-alerts). If supper was already ordered, that single meal completes it. Other duties and cargo stay in place.
 
 A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape.
 

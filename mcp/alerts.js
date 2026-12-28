@@ -1,6 +1,23 @@
 'use strict';
 const v=require('../src/world');
 const {wallAttacker}=require('../src/combat');
+const {ateRation}=require('../src/survival');
+const {sleeping}=require('../src/villagers');
+const needs=require('./needs');
+const warningSeconds=60;
+
+// Trigger at the same point in the visitor's day at every game speed.
+// The client compares the readings with duties in real seconds.
+function personalAlerts(w,a,add){
+  const {secondsUntilStarvation,secondsUntilExhaustion}=needs(w,a);
+  const limit=warningSeconds/w.speed,asleep=sleeping(w,a);
+  if(ateRation(w,a))add('ration_eaten',{type:'ration_eaten',secondsUntilStarvation});
+  // Hunger keeps rising during sleep, including an unassisted recovery nap.
+  if((!a.down||asleep)&&secondsUntilStarvation<=limit)
+    add('hunger',{type:'hunger',secondsUntilStarvation,ration:!!a.ration});
+  if(!a.down&&!asleep&&secondsUntilExhaustion<=limit)
+    add('exhaustion',{type:'exhaustion',secondsUntilExhaustion});
+}
 
 // One observer per logged-in visitor. A warning is a change in danger,
 // not every step of a monster or every point lost by the same wall.
@@ -51,6 +68,7 @@ function watchAlerts(w,visitor,onAlert){
     }
     for(const tree of w.trees)if(tree.fire)
       add('tree'+tree.id,{type:'fire',tree:tree.type,x:tree.x,bucketsRemaining:Math.ceil(tree.fire/30)});
+    personalAlerts(w,visitor,add);
     active=current;
     return fresh;
   }
@@ -64,12 +82,15 @@ function watchAlerts(w,visitor,onAlert){
     const fresh=scan();
     if(fresh.length)onAlert(fresh,unreadReason());
   });
-  function read(){
+  function read(villager){
     // Some clients never forward logging notifications to the model.
     // Keep short-lived incidents until a normal tool reply carries them.
     const alerts=[];
     for(const [key,{approached,...alert}] of active){
       if(unseen.get(key)?.justLeft)alert.justLeft=true;
+      // Speed can change while paused, without an intervening scan.
+      if(alert.type==='hunger')alert.secondsUntilStarvation=villager.secondsUntilStarvation;
+      if(alert.type==='exhaustion')alert.secondsUntilExhaustion=villager.secondsUntilExhaustion;
       alerts.push(alert);
     }
     const recentAlerts=[];
@@ -99,6 +120,16 @@ function watchAlerts(w,visitor,onAlert){
         if(duty==='fight_fire')continue;
         return (cottage?'Cottage '+cottage:'The '+alert.tree.toLowerCase()+' tree at x='+alert.x)+' is on fire.';
       }
+      if(type==='ration_eaten')return 'Ate the emergency ration.';
+      if(type==='hunger'){
+        if(visitor.task?.job==='eat')continue;
+        return 'Hungry. '+needs(w,visitor).secondsUntilStarvation+'s until '+
+          (visitor.ration?'the emergency ration is used.':'starvation.');
+      }
+      if(type==='exhaustion'){
+        if(visitor.task?.job==='sleep')continue;
+        return 'Tired. '+needs(w,visitor).secondsUntilExhaustion+'s of awake time left.';
+      }
       if(duty==='guard'||duty==='eat_supper'&&inside)continue;
       if(type==='cottage_attack')return (monster||'A monster')+' is attacking cottage '+cottage+'.';
       if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
@@ -106,4 +137,4 @@ function watchAlerts(w,visitor,onAlert){
   }
   return {stop,read,hasAlerts,unreadReason};
 }
-module.exports={watchAlerts};
+module.exports={watchAlerts,warningSeconds};

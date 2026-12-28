@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.57.0</footer>
+    <footer id="version">Glenmoss v1.58.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1632,7 +1632,12 @@ const GlenmossSurvival = (() => {
     if(w.food<=reservedMeals(w)+Math.max(1,diners))return;
     w.food--;a.ration=true;
   }
+  // Report consumption on the tick it happens, independently of packing,
+  // a normal supper or returning a portion on logout. Never enter the save.
+  const rationTicks=new WeakMap();
+  const ateRation=(w,a)=>rationTicks.get(a)===w.tick;
   function eatRation(w,a){
+    rationTicks.set(a,w.tick);
     a.ration=false;a.hunger=0;
     effect(w,a,'heart',23);
     log(w,a.kind+' ate their last ration to avoid starvation.','heart',a);
@@ -1951,7 +1956,7 @@ const GlenmossSurvival = (() => {
     }
   }
 
-  return {packRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
+  return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,
     canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();

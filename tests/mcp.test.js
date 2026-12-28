@@ -14,7 +14,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
-const {yearTicks}=require('../src/work');
+const {yearTicks,hungerAfter}=require('../src/work');
 const monster=require('./monster');
 const token='temporary-test-world';
 const auth={Authorization:'Bearer '+token};
@@ -2014,4 +2014,138 @@ test('a dead visitor never gets a stale prompt for their own rescue',async t=>{
   assert.equal(last.villager.state,'dead');
   assert.equal(last.alerts,undefined);
   assert.equal(last.recentAlerts,undefined);
+});
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' reports the final minute of hunger and exhaustion privately, once per need',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  w.speed=10;
+  const {a,client,call}=await join('Aster',stdio),other=await join('Brook');
+  const messages=collectNotices(client),others=collectNotices(other.client);
+  a.hunger=hungerAfter(0,2398);a.rest=602*v.restLoss;
+  const work=call('select_duty',{duty:'mine'});
+  await until(()=>a.duty==='mine');
+  run(1);
+  const before=await call('get_status');
+  assert.equal(before.villager.secondsUntilStarvation,6.01);
+  assert.equal(before.villager.secondsUntilExhaustion,6.01);
+  assert.equal(before.alerts,undefined);
+  run(12);
+  const result=await work;
+  assert.equal(result.outcome,'in_progress');
+  assert.equal(result.assignment.id,'mine');
+  assert.match(result.reason,/6s until starvation/);
+  assert.deepEqual(result.alerts,[
+    {type:'hunger',secondsUntilStarvation:6,ration:false,tick:2},
+    {type:'exhaustion',secondsUntilExhaustion:6,tick:2}
+  ]);
+  await until(()=>warnings(messages).length>=2);
+  assert.deepEqual(warnings(messages),result.alerts);
+  assert.equal(messages.length,1);
+  assert.equal((await other.call('get_status')).alerts,undefined);
+  assert.deepEqual(warnings(others),[]);
+  const current=await call('list_duties');
+  assert.equal(current.alerts[0].secondsUntilStarvation,5.89);
+  assert.equal(current.alerts[1].secondsUntilExhaustion,5.89);
+  w.paused=true;w.speed=1;
+  const paused=await call('get_resources');
+  assert.equal(paused.alerts[0].secondsUntilStarvation,58.9);
+  assert.equal(paused.alerts[1].secondsUntilExhaustion,58.9);
+});
+
+test('hunger warns during sleep, wakes an idle wait on ration use and warns again before collapse',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Sorrel'),messages=collectNotices(client);
+  Object.assign(a,{x:w.houses[0].x,hunger:hungerAfter(0,2399),ration:true,rest:30/v.step*v.restLoss});
+  const sleep=call('select_duty',{duty:'sleep',reason:'Rest inside'});
+  await until(()=>a.order?.reason==='Rest inside');
+  run(1);
+  const low=await sleep;
+  assert.equal(low.outcome,'in_progress');
+  assert.equal(low.villager.sleeping,true);
+  assert.match(low.reason,/60s until the emergency ration/);
+  assert.deepEqual(low.alerts,[{type:'hunger',tick:1,secondsUntilStarvation:60,ration:true}]);
+  run(599);
+  const last=await call('get_status');
+  assert.equal(last.alerts[0].secondsUntilStarvation,.1);
+  const next=call('get_status',{waitForAlertSeconds:30,afterTick:last.clock.tick});
+  await delay(35);
+  run(1);
+  const fed=await next;
+  assert.deepEqual(fed.alerts,[{type:'ration_eaten',tick:601,secondsUntilStarvation:300}]);
+  assert.equal(fed.villager.ration,false);
+  assert.ok(fed.villager.sleeping);
+  w.speed=5;run(2399);
+  const clear=await call('get_status');
+  assert.equal(clear.alerts,undefined);
+  assert.equal(clear.recentAlerts,undefined);
+  run(1);
+  const again=await call('get_resources');
+  assert.deepEqual(again.alerts,[{type:'hunger',tick:3001,secondsUntilStarvation:12,ration:false}]);
+  run(600);
+  const down=await call('get_status');
+  assert.deepEqual(down.alerts.map(b=>b.type),['villager_down']);
+  assert.equal(down.alerts[0].cause,'hunger');
+  await until(()=>warnings(messages).length>=4);
+  assert.deepEqual(warnings(messages).map(b=>b.type),['hunger','ration_eaten','hunger','villager_down']);
+});
+
+test('a ration releases an unrelated wait and reaches a client without a message handler once',{timeout:5000},async t=>{
+  const {join,run}=await manualValley(t);
+  const {a,call}=await join('Hazel');
+  a.hunger=hungerAfter(0,2998);a.ration=true;
+  run(1);
+  await call('get_status');
+  const work=call('select_duty',{duty:'mine'});
+  await until(()=>a.duty==='mine');
+  run(2);
+  const answer=await work;
+  assert.equal(answer.outcome,'in_progress');
+  assert.equal(answer.assignment.id,'mine');
+  assert.match(answer.reason,/ate the emergency ration/i);
+  assert.equal(answer.alerts[0].type,'ration_eaten');
+  assert.equal((await call('get_status')).recentAlerts,undefined);
+  a.hunger=hungerAfter(0,2999);a.ration=true;
+  run(2);
+  const missed=await call('get_status',{waitForAlertSeconds:30});
+  assert.deepEqual(missed.recentAlerts,[{type:'ration_eaten',tick:4,secondsUntilStarvation:300}]);
+  assert.equal(missed.alerts,undefined);
+  assert.equal((await call('get_status')).recentAlerts,undefined);
+});
+
+test('matching meal and sleep orders finish through warnings and a normal supper keeps the ration',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Tansy'),messages=collectNotices(client);
+  Object.assign(a,{hunger:hungerAfter(0,2399),ration:true,x:w.houses[0].x});
+  const meal=call('select_duty',{duty:'eat_supper'});
+  await until(()=>a.duty==='eat_supper');
+  run(20);
+  assert.equal((await meal).completedDuty,'eat_supper');
+  assert.equal(a.ration,true);
+  a.x=w.houses[0].x+30;a.inside=false;a.rest=601*v.restLoss;
+  const nap=call('select_duty',{duty:'sleep',reason:'Rest at home'});
+  await until(()=>a.order?.reason==='Rest at home');
+  run(720);
+  assert.equal((await nap).completedDuty,'sleep');
+  await until(()=>warnings(messages).length>=2);
+  assert.deepEqual(warnings(messages).map(b=>b.type),['hunger','exhaustion']);
+  assert.equal((await call('get_status')).alerts,undefined);
+});
+
+test('automatic ration use completes an outstanding supper exactly once and still reports the meal',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Parsley'),messages=collectNotices(client);
+  const food=w.food;
+  a.hunger=hungerAfter(0,2999);a.ration=true;
+  const order=call('select_duty',{duty:'eat_supper'});
+  await until(()=>a.duty==='eat_supper');
+  run(4);
+  const result=await order;
+  assert.equal(result.completedDuty,'eat_supper');
+  assert.equal(result.villager.completedCycles.eat_supper,1);
+  assert.equal(result.villager.ration,false);
+  assert.equal(w.food,food);
+  await until(()=>warnings(messages).length>0);
+  assert.deepEqual(result.recentAlerts,[{type:'ration_eaten',tick:1,secondsUntilStarvation:300}]);
+  assert.deepEqual(warnings(messages),result.recentAlerts);
+  assert.equal((await call('get_status')).recentAlerts,undefined);
 });

@@ -8,7 +8,7 @@ const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../s
 const duties=require('./duties');
 const needs=require('./needs');
 const watchDuty=require('./watch');
-const {watchAlerts}=require('./alerts');
+const {watchAlerts,warningSeconds}=require('./alerts');
 
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
@@ -18,7 +18,8 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
-  'Check alerts in replies. New threats send glenmoss.alert warnings and can return in_progress early. The job continues. '+
+  'Check alerts in replies. New warnings from glenmoss.alert can return in_progress early. The job continues. '+
+  'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
@@ -68,7 +69,7 @@ const tools={
   },
   get_status:{
     description:'villager.survivedSeconds counts simulation seconds in this life, excluding pauses and stopping at death. Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
-      'alerts lists current monsters, cottage attacks, fires and downed villagers. recentAlerts lists incidents that ended between replies. '+
+      'Check alerts for monsters, cottage attacks, fires, downed villagers and personal hunger, exhaustion and ration_eaten warnings. recentAlerts lists incidents that ended between replies. '+
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'villager.ration is true when carrying one emergency meal. At zero starvation time it is eaten automatically and resets the timer once. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
@@ -207,7 +208,7 @@ function villageSession(getWorld){
         const ticks=(life.deathTick??w.tick)-life.joined;
         villager.survivedSeconds=Math.round(ticks*v.step*10)/10;
       }
-      return reply({clock,villager,...alerts?.read(),...extra});
+      return reply({clock,villager,...alerts?.read(villager),...extra});
     };
     pending?.check();
     for(const watch of background.values())watch.check();

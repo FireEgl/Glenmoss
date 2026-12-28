@@ -17,7 +17,12 @@ const GlenmossSurvival = (() => {
     if(w.food<=reservedMeals(w)+Math.max(1,diners))return;
     w.food--;a.ration=true;
   }
+  // Report consumption on the tick it happens, independently of packing,
+  // a normal supper or returning a portion on logout. Never enter the save.
+  const rationTicks=new WeakMap();
+  const ateRation=(w,a)=>rationTicks.get(a)===w.tick;
   function eatRation(w,a){
+    rationTicks.set(a,w.tick);
     a.ration=false;a.hunger=0;
     effect(w,a,'heart',23);
     log(w,a.kind+' ate their last ration to avoid starvation.','heart',a);
@@ -336,7 +341,7 @@ const GlenmossSurvival = (() => {
     }
   }
 
-  return {packRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
+  return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,
     canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
