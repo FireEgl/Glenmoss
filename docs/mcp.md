@@ -102,7 +102,7 @@ The optional `reason` is a public, single-line message of up to 120 characters. 
 | `collect_eggs` | Collect up to three eggs from one nest and deliver them for one food each |
 | `plant`, `water`, `weed` | Tend one plot once |
 | `build`, `rebuild`, `repair` | Finish one cottage project |
-| `guard` | Patrol one stretch of territory with a crossbow |
+| `guard` | Patrol one stretch of territory and use a crossbow to kill monsters |
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
 | `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
 | `light_lantern` | Light one available path or porch lantern, even during daylight |

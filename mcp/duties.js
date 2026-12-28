@@ -7,7 +7,7 @@ const {speed,workTicks}=Work;
 // have no target yet.
 const cycles={
   auto:['Passive break only. Read a book or take a stroll.','one reading break or stroll, with no village work'],
-  guard:['Patrol and defend the village','one patrol leg'],
+  guard:['Guards patrol the village and use crossbows to kill monsters.','one patrol leg'],
   harvest:['Harvest ripe crops','one basket delivered'],
   pick_apples:['Pick apples','one basket delivered'],
   collect_eggs:['Collect eggs for food','up to 3 eggs from one nest delivered, 1 food each'],
@@ -181,13 +181,14 @@ function duties(w,visitor,only){
     const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===v.restMax;
     const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!t&&!hold&&a.travel===undefined;
     const showActivity=outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);
+    const describeDuty=id==='auto'||id==='guard'&&!active;
     const ticks=resting?60/v.step:active?duration(w,a,id,t,hauling):
       next.delay+duration(w,next.a,id,t,false,next.delay);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,activity:id==='auto'?t.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,conflict:id===a.duty?a.conflict:undefined,
-      description:id==='auto'?label:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
+      description:describeDuty?label:showActivity?a.action:t?.label||label,x:t?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state:waiting?'waiting':active?'active':'ready',context:context(w,a,id)};
   });

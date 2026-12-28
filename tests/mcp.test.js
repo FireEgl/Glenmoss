@@ -837,6 +837,9 @@ function failedDuty(reply,duty){
 for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' fails supper under attack and stops work on the first cowering tick',{timeout:7000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,client,call}=await join('Pine',stdio),messages=completionMessages(client);
+  const guardDescription=async()=>(await call('list_duties')).duties.find(d=>d.id==='guard').description;
+  const description=await guardDescription();
+  assert.match(description,/crossbows to kill monsters/);
   a.x=220;
   const supper=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
   await until(()=>a.duty==='eat_supper');
@@ -863,6 +866,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' fails supper under
   assert.equal(stopped.clock.tick,w.tick);
   assert.equal(stopped.villager.activity,'Cowering');
   assert.match(stopped.reason,/Cowering.*Stone brute/);
+  assert.equal(await guardDescription(),description);
   assert.equal(a.task,null);
   assert.equal(a.order,undefined);
   assert.deepEqual((await call('get_status')).lastFailure,{requestedDuty:'harvest',reason:stopped.reason});
