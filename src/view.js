@@ -672,10 +672,14 @@
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function captionLine(kind,text){
+  function captionLine(kind,text,label){
     const line=document.createElement('span');
     line.className=kind;
     line.innerHTML=icon(kind);
+    if(label){
+      const heading=document.createElement('strong');
+      heading.textContent=label;line.append(heading);
+    }
     line.append(text);
     return line;
   }
@@ -940,11 +944,11 @@
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.order?.reason)detail.append('\n',captionLine('reason','Duty reason'),' · '+p.order.reason);
+        if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
-        if(p.speech)detail.append('\n',captionLine('speech','Says'),' “'+p.speech+'”');
+        if(p.speech)detail.append('\n',captionLine('speech',' “'+p.speech+'”','Says'));
         return detail;
       };
       if(guests.length){

@@ -216,10 +216,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .row.visitor>div:nth-child(2){overflow-wrap:anywhere}
 .row.visitor .small{color:#d3ccf9}
 .reportLink{font-size:13px;font-weight:600;color:var(--gold);background:#ffdb7912;border:1px solid #ffdb7933;padding:7px 12px;margin:3px 7px 2px 0}
-.visitor .speech{--ink:#74f8eb}
-.visitor .reason{--ink:var(--gold)}
-.visitor :is(.speech,.reason) svg{width:15px;height:15px;color:var(--ink)}
-.row.visitor :is(.speech,.reason){color:var(--ink);font-weight:750}
+.visitor .speech{color:#74f8eb}
+.visitor .reason{color:var(--gold)}
+.visitor :is(.speech,.reason) svg{width:15px;height:15px}
+.row.visitor :is(.speech,.reason) strong{font-weight:750}
 .row.visitor :is(.speech,.reason) svg{vertical-align:-3px;margin-right:5px}
 .name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:650;background:#242146f7;color:#fffdf8;border:1px solid #aaa2ec7d;border-radius:10px}
 .bubble strong{color:#74f8eb;font-weight:750}
@@ -540,7 +540,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.12</footer>
+    <footer id="version">Glenmoss v1.58.13</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -9859,10 +9859,14 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function captionLine(kind,text){
+  function captionLine(kind,text,label){
     const line=document.createElement('span');
     line.className=kind;
     line.innerHTML=icon(kind);
+    if(label){
+      const heading=document.createElement('strong');
+      heading.textContent=label;line.append(heading);
+    }
     line.append(text);
     return line;
   }
@@ -10127,11 +10131,11 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.order?.reason)detail.append('\n',captionLine('reason','Duty reason'),' · '+p.order.reason);
+        if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
-        if(p.speech)detail.append('\n',captionLine('speech','Says'),' “'+p.speech+'”');
+        if(p.speech)detail.append('\n',captionLine('speech',' “'+p.speech+'”','Says'));
         return detail;
       };
       if(guests.length){

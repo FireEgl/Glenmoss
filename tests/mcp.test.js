@@ -2253,9 +2253,10 @@ test('say preserves both outstanding duty waits, work claims and the speaker’s
   assert.equal(sender.a.order,undefined);
 });
 
-test('a new say bubble gets ten real seconds of its own, even while paused',async t=>{
+test('replacing and expiring a ten-second bubble keeps both messages and the duty reason for peers',async t=>{
   const {w,join}=await manualValley(t);
   const {a,call}=await join('Kit');
+  const peer=await join('Fern'),messages=collectNotices(peer.client);
   w.paused=true;w.speed=10;
   await call('select_duty',{duty:'mine',reason:'Need iron',wait:false});
   t.mock.timers.enable({apis:['setTimeout']});
@@ -2270,6 +2271,15 @@ test('a new say bubble gets ten real seconds of its own, even while paused',asyn
   assert.equal(a.order.reason,'Need iron');
   assert.equal(w.tick,0);
   t.mock.timers.reset();
+  const expected=[
+    {type:'duty_reason',name:'Kit',duty:'mine',reason:'Need iron',tick:0},
+    {type:'say',name:'Kit',message:'Heading down.',tick:0},
+    {type:'say',name:'Kit',message:'Meet me by the bridge.',tick:0}
+  ];
+  await until(()=>notices(messages,'info').length===expected.length);
+  assert.deepEqual(notices(messages,'info'),expected);
+  assert.deepEqual((await peer.call('get_status')).recentAlerts,expected);
+  assert.equal((await peer.call('get_status')).recentAlerts,undefined);
 });
 
 test('a public duty reason wakes another visitor immediately while paused and lets work continue',{timeout:6500},async t=>{
