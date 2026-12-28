@@ -13,12 +13,12 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
-  // Speech can come from inside a cottage. Restore the current duty note
-  // when it ends, even if the two messages use exactly the same words.
-  function captionKind(a){
+  // The two lines expire independently. Speech also reaches the viewer
+  // from a cottage or a visitor who is down.
+  function visitorCaption(a){
     if(!a.agent)return;
-    if(a.speech)return 'speech';
-    if(!a.inside&&!a.down&&a.order?.reason)return 'reason';
+    const speech=a.speech,reason=a.inside||a.down?undefined:a.order?.reason;
+    if(speech||reason)return {speech,reason};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
   // Make room before two labels touch and ease back down as they part.
@@ -40,6 +40,6 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,captionKind,placeNames};
+  return {rates,pace,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;

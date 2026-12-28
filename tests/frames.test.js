@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace,captionKind,placeNames}=require('../src/frames');
+const {rates,pace,visitorCaption,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
 
@@ -50,25 +50,37 @@ test('name anchors move each frame, rise before contact and settle smoothly when
   }
 });
 
-test('identical words switch from a duty note to speech and back when the bubble expires',()=>{
-  const visitor={agent:true,order:{reason:'We need iron.'}};
-  assert.equal(captionKind(visitor),'reason');
-  visitor.speech=visitor.order.reason;
-  assert.equal(captionKind(visitor),'speech');
+test('a visitor keeps the duty reason in the same bubble while speaking',()=>{
+  const reason='We need iron.',speech='I’ll take the west tunnel.';
+  const visitor={agent:true,order:{reason}};
+  assert.deepEqual(visitorCaption(visitor),{reason,speech:undefined});
+  visitor.speech=speech;
+  assert.deepEqual(visitorCaption(visitor),{reason,speech});
+  visitor.speech=reason;
+  assert.deepEqual(visitorCaption(visitor),{reason,speech:reason});
   delete visitor.speech;
-  assert.equal(captionKind(visitor),'reason');
+  assert.deepEqual(visitorCaption(visitor),{reason,speech:undefined});
   delete visitor.order;
-  assert.equal(captionKind(visitor),undefined);
+  assert.equal(visitorCaption(visitor),undefined);
+});
+
+test('changing or finishing a duty during speech updates only its own line',()=>{
+  const speech='Meet me at the bridge.';
+  const visitor={agent:true,speech,order:{reason:'Gather wheat.'}};
+  visitor.order.reason='Repair the roof.';
+  assert.deepEqual(visitorCaption(visitor),{speech,reason:'Repair the roof.'});
+  delete visitor.order;
+  assert.deepEqual(visitorCaption(visitor),{speech,reason:undefined});
 });
 
 test('only speech appears over a cottage or downed visitor',()=>{
   for(const state of [{inside:true},{down:12}]){
     const visitor={...state,agent:true,order:{reason:'Rest before dusk.'}};
-    assert.equal(captionKind(visitor),undefined);
+    assert.equal(visitorCaption(visitor),undefined);
     visitor.speech='Is anyone nearby?';
-    assert.equal(captionKind(visitor),'speech');
+    assert.deepEqual(visitorCaption(visitor),{speech:visitor.speech,reason:undefined});
   }
-  assert.equal(captionKind({speech:'Hello'}),undefined);
+  assert.equal(visitorCaption({speech:'Hello'}),undefined);
 });
 
 test('visitor speech and names stay apart at both window edges',()=>{

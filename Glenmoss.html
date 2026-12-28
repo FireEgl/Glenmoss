@@ -216,17 +216,16 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .row.visitor>div:nth-child(2){overflow-wrap:anywhere}
 .row.visitor .small{color:#d3ccf9}
 .reportLink{font-size:13px;font-weight:600;color:var(--gold);background:#ffdb7912;border:1px solid #ffdb7933;padding:7px 12px;margin:3px 7px 2px 0}
-.visitor strong{font-weight:750}
-.visitor strong svg{width:15px;height:15px;vertical-align:-3px;margin-right:5px}
-.visitor strong.speech{color:#74f8eb}
-.visitor strong.reason{color:var(--gold)}
-.name.speech,.name.reason{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:7px 11px;font-weight:500}
-.name.visitor span{display:block;font-size:13px;margin-top:2px}
-.name.visitor small{display:block;font-size:11.5px;opacity:.8;margin-top:4px;padding-top:3px;border-top:1px solid #93847166}
-.name.speech{background:#fff7df;color:#21253e;border:1px solid #614e43;border-radius:13px}
-.name.speech strong{color:#08605d}
-.name.speech:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:inherit;border:solid #614e43;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
-.name.reason{background:#242146f7;color:#fffdf8;border:1px solid #ffe4a35c;border-left:3px solid var(--gold);border-radius:5px;padding:6px 10px}
+.visitor .speech{--ink:#74f8eb}
+.visitor .reason{--ink:var(--gold)}
+.visitor :is(.speech,.reason) svg{width:15px;height:15px;color:var(--ink)}
+.row.visitor :is(.speech,.reason){color:var(--ink);font-weight:750}
+.row.visitor :is(.speech,.reason) svg{vertical-align:-3px;margin-right:5px}
+.name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:500;background:#242146f7;color:#d3ccf9;border:1px solid #aaa2ec7d;border-radius:10px}
+.bubble strong{color:#74f8eb;font-weight:750}
+.bubble span{display:grid;grid-template-columns:15px minmax(0,1fr);gap:6px;color:#fffdf8;font-size:13px;margin-top:3px}
+.bubble svg{margin-top:1px}
+.bubble:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:inherit;border:solid #aaa2ec7d;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
 @media(max-width:780px),(max-height:490px){#threat,#fireworkView{top:calc(var(--gap) + 57px);height:36px;font-size:13px}}
 @media(max-width:570px){#threat,#fireworkView{top:calc(var(--gap) + 50px);height:34px;font-size:12px}}
 #world.fitted{cursor:default}
@@ -540,7 +539,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.9</footer>
+    <footer id="version">Glenmoss v1.58.10</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -5085,12 +5084,12 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
-  // Speech can come from inside a cottage. Restore the current duty note
-  // when it ends, even if the two messages use exactly the same words.
-  function captionKind(a){
+  // The two lines expire independently. Speech also reaches the viewer
+  // from a cottage or a visitor who is down.
+  function visitorCaption(a){
     if(!a.agent)return;
-    if(a.speech)return 'speech';
-    if(!a.inside&&!a.down&&a.order?.reason)return 'reason';
+    const speech=a.speech,reason=a.inside||a.down?undefined:a.order?.reason;
+    if(speech||reason)return {speech,reason};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
   // Make room before two labels touch and ease back down as they part.
@@ -5112,7 +5111,7 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,captionKind,placeNames};
+  return {rates,pace,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;
 
@@ -9855,13 +9854,12 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function captionHeading(kind,name){
-    const heading=document.createElement('strong');
-    heading.className=kind;
-    heading.innerHTML=icon(kind);
-    if(kind==='speech')heading.append(name?name+' says':'Says');
-    else heading.append(name?name+' · Duty reason':'Duty reason');
-    return heading;
+  function captionLine(kind,text){
+    const line=document.createElement('span');
+    line.className=kind;
+    line.innerHTML=icon(kind);
+    line.append(text);
+    return line;
   }
   function invalidateNameSizes(){
     for(const n of tags.values())n.h=0;
@@ -9878,8 +9876,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     const blend=1-Math.exp(-dt*21);
     for(const a of w.actors){
       if(a.group!=='person'||a.hidden)continue;
-      const kind=GlenmossFrames.captionKind(a);
-      if(!kind&&(a.inside||!labels))continue;
+      const caption=GlenmossFrames.visitorCaption(a);
+      if(!caption&&(a.inside||!labels))continue;
       const wx=drawnX(a),x=sx(wx);
       if(x<0||x>innerWidth)continue;
       let n=tags.get(a.id);
@@ -9888,18 +9886,16 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         tags.set(a.id,n);
       }
       const b=n.b,action=labels?a.action:'';
-      const text=kind==='speech'?a.speech:kind==='reason'?a.order.reason:undefined;
-      if(n.label!==a.kind||n.action!==action||n.kind!==kind||n.text!==text){
-        n.label=a.kind;n.action=action;n.kind=kind;n.text=text;n.h=0;
-        b.className=a.agent?'name visitor'+(kind?' '+kind:''):'name';
-        if(kind){
-          const line=document.createElement('span');
-          line.textContent=text;
-          b.replaceChildren(captionHeading(kind,a.kind),line);
-          if(action){
-            const activity=document.createElement('small');
-            activity.textContent=action;b.append(activity);
-          }
+      if(n.label!==a.kind||n.action!==action||n.speech!==caption?.speech||n.reason!==caption?.reason){
+        n.label=a.kind;n.action=action;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
+        b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
+        if(caption){
+          const name=document.createElement('strong');
+          name.textContent=a.kind;
+          b.replaceChildren(name);
+          if(action)b.append(' · '+action);
+          if(n.speech)b.append(captionLine('speech',n.speech));
+          if(n.reason)b.append(captionLine('reason',n.reason));
         }else b.textContent=a.kind+' · '+action;
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
@@ -9921,8 +9917,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
-      const {b,x,kind,half,h,left,top}=n;
-      if(kind==='speech')b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      const {b,x,half,h,left,top}=n;
+      if(n.speech||n.reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
@@ -10123,8 +10119,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.speech)detail.append('\n',captionHeading('speech'),' “'+p.speech+'”');
-        if(p.order?.reason)detail.append('\n',captionHeading('reason'),' · '+p.order.reason);
+        if(p.speech)detail.append('\n',captionLine('speech','Says'),' “'+p.speech+'”');
+        if(p.order?.reason)detail.append('\n',captionLine('reason','Duty reason'),' · '+p.order.reason);
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
