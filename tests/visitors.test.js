@@ -202,6 +202,62 @@ test('shortages reflect paid sections and unavailable supplies block repair and 
   assert.equal(w.wood+w.mine.ore,0);
 });
 
+test('rebuild prefers a cottage the visitor can finish and respects its claim',()=>{
+  const {w,a}=workshop(),[first,second]=w.houses;
+  Object.assign(first,{burnedAt:0,build:0,health:0});
+  Object.assign(second,{burnedAt:0,build:8,health:82,repairTicks:4,ironPaid:true});
+  w.wood=1;w.mine.ore=1;
+  const b=v.joinVillage(w,'Ashby');
+  const plan=duties(w,a,'rebuild')[0];
+  assert.deepEqual(plan.context.sites[1].remaining,{timber:1,iron:0});
+  assert.equal(plan.x,second.x);
+  v.selectDuty(w,a,'rebuild');
+  assert.equal(a.task.id,second.id);
+  assert.equal(duties(w,b,'rebuild')[0].x,first.x);
+  run(w,220);
+  assert.equal(a.completedCycles.rebuild,1);
+  assert.equal(first.build,0);
+  assert.equal(w.wood,0);
+  assert.equal(w.mine.ore,1);
+});
+
+test('rebuild minimizes missing timber and breaks ties by travel and work time',()=>{
+  const {w,a}=workshop(),[near,far]=w.houses;
+  Object.assign(near,{burnedAt:0,build:6,health:60,ironPaid:true});
+  Object.assign(far,{burnedAt:0,build:7,health:70,ironPaid:true});
+  a.x=near.x;w.wood=1;
+  assert.equal(duties(w,a,'rebuild')[0].x,far.x);
+  w.wood=4;
+  assert.equal(duties(w,a,'rebuild')[0].x,near.x);
+  a.x=(near.x+far.x)/2;
+  assert.equal(duties(w,a,'rebuild')[0].x,far.x);
+});
+
+test('a waiting rebuild resumes a paid section with empty stores when its worker leaves',()=>{
+  const {w,a}=workshop(),[first,second]=w.houses;
+  Object.assign(first,{burnedAt:0,build:2,health:20,ironPaid:true});
+  Object.assign(second,{burnedAt:0,build:4,health:43,repairTicks:2,ironPaid:true});
+  w.wood=w.mine.ore=0;
+  a.x=second.x;
+  const b=v.joinVillage(w,'Lark');
+  v.selectDuty(w,b,'rebuild');
+  assert.equal(b.task?.id,second.id);
+  v.selectDuty(w,a,'rebuild');
+  run(w,3);
+  assert.equal(a.action,'Waiting to rebuild');
+  v.leaveVillage(w,b);
+  run(w,40);
+  assert.equal(second.health,50);
+  assert.equal(first.health,20);
+  assert.equal(a.action,'Waiting to rebuild');
+  assert.equal(a.completedCycles.rebuild,undefined);
+  w.wood=5;
+  run(w,160);
+  assert.equal(a.completedCycles.rebuild,1);
+  assert.equal(w.wood,0);
+  assert.equal(w.mine.ore,0);
+});
+
 test('a visit can book the mine, safely return with iron and release it on departure',()=>{
   const {w,a}=workshop();
   w.mine.next=0;a.x=v.pitX;

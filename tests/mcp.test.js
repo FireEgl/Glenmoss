@@ -1029,6 +1029,31 @@ test('a mine exit blocked by a monster returns immediately and a ration preserve
   assert.equal(w.mine.delivered,3);
 });
 
+test('rebuild lists, claims and finishes a later ruin when the first needs unavailable iron',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Elm');
+  const [first,second]=w.houses;
+  Object.assign(first,{burnedAt:0,build:0,health:0});
+  Object.assign(second,{burnedAt:0,build:1,health:10,ironPaid:true});
+  w.wood=9;w.mine.ore=0;
+  const plan=(await call('list_duties')).duties.find(d=>d.id==='rebuild');
+  assert.equal(plan.state,'ready');
+  assert.equal(plan.x,second.x);
+  assert.deepEqual(plan.context.sites.map(s=>s.nextStep.iron),[1,0]);
+  const order=call('select_duty',{duty:'rebuild'});
+  await until(()=>a.duty==='rebuild');
+  const {assignment}=await call('get_status');
+  assert.equal(assignment.claim.site,'cottage 2');
+  assert.equal(assignment.estimatedSeconds,plan.estimatedSeconds);
+  run(plan.estimatedSeconds/v.step);
+  const result=await order;
+  assert.equal(result.completedDuty,'rebuild');
+  assert.equal(result.villager.completedCycles.rebuild,1);
+  assert.equal(second.build,10);
+  assert.equal(first.build,0);
+  assert.equal(w.wood,0);
+});
+
 test('a shortage interrupts construction only after it starts and a new order replaces the old one',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Hazel');

@@ -2029,13 +2029,30 @@ const Glenmoss = (() => {
     if(w.crops.some(c=>c.id===t.id&&growing(c)))return;
     a.task=null;a.move=false;a.action='Checking the fields';
   }
+  // Prefer a rebuild we can finish now. If none is affordable, minimize
+  // the timber still needed. Include travel when breaking ties.
+  function rebuildTarget(w,a,ruins,directed){
+    let target,shortage=Infinity,soonest=Infinity;
+    for(const h of ruins){
+      if(h.fire||!directed&&w.tick<h.burnedAt+45)continue;
+      const cost=projectCost(h,'rebuild');
+      if(cost.iron>w.mine.ore||!w.wood&&h.repairTicks===undefined)continue;
+      const missing=Math.max(0,cost.timber-w.wood);
+      const ticks=Work.walkTicks(h.x-a.x,speed.walk,a.age)+Work.constructionTicks(h);
+      if(missing<shortage||missing===shortage&&ticks<soonest){
+        target=h;shortage=missing;soonest=ticks;
+      }
+    }
+    return target;
+  }
   // A plot, nest, tree or construction site belongs to one worker at a time.
   // Construct the actual jobs here so reservations, coordinates and work
   // are the same for a resident's choice and an explicit visitor order.
   function siteTasks(w,a,directed=false){
     const open=b=>!w.actors.some(p=>p!==a&&p.task?.id===b.id);
-    const ruin=w.houses.find(h=>suitableSite.rebuild(h)&&open(h));
-    const site=directed?w.houses.find(suitableSite.build):ruin||w.houses.find(h=>h.build<10);
+    const ruins=w.houses.filter(h=>suitableSite.rebuild(h)&&open(h));
+    const rebuild=rebuildTarget(w,a,ruins,directed);
+    const site=directed?w.houses.find(suitableSite.build):!ruins.length&&w.houses.find(h=>h.build<10);
     const supplied=h=>h.ironPaid||w.mine.ore>=1;
     const ready=site&&supplied(site)&&site.burnedAt===undefined&&(directed||site.build>0||w.food>=7);
     const damaged=h=>(directed?suitableSite.repair(h):needsRepair(h))&&
@@ -2069,15 +2086,14 @@ const Glenmoss = (() => {
     if(bed)offer('weed',bed,'Weeding '+bed.type.toLowerCase());
     if(tree)offer('chop_wood',tree,'Chopping timber');
     if(repair)offer('repair',repair,directed?'Repairing cottage '+(repair.style+1):'Repairing a cottage');
-    if(ruin&&supplied(ruin)&&(w.wood||ruin.repairTicks!==undefined)&&(directed||w.tick>=ruin.burnedAt+45))
-      offer('rebuild',ruin,'Rebuilding cottage '+(ruin.style+1));
+    if(rebuild)offer('rebuild',rebuild,'Rebuilding cottage '+(rebuild.style+1));
     if(ready&&w.wood&&open(site))
       offer('build',site,directed?'Building cottage '+(site.style+1):'Building a cottage');
     // Residents patch breaches first, but the carpenter can finish the last
     // section of a new home before making minor repairs.
     const finishFirst=site?.build===9&&repair?.health>40;
     const repairFirst=repair&&(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst));
-    return {jobs,ruin,repairFirst};
+    return {jobs,hasRuin:ruins.length>0,repairFirst};
   }
   // The catalog stays fixed. An order may have to wait for a site,
   // supplies or the safe end of a shift before it can become a task.
@@ -2373,12 +2389,15 @@ const Glenmoss = (() => {
   }
   // During a housing emergency compare time to a usable door, not time to
   // 100% health. Finish active sites before starting a brand new foundation.
-  function emergencyProject(w,a){
+  function emergencyProject(w,a,rebuild){
     let choice,soonest=Infinity;
     const paid=!w.mine.ore&&w.houses.some(h=>h.ironPaid&&!h.fire);
     for(const h of w.houses){
       if(h.fire||paid&&!h.ironPaid)continue;
       const job=h.burnedAt!==undefined?'rebuild':h.build===10?'repair':'build';
+      // Compare the chosen rebuild with other routes to shelter. When
+      // no ruin is workable, still plan supply runs for blocked sites.
+      if(job==='rebuild'&&rebuild&&h.id!==rebuild.id)continue;
       if(job==='build'&&!h.build)continue;
       const cost=projectCost(h,job);
       const work=job==='repair'?(Math.floor(5-h.health)+1)*workTicks.repair-(h.repairTicks||0):
@@ -2460,7 +2479,7 @@ const Glenmoss = (() => {
       }
       return planPatrol(w,a);
     }
-    const {jobs,ruin,repairFirst}=siteTasks(w,a);
+    const {jobs,hasRuin,repairFirst}=siteTasks(w,a);
     const {harvest,collect_eggs:eggs,plant,pick_apples:apples,chop_wood:timber}=jobs;
     const builder=[0,5,2].includes(a.style);
     const grower=a.role==='Farmer'||a.role==='Gardener';
@@ -2469,7 +2488,7 @@ const Glenmoss = (() => {
       if(food)return a.task=food;
     }
     if(!home){
-      const project=emergencyProject(w,a);
+      const project=emergencyProject(w,a,jobs.rebuild);
       if(project){
         const {h,job,cost,delay}=project;
         const busy=w.actors.some(p=>p!==a&&p.task?.id===h.id);
@@ -2488,7 +2507,7 @@ const Glenmoss = (() => {
     }
     // Rebuild a lost home before expanding. The mill accepts deliveries
     // even when no cottage survives.
-    if(builder&&ruin){
+    if(builder&&hasRuin){
       if(jobs.rebuild)return a.task=jobs.rebuild;
       if(!w.wood&&timber)return a.task={...timber,label:'Cutting timber to rebuild'};
     }

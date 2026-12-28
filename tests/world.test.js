@@ -628,6 +628,24 @@ test('a bucket saves a burning tree and leaves it soaked',()=>{
   assert.ok(w.events.some(e=>e.msg.includes('put out the fire at the apple tree')));
 });
 
+test('residents save the last timber for a rebuild they can finish, even without shelter',()=>{
+  for(const sheltered of [true,false]){
+    const w=cottageWeather(432,'Clear'),[near,far,other]=w.houses;
+    const a=w.actors.find(p=>p.role==='Carpenter');
+    w.actors=[a];a.x=near.x;a.inside=false;a.hunger=0;
+    w.tick=50;w.wood=1;w.mine.ore=0;
+    Object.assign(near,{burnedAt:0,build:8,health:80,ironPaid:true});
+    Object.assign(far,{burnedAt:0,build:9,health:90,ironPaid:true});
+    if(sheltered)other.build=10;
+    v.tick(w);
+    assert.equal(a.task.id,far.id);
+    run(w,180);
+    assert.equal(far.build,10);
+    assert.equal(near.health,80);
+    assert.equal(w.wood,0);
+  }
+});
+
 test('a lone carpenter can rebuild the last home from zero food and timber',()=>{
   const w=cottageWeather(432,'Clear'),h=w.houses[0];
   w.houses[1].build=0; // No quicker half-built cottage to finish first.

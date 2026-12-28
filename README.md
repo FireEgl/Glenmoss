@@ -262,6 +262,8 @@ Monsters attacking the same cottage deal a combined 1% damage per second of cont
 
 At zero health a cottage collapses, loses its iron braces and leaves a ruin. A full rebuild now takes the same time as building from scratch. At 1×, ten sections take 25 seconds of work plus 2.7 seconds of breaks, for **27.7 seconds on site** with all materials ready. Each section costs one timber, with one iron for the whole project. A partly rebuilt section keeps its progress and timber if work stops. Travel, waiting for a safe site and gathering supplies add time. Repairs to standing cottages still restore one point per second. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
 
+When several cottages lie in ruins, residents and visiting builders give priority to an unclaimed cottage they can finish with the timber and iron in stores. If supplies fall short everywhere, they work on the ruin that needs the least extra timber, provided they can make progress. They count materials already paid for and break ties by walking and building time.
+
 If every cottage is unsafe, working adults look for the quickest way to open a door. They compare the walk, materials and work left on damaged cottages, unfinished frames and ruins. Another worker can bring timber or take over an abandoned project. The ranger keeps watch.
 
 Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
