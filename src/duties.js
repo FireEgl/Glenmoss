@@ -8,7 +8,7 @@ const GlenmossDuties = (() => {
   const {suitableSite,failDuty,stopUnsafeDuty,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {tunnelIndex,mineTunnels,mineLine,miningTask}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
-  const {supperTask,sleepTask,endBedWalk,patientsByUrgency,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
+  const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {isProject,cottageIssue,projectSites,siteOpen,projectTasks,projectShortage,
     projectCost,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {clearProcession}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
@@ -55,6 +55,41 @@ const GlenmossDuties = (() => {
     const {hasRuin,repairFirst}=projectTasks(w,a,directed,offer);
     return {jobs,hasRuin,repairFirst};
   }
+  function rescueOptions(w,a){
+    const open=[];
+    let claimed;
+    for(const patient of patientsByUrgency(w)){
+      if(patient===a)continue;
+      const helper=rescueHelper(w,patient);
+      if(!helper||helper===a)open.push(patient);
+      else claimed??={patient,helper};
+    }
+    return {open,claimed};
+  }
+  function reviewRescue(w,a,held){
+    // Dispatch owns the claim. Remember an incident even while finishing a
+    // delivery so it cannot turn into an order for an unrelated future fall.
+    const {open,claimed}=rescueOptions(w,a);
+    if(open.length){
+      a.rescueFor=open[0].kind;
+      if(held||w.food||open.some(p=>p.downCause!=='hunger'))return;
+      failDuty(a,'Cannot treat '+a.rescueFor+' for starvation. The pantry has no food.');
+      a.action='Out of supplies';a.move=false;
+      return;
+    }
+    if(!claimed&&!a.rescueFor)return; // Deliberate standby before an incident.
+    let reason;
+    if(claimed){
+      const {patient,helper}=claimed;
+      reason=helper.kind+(patient.tendedAt===w.tick?' is already helping ':' is already on the way to help ')+patient.kind+'.';
+      log(w,a.kind+' stood down. '+reason,'shield',a);
+      w.events[0].conflict=true;
+    }else reason=a.rescueFor+' is no longer awaiting rescue.';
+    failDuty(a,reason);
+    if(!held&&a.travel===undefined&&!a.depth){
+      a.action=claimed?'Rescue covered':'Rescue ended';a.move=false;
+    }
+  }
   function checkVisitorWork(w,a){
     // A blaze can clear the actual task before the end-of-tick supply
     // check. While that site burns, let the interruption name it instead
@@ -76,16 +111,15 @@ const GlenmossDuties = (() => {
         return;
       }
     }
-    // Finish an earlier shift or delivery first. It may supply this order.
-    if(a.down||a.fear||a.cargo||a.task?.job==='mine'||a.task?.job==='collect')return;
+    // An earlier shift or delivery may supply this order. A patient can
+    // still get help elsewhere while the visitor is on that trip.
+    const held=a.down||a.fear||a.cargo||a.task?.job==='mine'||a.task?.job==='collect';
+    if(a.duty==='rescue')return reviewRescue(w,a,held);
+    if(held)return;
     let reason;
     if(isProject(a.duty))reason=projectShortage(w,a);
     else if(a.duty==='eat_supper'&&!mealAvailable(w)){
       reason='No food is available for supper. '+(w.food?'All remaining food is reserved for hunger rescues.':'The pantry is empty.');
-    }else if(a.duty==='rescue'&&!w.food){
-      const patients=patientsByUrgency(w).filter(p=>p!==a&&siteOpen(w,a,p));
-      if(patients.length&&patients.every(p=>p.downCause==='hunger'))
-        reason='Cannot treat '+patients[0].kind+' for starvation. The pantry has no food.';
     }
     if(!reason)return;
     failDuty(a,reason);
@@ -108,8 +142,7 @@ const GlenmossDuties = (() => {
       // bucket or graveside before next tick's dispatch.
       const fire=fireTarget(w,a);
       if(fire)jobs.fight_fire={id:fire.id,x:fire.x,label:'Put out the fire at '+fireName(fire)};
-      const patient=patientsByUrgency(w).find(p=>p!==a&&canReachPatient(w,a,p)&&
-        !w.actors.some(b=>b!==a&&b.task?.job==='rescue'&&b.task.id===p.id));
+      const patient=rescueOptions(w,a).open.find(p=>canReachPatient(w,a,p));
       if(patient)jobs.rescue={id:patient.id,x:patient.x,label:'Help '+patient.kind+' up'};
       if(w.funeral&&clearProcession(w,a,w.funeral))
         jobs.attend_funeral={x:w.funeral.x,label:'Mourn '+w.funeral.name};
@@ -154,8 +187,7 @@ const GlenmossDuties = (() => {
     }
     if(id==='sleep')return;
     let targets;
-    if(id==='rescue')targets=patientsByUrgency(w).filter(p=>p!==a&&canReachPatient(w,a,p));
-    else if(id==='light_lantern')targets=lanterns(w).filter(l=>reachableLamp(w,l));
+    if(id==='light_lantern')targets=lanterns(w).filter(l=>reachableLamp(w,l));
     else if(isProject(id))targets=projectSites(w,id,a.dutyCottage);
     else if(suitableSite[id]){
       targets=matchingSites(w,id);
@@ -192,7 +224,7 @@ const GlenmossDuties = (() => {
       w.events[0].conflict=true;
     }
   }
-  function selectDuty(w,a,duty,cottage){
+  function selectDuty(w,a,duty,cottage,reportedPatient){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||cottageIssue(w,duty,cottage))return false;
     delete a.failedDuty;
     if(a.duty===duty&&a.dutyCottage===cottage){
@@ -207,7 +239,8 @@ const GlenmossDuties = (() => {
     if(duty==='mine')a.ticket=w.nextTicket=(w.nextTicket||0)+1;
     delete a.rested;
     delete a.vigil;
-    delete a.fireTarget;delete a.doused;delete a.projectId;
+    delete a.fireTarget;delete a.doused;delete a.projectId;delete a.rescueFor;
+    if(duty==='rescue'&&reportedPatient)a.rescueFor=reportedPatient;
     if(a.task?.job==='douse')a.task=null;
     if(cottage===undefined)delete a.dutyCottage;
     else a.dutyCottage=cottage;
@@ -215,7 +248,10 @@ const GlenmossDuties = (() => {
     if(duty==='auto')a.style=5;
     stopUnsafeDuty(w,a);
     if(a.failedDuty)return false;
-    if(dutyHold(a))return true;
+    if(dutyHold(a)){
+      if(duty==='rescue')checkVisitorWork(w,a);
+      return !a.failedDuty;
+    }
     if(a.task?.job==='rescue'&&duty==='rescue')return true;
     a.style=duty==='guard'?3:5;
     const task=dutyTasks(w,a)[duty];

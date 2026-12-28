@@ -200,6 +200,7 @@ const GlenmossSurvival = (() => {
     log(w,p.kind+' woke up after collapsing from exhaustion.','heart',p);
   }
   const patientsByUrgency=w=>w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
+  const rescueHelper=(w,p)=>w.actors.find(a=>!a.dead&&a.task?.job==='rescue'&&a.task.id===p.id);
   function canReachPatient(w,a,p){
     // First aid alone cannot feed someone. Leave workers free to get food
     // instead of reviving a starving patient at 88 hunger every 36 seconds.
@@ -219,7 +220,7 @@ const GlenmossSurvival = (() => {
       (a.depth?a.task?.job==='rescue':!nearbyFoe(w,a));
     for(const p of patients){
       const clear=a=>canReachPatient(w,a,p);
-      const current=w.actors.find(a=>a.task?.job==='rescue'&&a.task.id===p.id);
+      const current=rescueHelper(w,p);
       if(current){
         if(available(current)&&clear(current))continue;
         releaseTask(current,p.downCause==='hunger'&&!w.food?'No food remains to treat starvation.':
@@ -342,7 +343,7 @@ const GlenmossSurvival = (() => {
   }
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
-    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,
+    aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
     canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;

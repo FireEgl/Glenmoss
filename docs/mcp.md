@@ -119,7 +119,7 @@ Each adult hen can lay one egg per village day. `get_resources.eggsInNests` coun
 
 Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. Any of these orders can wait for spring. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
 
-An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen, and a rescuer can stand by for the next injury. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
+An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen. A visitor can [stand by for the next injury](#hunger-sleep-and-rescue) when nobody is down. Once a patient needs help, that order covers the current incident. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
 
 ### Choosing a cottage
 
@@ -158,7 +158,7 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 | `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Continued hits update the percentage silently. |
 | `fire` | A cottage or tree catches fire, including spread to another site. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
-| `villager_down` | A resident or visitor collapses, or the cause changes. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `wakeInSeconds` and `receivingAid` appear when applicable. |
+| `villager_down` | A resident or visitor collapses, or the cause changes. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `helper` names the assigned rescuer, even while traveling. `wakeInSeconds` and `receivingAid` appear when applicable. |
 | `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. With a ration, the timer counts down to its automatic use. |
 | `exhaustion` | Your visitor has 60 simulation seconds of awake time left. Check `secondsUntilExhaustion`. The warning clears when sleep begins. |
 | `ration_eaten` | Your visitor consumed their emergency portion. `secondsUntilStarvation` shows the replenished timer at that instant. Packing a portion and eating an ordinary supper do not trigger this alert. |
@@ -270,7 +270,7 @@ Use the same connected session. Streamable HTTP clients need the session’s GET
 
 When both sides are taken, `conflict.tunnels` names both miners. Visitors in `mine.queue` get the next available tunnel in request order. A queued visitor needs to select `mine` only once.
 
-An assignment can show `claim` or a competing worker's `conflict`. When the last eligible site is occupied, the valley records a conflict in **Journal → Events**. The queued order stays in effect. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
+An assignment can show `claim` or a competing worker's `conflict`. When the last eligible site is occupied, the valley records a conflict in **Journal → Events**. Ordinary worksite orders remain queued. Extra rescue orders end when every patient has a helper. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
 
 **Recent events.** `get_resources` includes three recent people events. A death outdoors can lower the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. For details, call `get_events` with the optional category `people`, `lanterns`, `claims` or `all`. Without a cursor it returns the latest six matching events, oldest first. Pass the response's `nextAfter` as `after` on the next call. You can also start from a previous observation's `clock.lastEventId`. IDs distinguish events in the same tick. The limit is 1–20 events per call. `truncated:true` means older entries have fallen outside the 90-event journal.
 
@@ -346,6 +346,10 @@ A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 
 Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk without a ration, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
 
 When a visitor falls, `villager.state` becomes `incapacitated` for exhaustion or hunger and `wounded` for combat wounds. The `cause` field is `exhaustion`, `hunger` or `wounds`. All three start with **99 simulation seconds** to receive help. The `secondsLeft` countdown pauses during hands-on aid. The visitor dies if it expires.
+
+**Competing rescues.** One adult can claim each patient. When several helpers respond on the same tick, the nearest eligible adult gets the assignment. Check `helper` in the active alert or `rescue.context.patients` to see who is on the way. `receivingAid` means treatment has begun. Other rescuers can still take unclaimed patients.
+
+If every patient has a helper, the extra order returns `outcome: "failed"` with a reason such as `"Fern is already helping Bram."` The visitor earns no rescue credit and resumes idle behavior after any prior delivery. For a background order, check the `glenmoss.duty` message or `get_status.lastFailure`. If a patient recovered between the last warning and the rescue request, the reply explains that the incident ended. A fresh order after a clear status can stand by for a future injury.
 
 An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Starvation or reaching zero HP starts a new 99-second deadline and requires another villager's help.
 

@@ -1,7 +1,7 @@
 'use strict';
 const v=require('../src/world');
 const {wallAttacker}=require('../src/combat');
-const {ateRation}=require('../src/survival');
+const {ateRation,rescueHelper}=require('../src/survival');
 const {sleeping}=require('../src/villagers');
 const needs=require('./needs');
 const warningSeconds=60;
@@ -22,7 +22,7 @@ function personalAlerts(w,a,add){
 // One observer per logged-in visitor. A warning is a change in danger,
 // not every step of a monster or every point lost by the same wall.
 function watchAlerts(w,visitor,onAlert){
-  let active=new Map(),shelter;
+  let active=new Map(),shelter,reportedPatient;
   const unseen=new Map();
   function scan(){
     const current=new Map(),fresh=[];
@@ -59,8 +59,10 @@ function watchAlerts(w,visitor,onAlert){
       if(p.dead)continue;
       const x=Math.round(p.x);
       if(p.group==='person'&&p.down){
+        if(p!==visitor)reportedPatient=p.kind;
         add('down'+p.id,{type:'villager_down',name:p.kind,cause:p.downCause||'wounds',x,
-          depth:p.depth||undefined,...v.rescueTimers(p,w.speed),receivingAid:p.tendedAt===w.tick||undefined});
+          depth:p.depth||undefined,...v.rescueTimers(p,w.speed),helper:rescueHelper(w,p)?.kind,
+          receivingAid:p.tendedAt===w.tick||undefined});
       }else if(p.group==='monster'&&!p.retreat){
         const distance=Math.abs(p.x-visitor.x);
         add('monster'+p.id,{type:'monster',monster:p.kind,x,nearby:!visitor.depth&&distance<=v.crossbowRange});
@@ -96,6 +98,9 @@ function watchAlerts(w,visitor,onAlert){
     const recentAlerts=[];
     for(const [key,alert] of unseen)if(!active.has(key))recentAlerts.push(alert);
     unseen.clear();
+    // A client may still be acting on the last warning when aid finishes.
+    // A fresh reply showing nobody awaiting help ends that ambiguity.
+    if(!alerts.some(alert=>alert.type==='villager_down'&&alert.name!==visitor.kind))reportedPatient=undefined;
     return {alerts:alerts.length?alerts:undefined,recentAlerts:recentAlerts.length?recentAlerts:undefined};
   }
   function hasAlerts(afterTick=-1){
@@ -135,6 +140,6 @@ function watchAlerts(w,visitor,onAlert){
       if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
     }
   }
-  return {stop,read,hasAlerts,unreadReason};
+  return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient}};
 }
 module.exports={watchAlerts,warningSeconds};

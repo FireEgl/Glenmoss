@@ -2,6 +2,7 @@
 const v=require('../src/world');
 const {catalog}=require('../src/catalog');
 const {matchingSites}=require('../src/duties');
+const {rescueHelper}=require('../src/survival');
 const plans=require('../src/estimates');
 
 // Report observations alongside the assignment so clients can weigh their
@@ -27,7 +28,7 @@ function context(w,a,id){
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
   if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
-    name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:owner(p),reachable:v.canReachPatient(w,a,p),
+    name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:rescueHelper(w,p)?.kind??null,reachable:v.canReachPatient(w,a,p),
     foodRequired:p.downCause==='hunger'?1:0,...v.rescueTimers(p,w.speed),receivingAid:p.tendedAt===w.tick
   }))};
   if(id==='attend_funeral')return {pending:w.family.graves.filter(g=>g.pending).length,

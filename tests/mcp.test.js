@@ -1217,6 +1217,123 @@ test('loss of food ends supper or a hunger rescue, with other patients still tre
   assert.ok(p.down);
 });
 
+test('simultaneous rescue orders release the extra visitor on dispatch and credit only the helper',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  w.visitorsOnly=true;
+  const patient=await join('Bram'),near=await join('Fern'),far=await join('Gale',true);
+  Object.assign(patient.a,{x:0,down:v.woundTicks,life:0});
+  near.a.x=14;far.a.x=210;
+  // The distant visitor orders first. Dispatch still picks the closest adult.
+  const extra=far.client.callTool({name:'select_duty',arguments:{duty:'rescue',reason:'Respond to Bram'}});
+  await until(()=>far.a.duty==='rescue');
+  const work=near.call('select_duty',{duty:'rescue'});
+  await until(()=>near.a.duty==='rescue');
+  run(1);
+  const stopped=failedDuty(await extra,'rescue');
+  assert.equal(stopped.clock.tick,1);
+  assert.match(stopped.reason,/Fern is already helping Bram/);
+  assert.equal(stopped.villager.idle,true);
+  assert.equal(stopped.villager.reason,undefined);
+  assert.doesNotMatch(stopped.villager.activity,/standing by/i);
+  assert.equal(stopped.alerts[0].helper,'Fern');
+  assert.equal(stopped.alerts[0].receivingAid,true);
+  assert.equal(far.a.task,null);
+  const claims=(await far.call('get_events',{category:'claims'})).events;
+  assert.equal(claims.length,1);
+  assert.match(claims[0].text,/Gale.*Fern.*Bram/);
+  run(v.aidTicks-1);
+  assert.equal((await work).completedDuty,'rescue');
+  assert.equal(near.a.completedCycles.rescue,1);
+  assert.equal(w.stats.rescues,1);
+  assert.equal(patient.a.down,0);
+  Object.assign(patient.a,{down:v.woundTicks,life:0});
+  run(40);
+  const later=await far.call('get_status');
+  assert.equal(later.lastFailure.reason,stopped.reason);
+  assert.equal(later.villager.duty,'sleep');
+  assert.equal(later.villager.completedCycles.rescue,undefined);
+  assert.equal(w.stats.rescues,1);
+});
+
+test('a rescue already claimed fails at selection unless another patient is open',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const near=await join('Pip'),other=await join('River');
+  const p=Object.assign(v.joinVillage(w,'Yew'),{x:0,life:0,down:v.woundTicks,travel:undefined});
+  near.a.x=-100;other.a.x=100;
+  await near.call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  const listed=(await other.call('list_duties')).duties.find(d=>d.id==='rescue');
+  assert.equal(listed.context.patients[0].helper,'Pip');
+  assert.equal(listed.context.patients[0].receivingAid,false);
+  const failed=failedDuty(await other.client.callTool({name:'select_duty',arguments:{duty:'rescue',wait:false}}),'rescue');
+  assert.match(failed.reason,/Pip.*on the way.*Yew/);
+  assert.equal(failed.elapsedSeconds,0);
+  assert.equal(near.a.task.id,p.id);
+  const q=Object.assign(v.joinVillage(w,'Ash'),{x:114,life:0,down:v.woundTicks,travel:undefined});
+  const order=other.call('select_duty',{duty:'rescue'});
+  await until(()=>other.a.duty==='rescue');
+  run(1);
+  assert.equal(other.a.task.id,q.id);
+  assert.equal(near.a.task.id,p.id);
+  run(70);
+  assert.equal((await order).completedDuty,'rescue');
+  assert.equal(other.a.failedDuty,undefined);
+  assert.equal(w.stats.rescues,2);
+});
+
+test('a late response to a resolved fall fails once, then deliberate standby can serve the next patient',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const helper=await join('Holly'),late=await join('Wren');
+  const p=Object.assign(v.joinVillage(w,'Elm'),{x:0,life:0,down:v.woundTicks,travel:undefined});
+  helper.a.x=14;late.a.x=-14;
+  await helper.call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  const status=await late.call('get_status');
+  assert.equal(status.alerts[0].name,'Elm');
+  run(v.aidTicks);
+  assert.equal(p.down,0);
+  const missed=failedDuty(await late.client.callTool({name:'select_duty',arguments:{duty:'rescue'}}),'rescue');
+  assert.match(missed.reason,/Elm.*no longer/);
+  assert.equal(missed.elapsedSeconds,0);
+  const standby=late.call('select_duty',{duty:'rescue'});
+  await until(()=>late.a.duty==='rescue');
+  run(30);
+  assert.equal(late.a.duty,'rescue');
+  Object.assign(p,{down:v.woundTicks,life:0});
+  for(let i=0;i<100&&p.down;i++)run(1);
+  assert.equal(p.down,0);
+  assert.equal((await standby).completedDuty,'rescue');
+  assert.equal(late.a.completedCycles.rescue,1);
+});
+
+test('a background rescue overtaken by another helper reports failure and preserves a prior delivery',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const carrier=await join('Reed'),helper=await join('Bay');
+  const messages=completionMessages(carrier.client);
+  w.crops[0].growth=1;
+  await carrier.call('select_duty',{duty:'harvest',wait:false});
+  for(let i=0;i<100&&!carrier.a.cargo;i++)run(1);
+  assert.equal(carrier.a.cargo.duty,'harvest');
+  const p=Object.assign(v.joinVillage(w,'Peat'),{x:20,life:0,down:v.woundTicks,travel:undefined});
+  helper.a.x=34;
+  await carrier.call('select_duty',{duty:'rescue',wait:false});
+  await helper.call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  assert.equal(carrier.a.task.job,'deliver');
+  assert.equal(carrier.a.cargo.duty,'harvest');
+  assert.equal(carrier.a.duty,'sleep');
+  run(110);
+  await until(()=>messages.length>=2);
+  const failures=messages.filter(m=>m.data.outcome==='failed');
+  assert.equal(failures.length,1);
+  assert.equal(failures[0].data.requestedDuty,'rescue');
+  assert.match(failures[0].data.reason,/Bay.*Peat/);
+  assert.equal(messages.filter(m=>m.data.completedDuty==='harvest').length,1);
+  assert.equal(carrier.a.completedCycles.harvest,1);
+  assert.equal(carrier.a.completedCycles.rescue,undefined);
+  assert.equal(p.down,0);
+});
+
 test('a material shortage fails an order while a seasonal interruption remains resumable',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Hazel');

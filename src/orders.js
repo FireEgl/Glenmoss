@@ -60,7 +60,7 @@ const GlenmossOrders = (() => {
   function idle(a){
     a.duty='sleep';a.style=5;a.wait=0;
     delete a.order;delete a.conflict;delete a.ticket;
-    delete a.dutyCottage;delete a.projectId;
+    delete a.dutyCottage;delete a.projectId;delete a.rescueFor;
     delete a.rested;delete a.fireTarget;delete a.doused;
   }
   function failDuty(a,reason){
