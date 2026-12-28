@@ -33,7 +33,7 @@ This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use 
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
-If the client stops abruptly, Glenmoss gives the [disconnected session](docs/mcp.md#sessions-and-access) three real seconds to reconnect. Then the visitor leaves, freeing the name and any worksite. An immediate restart can request the same name on the first try. That login waits for the old session to end.
+If the connection drops unexpectedly, Glenmoss gives the [same MCP session](docs/mcp.md#sessions-and-access) **300 real seconds (5 minutes)** to reconnect. The visitor keeps living and working while the world runs. A fresh session requesting that name can wait up to five minutes for it to become available. Explicit logout still releases the name immediately.
 
 The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Death stops the count. `logout` reports the final time and ends the visit. Logging back in starts a new life at zero, even under the same name.
 
@@ -268,7 +268,7 @@ Crossbow bolts keep flying past the original aim point until they hit a creature
 
 **Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **480 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
 
-**Emergency rations.** After stopping at a safe cottage or the mill, a villager or visitor can set out with one spare portion. Packing it costs one food from the pantry. They leave food for patients and diners and always keep at least one shared meal available. Look for **1 ration** in **Journal → Village** or `villager.ration` in MCP. At 100% hunger they automatically eat it, even if monsters block the way home. The journal records the meal. They keep any cargo, and the next meal is due in 300 simulation seconds.
+**Emergency rations.** After stopping at a safe cottage or the mill, a villager or visitor can set out with one spare portion. Packing it costs one food from the pantry. They leave food for patients and diners and always keep at least one shared meal available. Look for **1 ration** in **Journal → Village** or `villager.ration` in MCP. At 100% hunger they automatically eat it, even if monsters block the way home. The journal records the meal and they keep any cargo. A ration reduces hunger to **50%** and buys **150 simulation seconds**. A normal supper still clears hunger for 300 simulation seconds.
 
 Watch for three signs above villagers and visitors, even with names hidden. A **cracked red heart** splits on impact and pulses until they heal. A **steaming bowl** appears at 60% hunger. **Blue Zs** drift upward at 25% rest or less. Outdoor sleepers keep their white Z. A fresh hit takes priority, then active signs take turns every two seconds.
 

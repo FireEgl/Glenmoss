@@ -3,6 +3,8 @@ const {randomUUID,timingSafeEqual}=require('node:crypto');
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const {isInitializeRequest}=require('@modelcontextprotocol/sdk/types.js');
 const {villageSession}=require('./tools');
+const {onTick}=require('../src/world');
+const reconnectMs=300_000;
 
 function authorized(token,header){
   if(!token)return true;
@@ -12,7 +14,7 @@ function authorized(token,header){
 
 // The MCP route is opt-in and loopback only. Each initialize gets a fresh
 // protocol server, transport and villager. SSE reconnects keep the same visit.
-function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000,disconnectMs=3000}={}){
+function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000,disconnectMs=reconnectMs}={}){
   const sessions=new Map(),departures=new WeakMap();
   function open(){
     const visit=villageSession(getWorld,departures);
@@ -48,7 +50,10 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         // Allow the same session to reconnect before releasing its name.
         const owner=visit.visitor;
         if(owner&&!owner.dead)departures.set(owner,new Promise(resolve=>{
-          finishGrace=()=>{departures.delete(owner);resolve()};
+          // The world keeps running. A death frees the name for waiting
+          // logins even if the disconnected session still has time left.
+          const stop=onTick(getWorld(),()=>{if(owner.dead)endGrace()});
+          finishGrace=()=>{stop();departures.delete(owner);resolve()};
         }));
         expireAfter(Math.min(idleMs,disconnectMs));
       });
@@ -112,4 +117,4 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
     }
   };
 }
-module.exports={endpoint};
+module.exports={endpoint,reconnectMs};

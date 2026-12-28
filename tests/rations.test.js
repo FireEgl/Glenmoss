@@ -36,7 +36,7 @@ for(const visitor of [false,true])test((visitor?'a visitor':'a resident')+' pack
   assert.ok(a.fear&&!a.inside&&a.ration&&!a.down);
   assert.ok(a.hunger>99.95);
   v.tick(w);
-  assert.equal(a.hunger,0);
+  assert.equal(a.hunger,50);
   assert.equal(w.food,9);
   assert.ok(a.fear&&!a.ration&&!a.down);
   assert.ok(w.events.some(e=>e.person&&e.msg.includes('ration')));
@@ -99,7 +99,7 @@ test('an emergency meal satisfies a pending supper order once without paying twi
   v.selectDuty(w,a,'eat_supper');
   v.tick(w);
   assert.equal(a.completedCycles.eat_supper,1);
-  assert.equal(a.hunger,0);
+  assert.equal(a.hunger,50);
   assert.equal(a.duty,'sleep');
   run(w,400);
   assert.equal(a.ration,false);

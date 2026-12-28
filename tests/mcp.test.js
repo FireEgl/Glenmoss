@@ -487,7 +487,7 @@ async function manualValley(t,options={}){
     delete a.travel;a.x=w.crops[0].x;
     return {...c,a};
   };
-  return {w,url,join,run:n=>{for(let i=0;i<n;i++)v.tick(w)}};
+  return {w,url,server,join,run:n=>{for(let i=0;i<n;i++)v.tick(w)}};
 }
 async function until(condition){
   for(let i=0;i<200&&!condition();i++)await delay(10);
@@ -521,6 +521,42 @@ test('an ordered nap earns duty time only until the first full rest',async t=>{
   run(50);
   assert.ok(a.inside);
   assert.equal(a.dutyTicks,worked);
+});
+
+test('a dropped stream holds the visitor for exactly 300 real seconds even while paused',{timeout:5000},async t=>{
+  const {w,server,join}=await manualValley(t);
+  const dropped=new Promise(resolve=>server.on('request',(req,res)=>{
+    if(req.method==='GET')res.once('close',resolve);
+  }));
+  const {a,client,call}=await join('Sorrel');
+  await call('select_duty',{duty:'mine',wait:false});
+  w.paused=true;w.speed=10;
+  t.mock.timers.enable({apis:['setTimeout']});
+  await client.close();
+  await dropped;
+  t.mock.timers.tick(299_999);
+  assert.ok(w.actors.includes(a));
+  assert.ok(v.resources(w).mine.occupied);
+  t.mock.timers.tick(1);
+  await until(()=>!w.actors.includes(a));
+  t.mock.timers.reset();
+  assert.equal(v.resources(w).mine.occupied,false);
+  assert.equal(w.tick,0);
+});
+
+test('a death during the reconnect window releases the name for an already waiting login',{timeout:5000},async t=>{
+  const {w,join,url,run}=await manualValley(t);
+  const old=await join('Birch'),next=await connect(t,url);
+  await old.client.close();
+  await delay(30);
+  const attempt=next.call('login',{name:'Birch'});
+  await delay(30);
+  assert.ok(w.actors.includes(old.a));
+  old.a.life=0;old.a.down=1;
+  run(1);
+  assert.equal((await attempt).villager.survivedSeconds,0);
+  assert.ok(old.a.dead);
+  assert.equal(v.resources(w).visitors,1);
 });
 
 test('a lost HTTP client releases its tunnel, ration and name while other visitors stay connected',async t=>{
@@ -1259,7 +1295,7 @@ test('a mine exit blocked by a monster returns immediately and a ration preserve
   run(1);
   const {villager}=await call('get_status');
   assert.equal(villager.ration,false);
-  assert.equal(villager.secondsUntilStarvation,300);
+  assert.equal(villager.secondsUntilStarvation,150);
   assert.equal(villager.carrying.item,'ore');
   assert.equal(w.food,stores);
   assert.equal(w.mine.delivered,0);
@@ -3089,16 +3125,17 @@ test('hunger warns during sleep, wakes an idle wait on ration use and warns agai
   await delay(35);
   run(1);
   const fed=await next;
-  assert.deepEqual(fed.alerts,[{type:'ration_eaten',tick:601,secondsUntilStarvation:300}]);
+  assert.deepEqual(fed.alerts,[{type:'ration_eaten',tick:601,secondsUntilStarvation:150}]);
+  assert.equal(fed.villager.secondsUntilStarvation,150);
   assert.equal(fed.villager.ration,false);
   assert.ok(fed.villager.sleeping);
-  w.speed=5;run(2399);
+  w.speed=5;run(899);
   const clear=await call('get_status');
   assert.equal(clear.alerts,undefined);
   assert.equal(clear.recentAlerts,undefined);
   run(1);
   const again=await call('get_resources');
-  assert.deepEqual(again.alerts,[{type:'hunger',tick:3001,secondsUntilStarvation:12,ration:false}]);
+  assert.deepEqual(again.alerts,[{type:'hunger',tick:1501,secondsUntilStarvation:12,ration:false}]);
   run(600);
   const down=await call('get_status');
   assert.deepEqual(down.alerts.map(b=>b.type),['villager_down']);
@@ -3128,7 +3165,7 @@ test('a ration releases an unrelated wait and reaches a client without a message
   a.hunger=hungerAfter(0,2999);a.ration=true;
   run(2);
   const missed=await call('get_status',{waitForAlertSeconds:30});
-  assert.deepEqual(missed.recentAlerts,[{type:'ration_eaten',tick:4,secondsUntilStarvation:300}]);
+  assert.deepEqual(missed.recentAlerts,[{type:'ration_eaten',tick:4,secondsUntilStarvation:150}]);
   assert.equal(missed.alerts,undefined);
   assert.equal((await call('get_status')).recentAlerts,undefined);
 });
@@ -3166,7 +3203,7 @@ test('automatic ration use completes an outstanding supper exactly once and stil
   assert.equal(result.villager.ration,false);
   assert.equal(w.food,food);
   await until(()=>warnings(messages).length>0);
-  assert.deepEqual(result.recentAlerts,[{type:'ration_eaten',tick:1,secondsUntilStarvation:300}]);
+  assert.deepEqual(result.recentAlerts,[{type:'ration_eaten',tick:1,secondsUntilStarvation:150}]);
   assert.deepEqual(warnings(messages),result.recentAlerts);
   assert.equal((await call('get_status')).recentAlerts,undefined);
 });

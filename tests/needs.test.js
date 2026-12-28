@@ -385,7 +385,7 @@ test('a recovery nap can use a ration or turn into a starvation collapse with a 
     if(ration){
       assert.equal(p.downCause,'exhaustion');
       assert.equal(p.ration,false);
-      assert.equal(p.hunger,0);
+      assert.equal(p.hunger,50);
       run(w,150);
       assert.equal(p.down,0);
     }else{

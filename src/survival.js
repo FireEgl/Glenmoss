@@ -23,7 +23,8 @@ const GlenmossSurvival = (() => {
   const ateRation=(w,a)=>rationTicks.get(a)===w.tick;
   function eatRation(w,a){
     rationTicks.set(a,w.tick);
-    a.ration=false;a.hunger=0;
+    // Only consumed at 100% hunger. A ration lasts half as long as supper.
+    a.ration=false;a.hunger=50;
     effect(w,a,'heart',23);
     log(w,a.kind+' ate their last ration to avoid starvation.','heart',a);
     // No second helping if the emergency meal overtook a supper order.
