@@ -320,8 +320,12 @@ On every clock, residents stop starting shifts once the stockpile and loads alre
 
 The [design history](docs/design-history.md) traces Glenmoss from its first Mossvale release and explains why its rules changed. The [topic index](docs/design-history.md#where-to-start) links each system to its regression tests.
 
-- `src/world.js` contains the shared simulation and its seeded random generator. Residents choose their work and visitors follow orders. Both use the same work sites and task execution.
-- `src/work.js` defines movement speeds, task durations and mine travel calculations shared by the simulation and MCP estimates.
+- `src/world.js` creates and restores worlds, runs the simulation loop and exports the shared API. `src/core.js` holds the seeded random generator, world geometry and common rules.
+- `src/catalog.js` describes the duties and eligible worksites. `src/duties.js` plans tasks, handles claims and reports resources. `src/villagers.js` distinguishes the assignment, current activity and physical condition.
+- `src/behavior.js` lets residents choose work and visitors follow orders. Both use `src/actions.js` to carry out tasks. `src/orders.js` tracks deliveries, completions, failures and interruptions.
+- `src/work.js` defines shared speeds and durations. `src/estimates.js` uses them to forecast visitor trips in Node.
+- `src/construction.js`, `src/mining.js` and `src/lanterns.js` handle village infrastructure. `src/combat.js` handles defense and monster behavior. See `src/survival.js` for needs and rescues.
+- `src/environment.js` handles seasons, weather and calendar events. `src/wildlife.js` handles animals. `src/families.js` handles aging and family life, and `src/chronicle.js` records events and daily totals.
 - `src/backup.js` reads and writes portable browser backups.
 - `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
 - `src/sound.js` mixes synthesized sounds with three short character sounds from `assets/reactions.js` using Web Audio.

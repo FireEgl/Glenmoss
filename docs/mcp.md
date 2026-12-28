@@ -280,7 +280,10 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 - `estimatedSeconds` uses **real seconds at the current speed**. It accounts for birthdays during travel, remaining work, any return trip and unloading. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site can extend the actual duration.
+- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. The estimate covers the patrol leg. Time spent fighting can extend it.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
+
+The repair sites in `list_duties` and the repair projects in `get_resources` include minor damage, such as a cottage at 90%. The shortage totals count only unpaid materials. Residents can put off minor repairs until the wall drops below 86%, unless the roof needs work or a repair is already paid for.
 
 ### Hunger, sleep and rescue
 

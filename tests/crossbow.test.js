@@ -328,6 +328,12 @@ test('guards and visitors check the whole path in either direction before firing
     const person=bystander(w,'Pip',side*48);
     v.tick(w);
     assert.equal(archer.action,'Seeking a clear shot');
+    assert.equal(v.aiming(archer),true);
+    if(visitor){
+      const guardDuty=require('../mcp/duties')(w,archer,'guard')[0];
+      assert.equal(guardDuty.state,'active');
+      assert.equal(guardDuty.description,archer.action);
+    }
     assert.equal(archer.x,side*4);
     assert.equal(archer.shot,undefined);
     assert.equal(w.arrows.length,0);

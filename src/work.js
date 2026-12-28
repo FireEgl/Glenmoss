@@ -1,6 +1,7 @@
 /* Rules used by both the simulation and the Node visitor estimates.
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
+  const {dutyJobs,exclusive}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const step=.1,yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
@@ -38,16 +39,6 @@ const GlenmossWork=(()=>{
   // A load takes about as long to break free as a round trip underground.
   const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
-  const dutyJobs={
-    auto:'leisure',guard:'patrol',harvest:'reap',pick_apples:'pick',collect_eggs:'gather',plant:'sow',
-    water:'water',weed:'tend',chop_wood:'fell',mine:'mine',repair:'repair',rebuild:'build',build:'build',sleep:'sleep',
-    fight_fire:'douse',rescue:'rescue',attend_funeral:'funeral',light_lantern:'relight',eat_supper:'eat'
-  };
-  // Rebuilding uses the build task and is distinguished by the ruin on site.
-  const exclusive={};
-  for(const id of ['harvest','pick_apples','collect_eggs','chop_wood','plant','water','weed',
-      'build','repair','light_lantern','rescue','mine'])exclusive[dutyJobs[id]]=id;
-
   const walkingPace=age=>1-Math.min(50,Math.max(0,age-30))/100;
   const personSpeed=(age,rate)=>rate===speed.run?rate:rate*walkingPace(age);
   const workSpeed=(rate,hunger)=>rate*(hunger>=99?.81:1);

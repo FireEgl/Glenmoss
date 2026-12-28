@@ -1,0 +1,264 @@
+/* Villager priorities. Residents choose their own work and visitors follow orders. */
+const GlenmossBehavior = (() => {
+  const {onShift}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {waitingLabel}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {edge,dark,extended,nearest,safeHome,game,winterPatrol,villagerRunSpeed,walk,
+    crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {releaseTask,interrupt,checkFieldwork,responds,idle,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {startShift,mineWork,leaveMine}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
+  const {lampRound}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
+  const {supperTask,sleepTask,enterCottage,sleepAt,escapeDanger,helpUp,residentSleep}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
+  const {emergencyProject,fightFire,checkDestination}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+  const {attendFuneral,attendWedding,childhood}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
+  const {aimCrossbow,planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+  const {settle,leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
+  const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
+  const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
+  const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
+
+  function sleepVisitor(w,a,home){
+    // Recheck shelter every tick. A reading spot never reserves a job,
+    // earns sleep credit or delays the walk back to a safe cottage.
+    a.wait=0;
+    if(!home){
+      a.task=null;
+      if(!settle(w,a,speed.leisure,0)){a.action='Watching the sky';a.move=false}
+      return;
+    }
+    if(a.bed)leaveBed(a);
+    if(a.task?.job!=='sleep')a.task=sleepTask(home);
+    else if(a.task.x!==home.x){
+      const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
+      if(destination)home=destination;
+      else a.task=sleepTask(home);
+    }
+    a.action=a.task.label;
+    if(sleepAt(w,a,home))a.task.work=(a.task.work||0)+1;
+  }
+  function takeBreak(w,a){
+    let t=a.task;
+    if(t?.job==='leisure'&&t.activity==='stroll'&&scorched(w,t.x)){
+      releaseTask(a,'The resting spot became unsafe.');
+      t=null;
+    }
+    if(t?.job!=='leisure')t=a.task=leisureTask(w,a);
+    if(t.activity==='read'){
+      if(settle(w,a,speed.leisure,0)){
+        t.x=a.bed.x;
+        if(!a.resting)return;
+      }else{a.move=false;a.action='Watching the sky'}
+    }else{
+      a.action=t.label;
+      if(!walk(a,t.x,speed.leisure,4))return;
+      a.action=t.x===16?'Watching the stream':'Watching the clouds';
+    }
+    if(++t.work<workTicks.leisure)return;
+    if(a.bed)leaveBed(a);
+    a.task=null;a.action='Finishing a break';
+    completed(w,a,'auto');
+  }
+  function chooseVisitor(w,a){
+    if(a.duty==='guard')return planPatrol(w,a);
+    // An unfinished order survives danger and depleted targets.
+    // Recheck periodically without reserving unavailable work.
+    a.task=dutyTasks(w,a)[a.duty]||{job:'watch',x:a.x,work:35,label:waitingLabel(a.duty)};
+  }
+  function chooseResident(w,a,home){
+    if(a.hunger>60&&mealAvailable(w))return a.task=supperTask(home);
+    if(a.retiredAt!==undefined){
+      const cottage=w.houses.find(h=>h.id===a.home&&safeHome(h))||home;
+      const stream=!cottage||Math.abs(a.x-16)>24;
+      a.task={job:'stroll',x:stream?16:cottage.x,label:'Taking a stroll',
+        rest:stream?'Watching the stream':'Resting by the cottage'};
+      return;
+    }
+    if(a.style===3){
+      if(!needsFood(w))return planPatrol(w,a);
+      // On a long night with dwindling stores, hunt nearby game without
+      // leaving the patrol route for a distant animal. Defense still wins.
+      const night=dark(w);
+      if(w.tick>=w.nextHunt&&(!night||extended(w)&&w.food<=8)){
+        const limit=winterPatrol(w)?edge:310;
+        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<limit,
+          night?crossbowRange:380);
+        if(prey)return a.task={job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
+      }
+      if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
+        a.task={job:'fish',x:4,label:'Fishing for trout'};return;
+      }
+      return planPatrol(w,a);
+    }
+    const {jobs,hasRuin,repairFirst}=siteTasks(w,a);
+    const {harvest,collect_eggs:eggs,plant,pick_apples:apples,chop_wood:timber}=jobs;
+    const builder=[0,5,2].includes(a.style);
+    const grower=a.role==='Farmer'||a.role==='Gardener';
+    if((extended(w)&&w.food<=8)||(!w.food&&a.hunger>55)||jobs.cones){
+      const food=eggs||harvest||apples||jobs.cones;
+      if(food)return a.task=food;
+    }
+    if(!home){
+      const project=emergencyProject(w,a,jobs.rebuild);
+      if(project){
+        const {h,job,cost,delay}=project;
+        const busy=w.actors.some(p=>p!==a&&p.task?.id===h.id);
+        // Any free working adult can take over an abandoned site until
+        // shelter returns. The ranger keeps watch and retirees stay retired.
+        if(!busy&&!delay&&cost.iron<=w.mine.ore&&(w.wood||h.repairTicks!==undefined)){
+          return a.task=siteTask(w,job,h,job==='repair'?'Repairing a cottage':
+            job==='rebuild'?'Rebuilding cottage '+(h.style+1):'Building a cottage');
+        }
+        // A second worker can fetch supplies without taking the builder's site.
+        if(cost.timber>w.wood&&timber&&!w.actors.some(p=>p.load==='wood'||p.task?.job==='fell'))
+          return a.task={...timber,label:'Cutting timber for shelter'};
+        if(cost.iron>w.mine.ore&&startShift(w,a))return;
+        return a.task=eggs||harvest||apples||{job:'watch',x:a.x,label:'Keeping watch'};
+      }
+    }
+    // Rebuild a lost home before expanding. The mill accepts deliveries
+    // even when no cottage survives.
+    if(builder&&hasRuin){
+      if(jobs.rebuild)return a.task=jobs.rebuild;
+      if(!w.wood&&timber)return a.task={...timber,label:'Cutting timber to rebuild'};
+    }
+    if(builder&&repairFirst)return a.task=jobs.repair;
+    // Don't leave a village without iron doing fieldwork forever.
+    if(!w.mine.ore&&w.houses.some(h=>!h.ironPaid&&(h.build<10||h.health<86||h.tiles||h.scorch))&&startShift(w,a))return;
+    if(a.role==='Farmer'&&plant&&Math.abs(a.x-plant.x)<50)return a.task=plant;
+    if(eggs&&(grower||w.food<=8))return a.task=eggs;
+    // Keep a worker bringing in food while other villagers fix storm damage.
+    if(w.food<=10&&harvest&&(grower||(builder&&w.actors.some(p=>p.task?.job==='repair'))))return a.task=harvest;
+    if(startShift(w,a))return;
+    if(builder){
+      if(timber&&(!w.wood||(a.style===2&&w.wood<6)))return a.task=timber;
+      if(jobs.build)return a.task=jobs.build;
+      if(timber&&w.wood<5)return a.task=timber;
+    }
+    if(eggs)return a.task=eggs;
+    // Seed a nearby empty plot before walking to a distant harvest.
+    if(plant&&(!harvest||Math.abs(a.x-plant.x)<Math.abs(a.x-harvest.x)+12))return a.task=plant;
+    a.task=harvest||jobs.water||apples||jobs.weed||{job:'watch',x:a.x,label:'Keeping watch'};
+  }
+  // Only residents interrupt work on their own initiative for a festival,
+  // a meal, a nap or the evening lantern round.
+  function residentRoutine(w,a,home,wasInside){
+    if(w.festival&&celebrate(w,a))return true;
+    if(residentSleep(w,a,home))return true;
+    if(!a.cargo&&a.hunger>65&&a.travel===undefined&&!w.court?.pair.includes(a.id)&&
+       !['eat','pick','reap','gather','collect'].includes(a.task?.job)){
+      // Stop a long construction job for supper, or forage if the pantry
+      // is empty. Cottage progress is stored on the structure itself.
+      if(mealAvailable(w)){a.task=supperTask(home);a.wait=0}
+      else if(a.task?.job==='build'||a.task?.job==='repair')a.task=null;
+    }
+    // A walk to supper is part of the meal. Don't replace it with a lamp
+    // round before the first bite, even if the nearest wick is on the way.
+    if(a.task?.job==='eat'||a.hunger>60&&mealAvailable(w))return false;
+    return lampRound(w,a,wasInside,home);
+  }
+  function nightShift(w,a){
+    if(!extended(w)||a.age<18||a.retiredAt!==undefined)return false;
+    // Trades start 30 seconds apart, with the farmer and carpenter on
+    // opposite halves of a 180-second rotation. Finish short jobs first.
+    const phase=(w.tick-w.phaseStart+900*(a.style%2)+300*Math.floor(a.style/2))%1800;
+    return phase<1100||!!a.cargo||['reap','pick','gather','sow','fell','eat'].includes(a.task?.job);
+  }
+  function worker(w,a){
+    if(a.activityCode)delete a.activityCode;
+    delete a.vigil;
+    delete a.camping;
+    if(a.agent)delete a.guardRest;
+    if(a.task?.job==='funeral'){
+      // The procession assigns a fresh standing position each tick.
+      if(a.duty==='attend_funeral'&&!w.funeral?.spots.includes(a.id))
+        interrupt(a,dark(w)?'The funeral paused at nightfall.':'The funeral procession became unsafe.');
+      a.task=null;
+    }
+    if(a.down)return;
+    if(a.depth&&a.task?.job!=='mine'){
+      if(a.task?.job==='rescue'&&helpUp(w,a))return;
+      leaveMine(a);return;
+    }
+    if(a.fear?.friendly){
+      if(w.tick<a.fear.until&&!walk(a,a.fear.goal,villagerRunSpeed,0))return;
+      a.fear=null;
+    }
+    if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
+      interrupt(a,'The fire ended before the visitor could put it out.');
+      if(a.task?.job==='douse')a.task=null;
+      idle(a);
+    }
+    checkFieldwork(w,a);
+    if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;
+    const home=nearestHome(w,a.x),guard=a.style===3;
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,speed.home,0);return}
+    if(a.agent&&a.travel!==undefined)delete a.travel;
+    const wasInside=a.inside;
+    a.inside=false;
+    if(!w.festival&&a.task?.job==='fireworks')a.task=null;
+    const directed=a.agent;
+    const shelter=!directed&&(w.weather==='Storm'||dark(w)&&!nightShift(w,a)&&!w.court?.pair.includes(a.id));
+    if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
+    // Once below the entrance, finish the trip and take the ladder back to the surface.
+    if(onShift(a)){mineWork(w,a);return}
+    const foe=nearbyFoe(w,a);
+    const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
+    // A visitor can eat or sleep in the cottage reached while fleeing.
+    // A pending pickup still takes precedence over a queued order.
+    const indoorOrder=wasInside&&a.agent&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3&&
+      (a.duty==='sleep'||a.duty==='eat_supper'&&mealAvailable(w));
+    if(retreat&&!indoorOrder){
+      if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
+    }else a.fear=null;
+    // A visitor can flee or finish a prior haul, but never delegate
+    // decisions about work, meals or emergencies to the resident planner.
+    if(a.agent&&a.duty==='auto'&&!dutyHold(a))return takeBreak(w,a);
+    if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
+    if(a.age<18)return residentSleep(w,a,home)||childhood(w,a,home);
+    if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
+    checkDestination(w,a);
+    // Only villagers who were outside this tick can tend a lamp before bed.
+    if(!(guard&&foe)){
+      if((a.fireTarget||responds(a,'fight_fire'))&&fightFire(w,a))return;
+      if(a.fireTarget){a.move=false;a.action='Watching the fire';return}
+      if(!directed&&residentRoutine(w,a,home,wasInside))return;
+    }
+    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return sleepVisitor(w,a,home);
+    if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
+      if(a.agent)a.guardRest=true;
+      a.action='Heading indoors';
+      if(a.task?.job!=='collect')a.task=null;
+      a.wait=0;
+      enterCottage(w,a,home,speed.home,dark(w));
+      return;
+    }
+    if(guard&&foe){
+      if(!['deliver','collect'].includes(a.task?.job))a.task=null;
+      a.wait=0;
+      aimCrossbow(w,a,foe,villagerRunSpeed,true);
+      return;
+    }
+    if(a.travel!==undefined){
+      a.action='Walking to the village';
+      if(!walk(a,a.travel,speed.home,3))return;
+      delete a.travel;
+      log(w,a.kind+' moved in to work as a '+a.role.toLowerCase()+'.','home',a);
+    }
+    if(w.court&&attendWedding(w,a))return;
+    if(a.wait>0){a.move=false;return}
+    if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
+    // Finish hauling cargo and collecting an existing kill, but don't start
+    // or continue gathering more food while the pantry is full.
+    if(!directed&&!needsFood(w)&&['fish','hunt','pick','reap','gather'].includes(a.task?.job))a.task=null;
+    // Replace older stationary watch orders and fixed end-to-end patrols.
+    if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route)){
+      if(directed)chooseVisitor(w,a);
+      else chooseResident(w,a,home);
+    }
+    performTask(w,a,home,wasInside,guard);
+  }
+
+  return {worker};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossBehavior;

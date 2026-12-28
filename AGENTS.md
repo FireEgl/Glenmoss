@@ -12,13 +12,17 @@ Use the [design history](docs/design-history.md#where-to-start) to find the reas
 
 ## Where changes belong
 
-- `src/world.js` drives both editions. Keep changes deterministic for a given seed and sequence of inputs. Use the world's saved random state for behavior. Add defaults or migrations in `restore` and test loading an older world when adding state.
+- `src/world.js` exposes the simulation API, creates and restores worlds, and drives the tick loop in both editions. Keep changes deterministic for a given seed and sequence of inputs. Use the world's saved random state in `src/core.js`. Add defaults or migrations in `restore` and test loading an older world when adding state.
+- Shared modules use CommonJS in Node and script tags in `index.html`. List dependencies first. Keep browser modules free of server dependencies. The backup tests run the bundled simulation in a fresh JavaScript context.
 - The simulation advances in 0.1-second steps at normal speed. Use `w.tick` for elapsed work and movement. Use `day(w)` and `time(w)` for calendar events and daylight. Test long days, long nights and a locked clock when a rule depends on time.
 - Preserve visible arrivals from the valley edges and the travel, work and delivery stages of jobs. Credit supplies at the appropriate stage. Check interrupted tasks, occupied targets and urgent needs.
 - `server.js` owns the shared clock and disk save. `src/view.js` handles browser controls and communication. Check `src/camera.js` for framing, `src/backup.js` for import/export, and `index.html` and `src/style.css` for UI.
 - `src/paint.js` and `src/monsters.js` draw pixel art. Inspect sprites at native size and enlarged with nearest-neighbor scaling. Keep animation smooth between ticks. Preserve the offline assets, Web Audio controls and buffered ambience in `src/sound.js`.
 - The optional visitor MCP server is local to Node. Check `mcp/tools.js`, `mcp/duties.js`, `mcp/watch.js` and `docs/mcp.md` together. Preserve loopback restrictions and session ownership. Visitors leave the save on shutdown while the results of their work persist.
-- `src/work.js` supplies movement and work timings to the simulation and MCP estimates. Keep shared job execution in `src/world.js`. Check estimates against real trips for both younger and older visitors, including queued deliveries.
+- Start a duty change in `src/catalog.js`. The catalog defines task IDs, eligible targets, labels and claims. `src/duties.js` plans tasks and checks supplies. Keep resident preferences in the automatic selection rules, separate from which sites a visitor can choose.
+- `src/behavior.js` selects work. `src/actions.js` and the relevant domain module carry it out for both groups. Use `src/villagers.js` to distinguish a chosen order from the current activity and physical condition. Keep display labels out of decisions.
+- `src/orders.js` credits cycles and records interruptions. When a site is lost, record the cause before replacing the task. Keep a pending delivery tied to the order that earned it. Check both a waiting MCP call and a background order.
+- `src/work.js` supplies movement and work timings to the simulation and the Node forecasts in `src/estimates.js`. Check estimates against real trips for both younger and older visitors, including queued deliveries.
 - Visitors age and die under the same rules as residents. Only permanent residents marry, fill trades or retire from the ranger post. Visitors choose one work cycle per order. Idle visitors seek safe rest and `auto` means passive leisure. Keep regular residents autonomous. Preserve compact tool responses, estimates and progress behavior.
 
 ## Verify the change

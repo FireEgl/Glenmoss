@@ -19,6 +19,44 @@ function workshop(){
   return {w,a};
 }
 
+test('a frost before the first tick is remembered through thaw but never carried into a retry',()=>{
+  const {observeOrder}=require('../src/orders');
+  const {w,a}=workshop(),plot=w.crops[0];
+  plot.growth=1;
+  assert.ok(v.selectDuty(w,a,'harvest'));
+  const first=observeOrder(w,a);
+  const background=observeOrder(w,a,true);
+  v.setSeasonMode(w,'north',new Date('2030-01-10'));
+  v.setSeasonMode(w,'north',new Date('2030-05-10'));
+  assert.equal(a.task,null);
+  assert.equal(a.duty,'harvest');
+  assert.deepEqual(first(),{outcome:'interrupted',reason:'Winter froze the fields.'});
+  assert.equal(background(),undefined);
+  plot.growth=1;
+  assert.ok(v.selectDuty(w,a,'harvest'));
+  const retry=observeOrder(w,a);
+  assert.equal(retry(),undefined);
+  run(w,150);
+  assert.deepEqual(retry(),{outcome:'completed'});
+  assert.deepEqual(background(),{outcome:'completed'});
+  assert.equal(a.completedCycles.harvest,1);
+});
+
+test('residents keep their repair priorities while visitors can request minor repairs',()=>{
+  const {siteTasks}=require('../src/duties');
+  const {w,a}=workshop(),home=w.houses[0];
+  const resident={...a,agent:false,role:'Carpenter'};
+  home.health=90;
+  assert.equal(siteTasks(w,resident).jobs.repair,undefined);
+  assert.equal(v.dutyTasks(w,a,true).repair.id,home.id);
+  home.health=86;
+  assert.equal(siteTasks(w,resident).jobs.repair,undefined);
+  home.health=85.5;
+  assert.equal(siteTasks(w,resident).jobs.repair.id,home.id);
+  home.health=90;home.repairTicks=0;
+  assert.equal(siteTasks(w,resident).jobs.repair.id,home.id);
+});
+
 test('a visiting worker walks in from a bank, finishes a cottage, and leaves the residents in place',()=>{
   const w=v.create(1),residents=w.actors.filter(p=>p.role);
   w.forecast=2000;v.setTimeLock(w,true);

@@ -6,6 +6,27 @@ const backup=require('../src/backup');
 const bundle=require('../bundle');
 const fs=require('node:fs');
 const path=require('node:path');
+const vm=require('node:vm');
+
+test('the offline scripts load in order and resume the same seeded world as Node',()=>{
+  const browser=vm.createContext({});
+  // Run the actual script tags in independent script scopes, with neither
+  // CommonJS nor a DOM, stopping before the viewer code.
+  for(const [,script] of bundle().matchAll(/<script>([\s\S]*?)<\/script>/g)){
+    vm.runInContext(script,browser);
+    if(vm.runInContext("typeof Glenmoss!=='undefined'",browser))break;
+  }
+  const offline=vm.runInContext('Glenmoss',browser);
+  const w=sim.create(723);
+  for(let n=0;n<1000;n++)sim.tick(w);
+  const copy=offline.restore(JSON.parse(JSON.stringify(w)));
+  sim.restore(w);
+  for(let n=0;n<200;n++){
+    offline.tick(copy);
+    sim.tick(w);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(copy)),JSON.parse(JSON.stringify(w)));
+});
 
 test('standalone Glenmoss includes the same viewer and backup controls as the source',()=>{
   const offline=bundle();

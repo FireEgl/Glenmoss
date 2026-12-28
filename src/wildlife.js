@@ -1,0 +1,295 @@
+/* Animal behavior, roosts and quiet places shared with villagers. */
+const GlenmossWildlife = (() => {
+  const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
+    species,windfallX,pitX,walk,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+
+  function wander(w,a,v,range,label){
+    if(a.wait>0){a.move=false;return}
+    a.action=label;
+    if(walk(a,a.goal,v)){
+      a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
+      a.wait=rand(w)*2;
+      if(a.kind==='Frog')a.goal=a.home<12?clamp(a.goal,-44,-16):clamp(a.goal,50,72);
+      if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
+    }
+  }
+  // A trout reaches the enclosed stream in an osprey's talons. The same
+  // fish remains visible throughout the flight, fall and splash.
+  function flyIn(w,a){
+    const landing=16-12*a.dir;
+    if(!a.fall){
+      a.action='Carried by an osprey';
+      a.alt=72+Math.min(25,Math.abs(a.x-landing)*.14);
+      if(!walk(a,landing,36,0))return;
+      (w.ospreys??=[]).push({x:a.x,dir:a.dir,t:w.tick,id:a.id});
+      a.fall=0;
+    }
+    a.action='Escaping an osprey';
+    a.fall++;
+    a.x+=a.dir*1.2;
+    a.alt=72-92*(a.fall/10)**2;
+    if(a.fall<10)return;
+    delete a.fall;delete a.travel;
+    a.home=a.goal=a.x;a.cd=10;a.action='Swimming';
+    effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
+  }
+  // These stems and low boughs have matching coordinates in the artwork.
+  const wildflowers=[-568,-512,-386,-312,-256,-190,-100,-71,-27,65,102,156,196,257,313,378,426,475,560];
+  const hedges=[-578,-525,-449,-362,-254,-195,-107,-52,-39,61,149,191,262,314,387,469,504,576];
+  const roostHeight=tree=>Math.round(30*tree.size);
+  const soundTree=t=>!t.fire&&t.burnedAt===undefined&&t.size>=.65;
+  function chooseBed(w,a){
+    const k=a.kind;
+    let best=null,cost=Infinity;
+    function offer(x,alt,label,extra=0,tree){
+      if(!alt&&Math.abs(x-pitX)<13)return;
+      if(Math.abs(x)>edge||k!=='Trout'&&scorched(w,x))return;
+      let score=Math.abs(x-a.x)+extra;
+      for(const b of w.actors){
+        if(a===b||b.dead)continue;
+        if(b.bed&&Math.abs(b.bed.alt-alt)<8&&Math.abs(b.bed.x-x)<13)score+=160;
+        if(k!=='Trout'&&hostile(b)&&Math.abs(b.x-x)<52)score+=200;
+      }
+      if(score<cost){
+        best={x,alt,label};
+        if(tree)best.tree=tree.id;
+        if(a.agent&&tree)best.dir=Math.sign(x-tree.x);
+        cost=score;
+      }
+    }
+    if(k==='Trout'){
+      offer(5,-32,'Resting by the streambed');offer(28,-32,'Resting by the streambed');
+      return best;
+    }
+    if(k==='Butterfly'||k==='Bee'){
+      for(const x of wildflowers)offer(x,10,'Resting on a wildflower');
+    }else{
+      const bird=k==='Bluebird';
+      if(k==='Hen'||k==='Sheep'){
+        for(const h of w.houses)if(safeHome(h))for(const side of [-1,1])
+          offer(h.x+side*29,0,'Sleeping beside a cottage',-30);
+      }
+      for(const t of w.trees)if(soundTree(t))for(const side of [-1,1]){
+        const x=t.x+side*12;
+        if(bird)offer(x,roostHeight(t)+ground(x)-ground(t.x),'Roosting on a branch',0,t);
+        else offer(x,0,a.agent?'Reading under a tree':'Sleeping under a tree',0,t);
+      }
+    }
+    // A nearby hedge provides cover even when the forest has burned.
+    for(const x of hedges)offer(x,0,a.agent?'Reading in the grass':'Sleeping in the grass',k==='Bluebird'?240:95);
+    return best;
+  }
+  function settle(w,a,v,fly){
+    let bed=a.bed;
+    if(bed&&bed.tree){
+      const tree=w.trees.find(t=>t.id===bed.tree);
+      if(!tree||!soundTree(tree))bed=null;
+      else if(bed.alt)bed.alt=roostHeight(tree)+ground(bed.x)-ground(tree.x);
+    }
+    if(!bed||a.kind!=='Trout'&&scorched(w,bed.x)){
+      leaveBed(a);
+      bed=chooseBed(w,a);
+      if(!bed)return false;
+      a.bed=bed;
+    }
+    const fish=a.kind==='Trout';
+    if(!a.resting){
+      const arrived=walk(a,bed.x,Math.max(v,11),0);
+      // Fold wings only once both feet are on the perch.
+      const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
+      a.alt+=clamp(alt-a.alt,-1.6,1.6);
+      if(!arrived||a.alt!==bed.alt){
+        a.action=a.agent?standby.sleep:fish?'Swimming to the streambed':fly?'Flying to shelter':'Looking for a resting place';
+        return true;
+      }
+      a.resting=true;
+      if(bed.dir)a.dir=bed.dir;
+      if(fish){delete a.leap;a.cd=9}
+    }
+    a.alt=bed.alt;a.move=false;a.action=bed.label;
+    return true;
+  }
+  // Commit to an escape route, rather than turning back at the edge of sight.
+  const sprint={Fox:215,Deer:175,Rabbit:138,Squirrel:132,Boar:126,Sheep:108,Hen:98,
+    Frog:58,Bluebird:165,Butterfly:86,Bee:100};
+  function flee(w,a,foe,v,fly){
+    if(a.bed)leaveBed(a);
+    if(!a.flight){
+      const distance=sprint[a.kind];
+      let dir=Math.sign(a.x-foe.x)||foe.dir||1;
+      // If boxed in at the boundary, make one break toward open country.
+      if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
+      a.flight={x:clamp(a.x+dir*distance,-edge,edge),kind:foe.kind};
+      a.startled=w.tick;a.wait=0;
+    }
+    const threat=a.flight.kind;
+    a.action='Fleeing a '+threat.toLowerCase();
+    a.alt=fly?fly+12:0;
+    if(walk(a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
+      delete a.flight;
+      a.goal=a.x;
+      // Catch breath before foraging. At night seek cover immediately.
+      if(!dark(w)&&a.travel===undefined){a.action='Catching breath';a.wait=2.5}
+    }
+  }
+  // Hop between patches on the same bank and call during short stops.
+  // Keep the frog's rhythm independent of the valley's weather and raids.
+  function frogNight(w,a,v){
+    // In the last twenty minutes before sunrise return to the water's edge.
+    // On a real-time clock keep foraging until only the short trip remains.
+    const remaining=(dawn-time(w))*(w.localClock?3600*w.speed:hour);
+    if(!w.timeLock&&remaining>0&&remaining<=3){
+      a.wait=0;
+      a.action='Returning to the reeds';
+      if(walk(a,a.home<12?-21:53,v,0)){
+        if(w.tick-(a.croak??-100)>15)a.croak=w.tick;
+        a.action='Calling from the reeds';
+      }
+      return;
+    }
+    if(a.wait>0){a.move=false;return}
+    a.action='Hopping';
+    if(!walk(a,a.goal,v,0))return;
+    a.seed??=(w.seed^Math.imul(a.id,1949))>>>0;
+    const bank=a.home<12?-37:51;
+    a.goal=bank+(a.x<bank+10?12:0)+Math.floor(rand(a)*8);
+    if(w.tick>=(a.nextCall??0)){
+      a.croak=w.tick;a.nextCall=w.tick+48+Math.floor(rand(a)*48);
+      a.action='Calling from the reeds';a.wait=1;
+    }else a.wait=.3+rand(a)*.65;
+  }
+  function layEgg(w,a){
+    const today=day(w);
+    // Use the displayed day, including when the sky is locked or synced.
+    // Stagger morning visits, and let late arrivals try until nightfall.
+    if(a.born||a.travel!==undefined||a.laidDay===today||
+       (!w.timeLock&&!a.nesting&&time(w)<6.25+a.id%3))return false;
+    const nest=nearest(w.nests,a.home,n=>!scorched(w,n.x));
+    if(!nest||w.actors.some(p=>p!==a&&!p.dead&&p.nesting?.id===nest.id))return false;
+    if(a.bed)leaveBed(a);
+    if(a.nesting?.id!==nest.id)a.nesting={id:nest.id,work:0};
+    a.action='Heading to the nest';
+    if(!walk(a,nest.x,11,0))return true;
+    a.action='Laying an egg';
+    if(++a.nesting.work<24)return true;
+    nest.eggs++;
+    a.laidDay=today;
+    delete a.nesting;
+    a.goal=a.home;a.wait=0;
+    a.action='Laid an egg';
+    effect(w,nest,'straw',6,'Hen');
+    log(w,'A hen laid an egg.','egg',nest);
+    return true;
+  }
+  function wildlife(w,a) {
+    const [v,range,fly]=species[a.kind], k=a.kind;
+    const night=dark(w);
+    const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+      ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
+    if(a.bed&&(!shelter||!night&&a.travel!==undefined))leaveBed(a);
+    if(k==='Frog'&&!night&&a.nextCall!==undefined){
+      delete a.nextCall;delete a.croak;
+      a.wait=0;a.goal=a.home;
+    }
+    if(k==='Trout'){
+      if(a.travel!==undefined){flyIn(w,a);return}
+      const leaping=w.tick-a.leap<8;
+      if(night&&!leaping&&settle(w,a,v,fly))return;
+      wander(w,a,v,range,'Swimming');
+      const depth=-18-(a.id%3)*4;
+      a.alt=a.alt<depth?Math.min(depth,a.alt+1):depth;
+      if(!night&&a.cd<=0){a.cd=19+rand(w)*27;a.leap=w.tick}
+      if(w.tick-a.leap<8){
+        a.action='Jumping for insects';
+        a.alt+=Math.sin((w.tick-a.leap)*Math.PI/8)*(-a.alt-4);
+        if(w.tick-a.leap===6)effect(w,{x:a.x,alt:-11},'drop',1,'Trout');
+      }
+      return;
+    }
+    const hunter=k==='Fox';
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
+      (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
+    if(k==='Hen'){
+      if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
+      delete a.nesting;
+    }
+    if(a.flight||foe)return flee(w,a,foe,v,fly);
+    // Migrants reach the visible valley, then bed down before finishing
+    // their journey in the morning. Never interrupt an osprey's flight.
+    if(shelter&&(a.travel===undefined||night&&Math.abs(a.x)<=edge)&&settle(w,a,v,fly))return;
+    if(a.travel!==undefined){
+      a.alt=fly;
+      a.action=fly?'Flying into the valley':'Entering the valley';
+      if(!walk(a,a.travel,Math.max(16,v*1.6),3))return;
+      delete a.travel;
+    }
+    if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
+    if(k==='Frog'&&a.cd<=0){
+      const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
+      if(insect){
+        insect.dead=true;effect(w,insect,'pollen',2,'catch');a.action='Catching insects';a.move=false;a.cd=50;a.wait=2;return;
+      }
+    }
+    if(k==='Frog'&&night)return frogNight(w,a,v);
+    if(hunter){
+      const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
+      if(prey){
+        a.action='Chasing a '+prey.kind.toLowerCase();
+        if(walk(a,prey.x,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
+        return;
+      }
+    }
+    a.alt=fly;
+    if(k==='Bee'||k==='Butterfly'||k==='Bluebird'){
+      if(a.cd<=0){
+        const c=nearest(w.crops,a.x,c=>c.growth>.01&&c.growth<.95,135);
+        if(c){
+          a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
+          a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
+          if(walk(a,c.x,v,2)){
+            a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
+            // A pollinator can ripen a crop after the gardener's turn.
+            if(!growing(c))for(const p of w.actors)if(p.task?.id===c.id)checkFieldwork(w,p);
+            effect(w,c,'pollen',14,k==='Bluebird'?'catch':k);a.cd=8+rand(w)*14;
+          }
+          return;
+        }
+        a.cd=3;
+      }
+    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
+      const tree=nearest(w.trees,a.x,suitableSite.pick_apples,45);
+      const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);
+      const food=tree||crop;
+      if(food){
+        a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
+        const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
+        if(walk(a,target,v,4)){
+          if(tree?.windfall)delete tree.windfall;
+          else if(tree)tree.fruit--;
+          else crop.growth-=.28;
+          a.goal=a.home;
+          effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
+          if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
+        }
+        return;
+      }
+    }
+    wander(w,a,v,range,fly?'Fluttering':hunter?'Prowling':k==='Frog'?'Hopping':'Foraging');
+  }
+  // Alternate breaks per visitor. Previews can predict the destination
+  // without reserving a reading spot or advancing the world's random stream.
+  const strollStops=[16,...hedges].map(x=>({x}));
+  function leisureTask(w,a){
+    const turn=(a.id??w.next)+(a.completedCycles?.auto||0);
+    const seat=turn%2===0&&chooseBed(w,a);
+    if(seat)return {job:'leisure',activity:'read',x:seat.x,label:standby.sleep,work:0};
+    const goal=nearest(strollStops,a.x,p=>Math.abs(p.x-a.x)>=55&&!scorched(w,p.x));
+    return {job:'leisure',activity:'stroll',x:goal?.x??a.x,label:'Taking a stroll',work:0};
+  }
+
+  return {wildflowers,roostHeight,soundTree,settle,wildlife,leisureTask};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossWildlife;

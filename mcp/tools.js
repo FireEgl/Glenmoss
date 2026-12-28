@@ -3,6 +3,7 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
+const {condition,sleeping}=require('../src/villagers');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
 const needs=require('./needs');
@@ -115,13 +116,13 @@ function events(w,{after,limit=6,category='all'}={}){
 function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
-  return {name:a.kind,age:a.age,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
+  return {name:a.kind,age:a.age,state:condition(a),
     ...(a.down?{cause:a.downCause||'wounds',...v.rescueTimers(a,w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
     ...needs(w,a),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
-    sleeping:a.down?a.downCause==='exhaustion'&&a.tendedAt===undefined:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
+    sleeping:sleeping(w,a),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
     health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,

@@ -1,0 +1,116 @@
+/* Each key is a public duty. The job is the task a worker actually performs.
+   Site eligibility applies before priorities, claims and available supplies. */
+const GlenmossCatalog=(()=>{
+  const appleCount=t=>t.fruit+(t.windfall?1:0);
+  const harvestGrowth=.94;
+  const growing=c=>c.growth>0&&c.growth<harvestGrowth;
+  const standing=h=>h.build===10&&h.health>0&&!h.fire;
+  const safeHome=h=>standing(h)&&h.health>5;
+  const repairable=h=>h.build===10&&!h.fire&&
+    (h.health<100||h.repairTicks!==undefined||h.scorch||h.tiles);
+
+  const field='Heading to the fields',worksite='Heading to the worksite';
+  const building={job:'build',reach:11,approach:worksite,sites:'houses',exclusive:true,project:true};
+  const catalog={
+    auto:{
+      job:'leisure',label:'Passive break only. Read a book or take a stroll.',
+      estimateFor:'one reading break or stroll, with no village work'
+    },
+    guard:{
+      job:'patrol',label:'Guards patrol the village and use crossbows to kill monsters.',
+      estimateFor:'one patrol leg'
+    },
+    harvest:{
+      job:'reap',reach:7,approach:field,
+      sites:'crops',eligible:c=>c.growth>=harvestGrowth,exclusive:true,deliver:true,
+      label:'Harvest ripe crops',estimateFor:'one basket delivered'
+    },
+    pick_apples:{
+      job:'pick',sites:'trees',eligible:t=>!t.fire&&appleCount(t)>0,exclusive:true,deliver:true,
+      label:'Pick apples',estimateFor:'one basket delivered'
+    },
+    collect_eggs:{
+      job:'gather',reach:10,approach:'Walking to the nest',
+      sites:'nests',eligible:n=>n.eggs>0,exclusive:true,deliver:true,
+      label:'Collect eggs for food',estimateFor:'up to 3 eggs from one nest delivered, 1 food each'
+    },
+    plant:{
+      job:'sow',reach:7,approach:field,
+      sites:'crops',eligible:c=>c.growth===0,exclusive:true,
+      label:'Plant crops',estimateFor:'one plot planted'
+    },
+    water:{
+      job:'water',reach:7,approach:field,
+      sites:'crops',eligible:c=>c.water<1&&growing(c),exclusive:true,
+      label:'Water crops',estimateFor:'one plot watered'
+    },
+    weed:{
+      job:'tend',reach:7,approach:field,
+      sites:'crops',eligible:growing,exclusive:true,
+      label:'Weed crops',estimateFor:'one plot weeded'
+    },
+    chop_wood:{
+      job:'fell',reach:9,approach:'Looking for timber',
+      sites:'trees',eligible:t=>!t.fire&&t.size>=1&&!t.protected,exclusive:true,deliver:true,
+      label:'Chop timber',estimateFor:'one tree felled and timber delivered'
+    },
+    mine:{
+      job:'mine',exclusive:true,deliver:true,
+      label:'Mine iron',estimateFor:'one load delivered'
+    },
+    repair:{
+      job:'repair',reach:17,approach:worksite,
+      sites:'houses',eligible:repairable,exclusive:true,project:true,
+      label:'Repair a cottage',estimateFor:'one cottage repaired'
+    },
+    rebuild:{
+      ...building,eligible:h=>h.burnedAt!==undefined,
+      label:'Rebuild a cottage',estimateFor:'one cottage rebuilt'
+    },
+    build:{
+      ...building,eligible:h=>h.build<10&&h.burnedAt===undefined,
+      label:'Build a cottage',estimateFor:'one cottage completed'
+    },
+    sleep:{
+      job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
+      label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
+    },
+    fight_fire:{
+      job:'douse',label:'Fight a cottage or tree fire',standby:'Watching for fires',
+      estimateFor:'one fire, including repeat bucket trips'
+    },
+    rescue:{
+      job:'rescue',exclusive:true,label:'Help a wounded or collapsed villager up',
+      standby:'Standing by to help the fallen',estimateFor:'one villager rescued'
+    },
+    attend_funeral:{
+      job:'funeral',label:'Attend a funeral',standby:'Waiting for a funeral',
+      estimateFor:'the end of a service reached in time'
+    },
+    light_lantern:{
+      job:'relight',exclusive:true,label:'Light a lantern',standby:'Checking the lanterns',
+      estimateFor:'one path or porch lantern lit'
+    },
+    eat_supper:{
+      job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
+      estimateFor:'one meal from the village pantry'
+    }
+  };
+  // Derive the fast lookup tables once. A new build and a rebuild share
+  // one claim type, and the target cottage distinguishes the two.
+  const dutyJobs={},byJob={},exclusive={},suitableSite={},standby={};
+  for(const [id,rule] of Object.entries(catalog)){
+    dutyJobs[id]=rule.job;
+    if(id!=='rebuild'){
+      byJob[rule.job]={id,...rule};
+      if(rule.exclusive)exclusive[rule.job]=id;
+    }
+    if(rule.eligible)suitableSite[id]=rule.eligible;
+    if(rule.standby)standby[id]=rule.standby;
+  }
+  const isProject=id=>!!catalog[id]?.project;
+  const waitingLabel=id=>standby[id]||'Waiting to '+id.replaceAll('_',' ');
+  return {catalog,dutyJobs,byJob,exclusive,suitableSite,standby,isProject,waitingLabel,
+    appleCount,harvestGrowth,growing,standing,safeHome};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossCatalog;

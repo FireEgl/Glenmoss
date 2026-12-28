@@ -1301,7 +1301,7 @@ const Paint=(()=>{
       '.#hsSSss#.','..##ss##..','..#aAAa#..','.#AaaAaA#.','.#saaaaS#.','..#aAAa#..','..######..'],pal,-5,-16-bob);
     if(a.vigil){
       line(2,-6,6,-10,'#7fab47');dot(5,-11,'#fff9c4',3);dot(6,-10,'#ffc269');
-    }else if(a.action==='Picking wildflowers'){
+    }else if(a.activityCode==='wildflowers'){
       line(4,-5,7,-10,'#629632');rect(6,-12,3,3,'#fffbc3');dot(7,-11,'#ffab44');
     }
   }
@@ -1365,7 +1365,7 @@ const Paint=(()=>{
     const age=a.shot===undefined?20:Math.max(0,t*10-a.shot);
     const kick=Math.max(0,1-age/1.8),draw=R(8*clamp((age-3)/6,0,1))/8;
     const lever=Math.sin(draw*PI),loaded=age>=11;
-    const tilt=(a.move||a.action==='Keeping watch') ? .31 : (a.pitch||0)-kick*.12+lever*.4;
+    const tilt=(a.move||a.task?.job==='watch') ? .31 : (a.pitch||0)-kick*.12+lever*.4;
     ctx.save();
     ctx.translate(6-R(2*kick),10);ctx.rotate(tilt);
     // Rotate a finished sprite so the individual pixels stay sharp.
@@ -1394,8 +1394,8 @@ const Paint=(()=>{
   }
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
-  const defending=a=>a.action==='Defending the village'||a.action==='Running into range'||a.action==='Seeking a clear shot';
-  const running=a=>a.move&&((a.fear&&!a.inside)||defending(a)||a.task?.job==='rescue');
+  const {aiming}=Glenmoss;
+  const running=a=>a.move&&((a.fear&&!a.inside)||aiming(a)||a.task?.job==='rescue');
   const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
   // The wandering crystal stays visible above tools and the mining helmet.
   function visitorCrystal(a,t){
@@ -1576,8 +1576,8 @@ const Paint=(()=>{
       ctx.translate(reading?-1:-2,-bow);
     }
     rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);dot(10,14,pal.s);dot(10,12,pal.i);
-    const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!defending(a);
-    const armed=a.style===3&&!scared&&(defending(a)||job==='hunt'||job==='watch');
+    const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!aiming(a);
+    const armed=a.style===3&&!scared&&(aiming(a)||job==='hunt'||job==='watch');
     if(a.vigil){
       // Fold both hands around a white flower.
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
@@ -2174,7 +2174,7 @@ const Paint=(()=>{
 
   function heldTorch(a,t,night){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
-    const busy=a.resting||a.load||defending(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
+    const busy=a.resting||a.load||aiming(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
     const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));

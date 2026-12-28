@@ -494,6 +494,60 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
+test('guard stays active from patrol through pursuit and shooting, then resumes patrol',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Wren');
+  a.x=0;
+  await call('select_duty',{duty:'guard',wait:false});
+  const check=async()=>{
+    const {assignment}=await call('get_status');
+    assert.equal(assignment.id,'guard');
+    assert.equal(assignment.state,'active');
+    assert.ok(Number.isFinite(assignment.estimatedSeconds)&&assignment.estimatedSeconds>0);
+    assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),assignment);
+  };
+  run(1);
+  assert.equal(a.task.job,'patrol');
+  await check();
+  const foe=monster(w);
+  foe.x=180;w.actors.push(foe);run(1);
+  assert.equal(a.action,'Running into range');
+  assert.equal(a.task,null);
+  await check();
+  foe.x=120;run(1);
+  assert.equal(w.arrows.length,1);
+  // Display text is not a source of simulation state.
+  a.action='Protecting the cottages';
+  await check();
+  w.actors=[a];run(1);
+  assert.equal(a.task.job,'patrol');
+  await check();
+  w.paused=true;
+  assert.equal((await call('get_status')).assignment.state,'waiting');
+});
+
+test('resource totals and duty sites agree for minor damage and paid repairs',async t=>{
+  const {w,join}=await manualValley(t);
+  const {call}=await join('Rowan');
+  const h=w.houses[0];
+  w.houses=[h];w.wood=w.mine.ore=0;
+  const check=async expected=>{
+    const repair=(await call('list_duties')).duties.find(d=>d.id==='repair');
+    const {projects,shortages}=await call('get_resources');
+    assert.deepEqual(repair.context.sites.map(s=>s.remaining),expected?[expected]:[]);
+    assert.deepEqual(projects,expected?[{cottage:1,job:'repair',progress:90,...expected}]:[]);
+    assert.equal(shortages.timber,expected?.timber??0);
+    assert.equal(shortages.iron,expected?.iron??0);
+  };
+  await check(null);
+  h.health=90;
+  await check({timber:1,iron:1});
+  h.ironPaid=true;h.repairTicks=4;
+  await check({timber:0,iron:0});
+  h.fire=60;
+  await check(null);
+});
+
 test('six logged-in visitors block relief settlers until a place opens',async t=>{
   const {w,join,run}=await manualValley(t);
   w.stats.deaths=3;
