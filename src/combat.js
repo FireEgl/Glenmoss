@@ -327,10 +327,15 @@ const GlenmossCombat = (() => {
     }
     return prey;
   }
+  // Attribute the first contact on each tick, even before a full second
+  // of damage accrues. This observation never needs to enter the save.
+  const attackers=new WeakMap();
+  const wallAttacker=(w,h)=>h.attackedAt===w.tick?attackers.get(h):undefined;
   function attackWall(w,a,h,side){
     // Count contact time on the cottage, once per simulation tick across all
     // attackers. A partial second survives interruptions and save/reload.
     if(h.attackedAt===w.tick)return;
+    attackers.set(h,a.kind);
     h.attackedAt=w.tick;
     h.attackTicks=(h.attackTicks||0)+1;
     if(h.attackTicks*step<1)return;
@@ -501,7 +506,7 @@ const GlenmossCombat = (() => {
     a.task=null;
   }
 
-  return {scheduleRaid,raid,boltDamage,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,
+  return {scheduleRaid,raid,boltDamage,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
     boltPose,actorY,villagerSignal,boltFrame,arrows,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();

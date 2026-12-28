@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.56.0</footer>
+    <footer id="version">Glenmoss v1.57.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -3134,10 +3134,15 @@ const GlenmossCombat = (() => {
     }
     return prey;
   }
+  // Attribute the first contact on each tick, even before a full second
+  // of damage accrues. This observation never needs to enter the save.
+  const attackers=new WeakMap();
+  const wallAttacker=(w,h)=>h.attackedAt===w.tick?attackers.get(h):undefined;
   function attackWall(w,a,h,side){
     // Count contact time on the cottage, once per simulation tick across all
     // attackers. A partial second survives interruptions and save/reload.
     if(h.attackedAt===w.tick)return;
+    attackers.set(h,a.kind);
     h.attackedAt=w.tick;
     h.attackTicks=(h.attackTicks||0)+1;
     if(h.attackTicks*step<1)return;
@@ -3308,7 +3313,7 @@ const GlenmossCombat = (() => {
     a.task=null;
   }
 
-  return {scheduleRaid,raid,boltDamage,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,
+  return {scheduleRaid,raid,boltDamage,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
     boltPose,actorY,villagerSignal,boltFrame,arrows,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();

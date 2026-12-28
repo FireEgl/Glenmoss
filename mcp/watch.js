@@ -26,7 +26,7 @@ function watchDuty(w,a,request,reply){
     reply({outcome,requestedDuty,completedDuty,reason,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');
-  function check(atTick=false){
+  function check(atTick=false,alert){
     if(finished)return;
     if(signal?.aborted)return cancel();
     const result=observe();
@@ -36,6 +36,9 @@ function watchDuty(w,a,request,reply){
       if(!atTick||result.outcome!=='completed')finish(result.outcome,result.reason);
       return;
     }
+    // Completion, failure and actual interruptions on this tick win over
+    // an unrelated warning. The underlying order continues on an alert.
+    if(alert)return finish('in_progress',alert);
     // Tokenless clients cannot use progress to extend the common 60s timeout.
     if(request&&!notify&&elapsed()>=50_000)finish('in_progress');
   }

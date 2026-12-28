@@ -1,0 +1,109 @@
+'use strict';
+const v=require('../src/world');
+const {wallAttacker}=require('../src/combat');
+
+// One observer per logged-in visitor. A warning is a change in danger,
+// not every step of a monster or every point lost by the same wall.
+function watchAlerts(w,visitor,onAlert){
+  let active=new Map(),shelter;
+  const unseen=new Map();
+  function scan(){
+    const current=new Map(),fresh=[];
+    const inside=visitor.inside&&w.houses.find(h=>Math.abs(visitor.x-h.x)<=3);
+    function add(key,data){
+      const old=active.get(key);
+      const changed=!old||data.cause!==old.cause||data.yourShelter&&!old.yourShelter||
+        data.nearby&&!old.approached||data.monster!==old.monster;
+      const alert={...data,tick:changed?w.tick:old.tick};
+      // Once per encounter even if the visitor walks back and forth at
+      // the edge of the warning radius.
+      current.set(key,{...alert,approached:data.nearby||old?.approached});
+      if(changed){
+        fresh.push(alert);
+        unseen.delete(key);
+        unseen.set(key,alert);
+        if(unseen.size>8)unseen.delete(unseen.keys().next().value);
+      }
+    }
+    for(const h of w.houses){
+      const cottage=h.style+1;
+      const location={cottage,x:h.x,intactPercent:v.cottagePercent(h),
+        yourShelter:inside===h||undefined};
+      if(h.fire||h.burnedAt===w.tick){
+        // Evacuation can happen on the very tick that ignites the roof.
+        if(shelter===h&&inside!==h)location.justLeft=true;
+        if(h.fire)add('fire'+h.id,{type:'fire',...location,bucketsRemaining:Math.ceil(h.fire/30)});
+        else add('ruin'+h.id,{type:'cottage_destroyed',...location});
+      }
+      if(h.attackedAt===w.tick)add('wall'+h.id,{type:'cottage_attack',...location,monster:wallAttacker(w,h)});
+    }
+    shelter=inside;
+    for(const p of w.actors){
+      if(p.dead)continue;
+      const x=Math.round(p.x);
+      if(p.group==='person'&&p.down){
+        add('down'+p.id,{type:'villager_down',name:p.kind,cause:p.downCause||'wounds',x,
+          depth:p.depth||undefined,...v.rescueTimers(p,w.speed),receivingAid:p.tendedAt===w.tick||undefined});
+      }else if(p.group==='monster'&&!p.retreat){
+        const distance=Math.abs(p.x-visitor.x);
+        add('monster'+p.id,{type:'monster',monster:p.kind,x,nearby:!visitor.depth&&distance<=v.crossbowRange});
+      }
+    }
+    for(const tree of w.trees)if(tree.fire)
+      add('tree'+tree.id,{type:'fire',tree:tree.type,x:tree.x,bucketsRemaining:Math.ceil(tree.fire/30)});
+    active=current;
+    return fresh;
+  }
+  scan(); // Existing dangers are included in the login response.
+  const stop=v.onTick(w,()=>{
+    if(visitor.dead){
+      stop();active.clear();unseen.clear();
+      onAlert([]);
+      return;
+    }
+    const fresh=scan();
+    if(fresh.length)onAlert(fresh,unreadReason());
+  });
+  function read(){
+    // Some clients never forward logging notifications to the model.
+    // Keep short-lived incidents until a normal tool reply carries them.
+    const alerts=[];
+    for(const [key,{approached,...alert}] of active){
+      if(unseen.get(key)?.justLeft)alert.justLeft=true;
+      alerts.push(alert);
+    }
+    const recentAlerts=[];
+    for(const [key,alert] of unseen)if(!active.has(key))recentAlerts.push(alert);
+    unseen.clear();
+    return {alerts:alerts.length?alerts:undefined,recentAlerts:recentAlerts.length?recentAlerts:undefined};
+  }
+  function hasAlerts(afterTick=-1){
+    if(unseen.size)return true;
+    for(const alert of active.values())if(alert.tick>afterTick)return true;
+    return false;
+  }
+  // A danger can begin while the client is deciding what to do. Check
+  // again at order time, skipping incidents the visitor is already handling.
+  function unreadReason(){
+    const {duty,inside}=visitor;
+    for(const key of unseen.keys()){
+      const alert=active.get(key);
+      if(!alert)continue;
+      const {type,monster,cottage,name,cause}=alert;
+      if(type==='villager_down'){
+        if(duty==='rescue')continue;
+        return name+' is down from '+cause+'.';
+      }
+      if(type==='cottage_destroyed')return 'Cottage '+cottage+' was destroyed.';
+      if(type==='fire'){
+        if(duty==='fight_fire')continue;
+        return (cottage?'Cottage '+cottage:'The '+alert.tree.toLowerCase()+' tree at x='+alert.x)+' is on fire.';
+      }
+      if(duty==='guard'||duty==='eat_supper'&&inside)continue;
+      if(type==='cottage_attack')return (monster||'A monster')+' is attacking cottage '+cottage+'.';
+      if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
+    }
+  }
+  return {stop,read,hasAlerts,unreadReason};
+}
+module.exports={watchAlerts};

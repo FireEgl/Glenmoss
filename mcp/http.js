@@ -74,7 +74,7 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         await session.server.connect(session.transport);
       }
       session.touch();
-      if(body?.method==='tools/call'&&body.params?.name==='select_duty'){
+      if(body?.method==='tools/call'&&['select_duty','get_status'].includes(body.params?.name)){
         res.once('close',()=>{
           if(!res.writableFinished)session.disconnect(body.id);
         });

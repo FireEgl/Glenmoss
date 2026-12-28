@@ -51,7 +51,9 @@ If a visitor cowers, a monster blocks supper or the next step needs supplies the
 
 Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
-Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. For either early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
+**[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. A new threat can return `in_progress` with a reason before a duty finishes. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
+
+Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
 Add a short `reason` to show what the visitor has in mind. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 

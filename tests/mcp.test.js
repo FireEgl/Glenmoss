@@ -874,7 +874,9 @@ test('string and zero progress tokens are echoed and cancellation closes only th
 
 function completionMessages(client){
   const messages=[];
-  client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>messages.push(params));
+  client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>{
+    if(params.logger==='glenmoss.duty')messages.push(params);
+  });
   return messages;
 }
 
@@ -1824,4 +1826,192 @@ test('a numbered firefighting order stays at the chosen cottage for both buckets
   assert.equal((await order).completedDuty,'fight_fire');
   assert.ok(!second.fire);
   assert.equal(first.fire,60);
+});
+
+function collectNotices(client){
+  const notices=[];
+  client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>notices.push(params));
+  return notices;
+}
+const warnings=messages=>messages.filter(m=>m.logger==='glenmoss.alert').flatMap(m=>m.data.alerts);
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping client on wall contact without cancelling rest or repeating each hit',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Rill',stdio);
+  const messages=collectNotices(client);
+  const h=w.houses[0];
+  a.x=h.x;a.rest=v.restMax/2;
+  run(1);
+  assert.ok(a.inside);
+  const foe=monster(w);
+  foe.x=h.x+31;foe.cd=1;w.actors.push(foe);
+  run(1);
+  const status=await call('get_status');
+  assert.equal(status.alerts[0].type,'monster');
+  assert.equal(status.alerts[0].nearby,true);
+  const order=call('select_duty',{duty:'sleep',reason:'Rest under this roof'});
+  await until(()=>a.order?.reason==='Rest under this roof');
+  foe.cd=0;
+  const tick=w.tick+1;
+  run(43);
+  const answer=await order;
+  assert.equal(answer.clock.tick,tick);
+  assert.equal(answer.outcome,'in_progress');
+  assert.equal(answer.assignment.id,'sleep');
+  assert.equal(answer.villager.sleeping,true);
+  assert.match(answer.reason,/Stone brute.*attacking cottage 1/);
+  assert.doesNotMatch(answer.reason,/guard|shoot|crossbow/i);
+  const wall=answer.alerts.find(b=>b.type==='cottage_attack');
+  assert.deepEqual(wall,{tick,type:'cottage_attack',cottage:1,x:h.x,intactPercent:100,yourShelter:true,monster:'Stone brute'});
+  const updated=(await call('get_resources')).alerts.find(b=>b.type==='cottage_attack');
+  assert.equal(updated.intactPercent,96);
+  assert.equal(updated.tick,tick);
+  await until(()=>warnings(messages).some(b=>b.type==='cottage_attack'));
+  assert.deepEqual(warnings(messages).map(b=>b.type),['monster','cottage_attack']);
+  assert.ok(messages.every(m=>m.level==='warning'));
+  w.actors=[a];run(470);
+  await until(()=>messages.some(m=>m.logger==='glenmoss.duty'));
+  assert.deepEqual(messages.filter(m=>m.logger==='glenmoss.duty').map(m=>m.data.completedDuty),['sleep']);
+  assert.equal((await call('get_status')).alerts,undefined);
+});
+
+test('an idle visitor learns about a burning shelter on ignition, even when the first tick forces an evacuation',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Flint');
+  const h=w.houses[0],messages=collectNotices(client);
+  a.x=h.x;run(3);
+  assert.ok(a.inside);
+  const next=call('get_status',{waitForAlertSeconds:30});
+  await delay(35);
+  h.fire=60;h.fireAge=0;h.spread=true;
+  run(1);
+  const status=await next;
+  const fire=status.alerts[0];
+  assert.equal(status.clock.tick,w.tick);
+  assert.deepEqual(fire,{type:'fire',tick:w.tick,x:h.x,cottage:1,intactPercent:100,justLeft:true,bucketsRemaining:2});
+  assert.equal(status.villager.sleeping,false);
+  assert.equal((await call('list_duties')).alerts[0].cottage,1);
+  run(30);
+  assert.ok(h.health<100&&h.health>0);
+  assert.equal((await call('get_status')).alerts[0].intactPercent,Math.ceil(h.health));
+  h.health=1;
+  run(10);
+  await until(()=>warnings(messages).length===2);
+  assert.deepEqual(warnings(messages).map(b=>b.type),['fire','cottage_destroyed']);
+  const cleared=await call('get_status');
+  assert.equal(cleared.alerts,undefined);
+  assert.equal(cleared.recentAlerts[0].type,'cottage_destroyed');
+  assert.equal((await call('get_status')).recentAlerts,undefined);
+});
+
+test('a collapse reaches both visitors immediately and timers update without new warnings',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Elder'),other=await join('Holly');
+  const m=collectNotices(first.client),n=collectNotices(other.client);
+  w.speed=10;
+  const work=first.call('select_duty',{duty:'mine'});
+  await until(()=>first.a.duty==='mine');
+  other.a.hunger=100;other.a.ration=false;
+  run(1);
+  const result=await work;
+  assert.equal(result.outcome,'in_progress');
+  assert.equal(first.a.duty,'mine');
+  assert.match(result.reason,/Holly.*hunger/);
+  const down=result.alerts[0];
+  assert.equal(down.type,'villager_down');
+  assert.equal(down.secondsLeft,10);
+  assert.equal(down.name,'Holly');
+  assert.equal(down.cause,'hunger');
+  assert.equal((await other.call('get_status')).villager.state,'incapacitated');
+  run(200);
+  assert.equal((await first.call('get_status')).alerts[0].secondsLeft,8);
+  await until(()=>warnings(m).length&&warnings(n).length);
+  assert.deepEqual(warnings(m),[down]);
+  assert.deepEqual(warnings(n),[down]);
+  await first.call('logout');
+  const tree=w.trees[0];tree.fire=30;tree.fireAge=0;
+  run(2);
+  await until(()=>warnings(n).some(b=>b.tree===tree.type));
+  assert.equal(warnings(m).length,1);
+  assert.ok(!(await first.call('get_status')).alerts);
+});
+
+test('a passing threat is retained until a normal reply even without a notification handler',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Vale');
+  const foe=monster(w);
+  foe.x=v.edge;w.actors.push(foe);
+  run(2);w.actors=[a];run(1);
+  const r=await call('get_resources');
+  assert.equal(r.alerts,undefined);
+  assert.equal(r.recentAlerts[0].monster,'Stone brute');
+  assert.equal(r.recentAlerts[0].nearby,false);
+  assert.equal((await call('get_resources')).recentAlerts,undefined);
+});
+
+test('one arrival and one proximity alert per monster, with no repeats from crossing the radius',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Lark'),messages=collectNotices(client);
+  const foe=monster(w);a.x=w.houses[0].x;run(2);
+  w.actors.push(foe);
+  for(const dx of [201,135,165,120]){
+    foe.x=a.x+dx;
+    run(1);
+  }
+  await until(()=>warnings(messages).length>=2);
+  assert.deepEqual(warnings(messages).map(m=>m.nearby),[false,true]);
+  assert.ok((await call('get_status',{waitForAlertSeconds:30})).alerts[0].nearby);
+  w.actors=[a];run(1);
+  await call('get_status',{waitForAlertSeconds:46},true);
+});
+
+test('a client can wait past an existing monster for a new hazard, including a short quiet timeout',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Ore');
+  const foe=monster(w);
+  a.x=w.houses[0].x;foe.x=v.edge;w.actors.push(foe);
+  run(1);
+  const known=await call('get_status',{waitForAlertSeconds:30});
+  const next=call('get_status',{waitForAlertSeconds:30,afterTick:known.clock.tick});
+  await delay(35);
+  foe.x=a.x+120;run(1);
+  const near=await next;
+  assert.ok(near.alerts[0].nearby);
+  assert.equal(near.clock.tick,w.tick);
+  const before=performance.now();
+  const timeout=await call('get_status',{waitForAlertSeconds:1,afterTick:near.clock.tick});
+  assert.ok(performance.now()-before>=950);
+  assert.deepEqual(timeout.alerts,near.alerts);
+});
+
+test('a danger arriving between decisions is reported once when the next order starts',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Rush');
+  await call('list_duties');
+  const tree=w.trees[0];
+  tree.fire=30;tree.fireAge=0;
+  run(1);
+  const result=await call('select_duty',{duty:'mine'});
+  assert.equal(result.outcome,'in_progress');
+  assert.match(result.reason,/tree.*fire/);
+  assert.equal(result.alerts[0].tree,tree.type);
+  assert.equal(a.duty,'mine');
+  const again=call('select_duty',{duty:'mine',reason:'Continue the trip'});
+  await until(()=>a.order?.reason==='Continue the trip');
+  await call('logout');
+  assert.equal((await again).outcome,'logged_out');
+});
+
+test('a dead visitor never gets a stale prompt for their own rescue',async t=>{
+  const {join,run}=await manualValley(t);
+  const {a,call}=await join('Oakley');
+  a.hunger=100;a.ration=false;
+  run(1);
+  assert.equal((await call('get_status')).alerts[0].name,'Oakley');
+  a.down=1;
+  run(1);
+  const last=await call('get_status',{waitForAlertSeconds:30});
+  assert.equal(last.villager.state,'dead');
+  assert.equal(last.alerts,undefined);
+  assert.equal(last.recentAlerts,undefined);
 });

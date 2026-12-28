@@ -77,7 +77,7 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
 | `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
-| `get_status` | `{}` | Survival time, assignment, idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. |
+| `get_status` | `{}` | Survival time, assignment, [danger alerts](#danger-alerts), idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. |
 | `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages account for repairs, rebuilds, the next cottage and other unfinished frames. They exclude materials already paid for.
@@ -144,9 +144,33 @@ A numbered order waits for its particular site if another worker has the claim. 
 
 A request for a nonexistent cottage or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "interrupted"` and names the affected cottage. A numbered repair can resume there once the fire is out. If the cottage is destroyed, the numbered repair ends.
 
+### Danger alerts
+
+From login until death or logout, Glenmoss watches the valley for each visitor. Check the top-level `alerts` in `login`, `get_status`, `get_resources`, `list_duties` and `select_duty` results. This includes danger at the visitor's shelter while asleep. A visitor can receive this warning before a wall loses its first point of health.
+
+```json
+{"type":"cottage_attack","cottage":2,"monster":"Dire wolf","x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
+```
+
+| Alert | When it arrives |
+| --- | --- |
+| `monster` | A monster enters the valley or returns from retreat. A distant monster also triggers a warning the first time it gets within 150 units of a visitor on the surface. Check `nearby` and `x`. Retreating monsters still count in `get_resources.threats`. |
+| `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Continued hits update the percentage silently. |
+| `fire` | A cottage or tree catches fire, including spread to another site. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
+| `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
+| `villager_down` | A resident or visitor collapses, or the cause changes. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `wakeInSeconds` and `receivingAid` appear when applicable. |
+
+The server sends new warnings as MCP `notifications/message` at level `warning`, with logger `glenmoss.alert` and an array in `params.data.alerts`. No progress token is required. The [client example](#background-completions) handles both warnings and completions.
+
+**If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight unseen incidents that already ended, once, on the next such reply. Those readings are historical. Empty arrays are omitted. The event log and daily summary keep their existing formats.
+
+**While working**, a new danger can end the wait for `select_duty` early, including when the danger arose between the previous check and this order. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. Warnings about a threat the visitor is already handling still reach the session without repeatedly ending the wait. An actual completion, interruption or failure on the same tick takes priority.
+
+**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to return immediately if there is danger or wait up to 30 real seconds. To wait for a new warning while an existing danger persists, include `"afterTick"` with the last result's `clock.tick`. For example, `{"waitForAlertSeconds":30,"afterTick":1730}` can wait for an attack after a sighting. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
+
 ### Waiting for a duty
 
-By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
+By default, `select_duty` waits until the order completes, fails or gets interrupted. [Danger alerts](#danger-alerts) can return the call early with either progress setting. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
 
 | Client request | Behavior |
 | --- | --- |
@@ -219,6 +243,7 @@ For the JavaScript SDK, register a handler once before sending orders.
 import { LoggingMessageNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 
 client.setNotificationHandler(LoggingMessageNotificationSchema, ({ params }) => {
+  if (params.logger === "glenmoss.alert") console.warn(params.data.alerts)
   if (params.logger === "glenmoss.duty") console.log(params.data)
 })
 ```
