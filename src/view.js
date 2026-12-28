@@ -236,7 +236,8 @@
       }
       const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
       if(ready&&conflict)note(conflict.msg,4200);
-      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&a.action===p.action&&a.order?.reason===p.order?.reason)))
+      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
+        a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -683,9 +684,13 @@
     const names=[];
     const blend=1-Math.exp(-dt*21);
     for(const a of w.actors){
-      if(a.group!=='person'||a.inside||a.hidden)continue;
-      const reason=a.agent&&!a.down&&a.order?.reason;
-      if(!labels&&!reason)continue;
+      if(a.group!=='person'||a.hidden)continue;
+      // Speech temporarily takes the place of the order explanation.
+      // An indoor speaker can still be heard from their cottage.
+      const spoken=a.agent&&a.speech;
+      if(a.inside&&!spoken)continue;
+      const speech=spoken||(a.agent&&!a.down&&a.order?.reason);
+      if(!labels&&!speech)continue;
       const wx=drawnX(a),x=sx(wx);
       if(x<0||x>innerWidth)continue;
       let n=tags.get(a.id);
@@ -694,19 +699,19 @@
         tags.set(a.id,n);
       }
       const b=n.b,name=labels?a.kind+' · '+a.action:a.kind;
-      if(n.label!==name||n.reason!==reason){
-        n.label=name;n.reason=reason;n.h=0;
-        b.className=a.agent?'name visitor'+(reason?' speech':''):'name';
+      if(n.label!==name||n.speech!==speech){
+        n.label=name;n.speech=speech;n.h=0;
+        b.className=a.agent?'name visitor'+(speech?' speech':''):'name';
         b.textContent=name;
-        if(reason){
+        if(speech){
           const line=document.createElement('span');
-          line.textContent=reason;b.append(line);
+          line.textContent=speech;b.append(line);
         }
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
       // the one-pixel stride bob on the character, out of the text.
       const floor=a.depth?pos.get(a.id).depth:Glenmoss.ground(wx);
-      const y=floor-Paint.nameHeight(a);
+      const y=floor-(a.inside?72:Paint.nameHeight(a));
       if(n.anchor===undefined||a.depth||w.paused||Math.abs(y-n.anchor)>30)n.anchor=y;
       else n.anchor=Math.min(y+1,n.anchor+(y-n.anchor)*blend);
       n.x=x;n.y=sy(n.anchor);
@@ -722,8 +727,8 @@
     }
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
-      const {b,x,reason,half,h,left,top}=n;
-      if(reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      const {b,x,speech,half,h,left,top}=n;
+      if(speech)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
@@ -921,7 +926,7 @@
       const guests=people().filter(a=>a.agent);
       if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
       if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
-      const activity=p=>[p.action,p.order?.reason&&'“'+p.order.reason+'”',
+      const activity=p=>[p.action,p.speech&&'Says “'+p.speech+'”',p.order?.reason&&'“'+p.order.reason+'”',
         p.conflict&&Glenmoss.claimText(p.conflict),
         'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
         (p.ration?' · 1 ration':'')].filter(Boolean).join('\n');

@@ -86,7 +86,7 @@ test('MCP is opt-in, checks origin and optional bearer token, and rejects unknow
 test('HTTP and stdio visitors share one valley, never one identity or job reservation',async t=>{
   const {url,snapshot,save}=await valley(t);
   const a=await connect(t,url),b=await connect(t,url,true);
-  const expected=['get_daily_summary','get_events','get_resources','get_status','list_duties','login','logout','select_duty'];
+  const expected=['get_daily_summary','get_events','get_resources','get_status','list_duties','login','logout','say','select_duty'];
   for(const {client} of [a,b]){
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(o=>o.name).sort(),expected);
@@ -2170,6 +2170,108 @@ function collectNotices(client){
 const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
 const warnings=messages=>notices(messages,'warning');
 
+test('say requires a living visitor and accepts only a public line from its own session',async t=>{
+  const {w,url,run}=await manualValley(t);
+  const {call}=await connect(t,url);
+  await call('say',{message:'Before login'},true);
+  await call('login',{name:'Kit'});
+  const a=w.actors[0];
+  for(const message of [undefined,42,' ','x'.repeat(121),'two\nlines','a\u202eb','a\u0000b'])
+    await call('say',{message},true);
+  await call('say',{message:'Hello',name:'Another visitor'},true);
+  assert.equal(a.speech,undefined);
+  const message='x'.repeat(120);
+  assert.deepEqual(await call('say',{message}),{sent:true,recipients:0,tick:0});
+  assert.equal(a.speech,message);
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
+  Object.assign(a,{travel:undefined,down:1,life:0});
+  run(1);
+  assert.ok(a.dead);
+  await call('say',{message:'After death'},true);
+});
+
+test('say reaches peers across transports while paused, with no replay or self echo',{timeout:6000},async t=>{
+  const {w,join}=await manualValley(t);
+  const sender=await join('Kit'),listener=await join('Vale',true),quiet=await join('Fern');
+  const own=collectNotices(sender.client),messages=collectNotices(listener.client);
+  w.paused=true;
+  const waiting=listener.call('get_status',{waitForAlertSeconds:3,afterTick:w.tick});
+  await delay(35);
+  const message='Is anyone near cottage 2?';
+  const sent=await sender.call('say',{message:'  '+message+'  '});
+  assert.deepEqual(sent,{sent:true,recipients:2,tick:0});
+  const first={type:'say',name:'Kit',message,tick:0};
+  const reply=await waiting;
+  assert.deepEqual(reply.recentAlerts,[first]);
+  assert.equal(reply.alerts,undefined);
+  assert.ok(reply.clock.paused);
+  assert.equal((await listener.call('get_status')).recentAlerts,undefined);
+  assert.equal((await sender.call('get_status')).recentAlerts,undefined);
+  const answer={type:'say',name:'Vale',message:'I am!',tick:0};
+  await listener.call('say',{message:answer.message});
+  await until(()=>notices(own,'info').length&&notices(messages,'info').length);
+  assert.deepEqual(notices(own,'info'),[answer]);
+  assert.deepEqual(notices(messages,'info'),[first]);
+  assert.deepEqual(warnings(messages),[]);
+  assert.deepEqual((await quiet.call('get_resources')).recentAlerts,[first,answer]);
+  assert.equal((await quiet.call('list_duties')).recentAlerts,undefined);
+  const late=await join('Olive');
+  assert.equal((await late.call('get_status')).recentAlerts,undefined);
+  await sender.call('logout');
+  assert.equal(sender.a.speech,undefined);
+  await sender.call('say',{message:'After logout'},true);
+});
+
+test('say preserves both outstanding duty waits, work claims and the speaker’s reason',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const sender=await join('Kit'),peer=await join('Fern');
+  w.houses[0].health=98;
+  const reason='Fix the roof before dark.';
+  const repair=sender.call('select_duty',{duty:'repair',cottage:1,reason});
+  await until(()=>sender.a.order?.reason===reason);
+  const work=peer.call('select_duty',{duty:'harvest'});
+  await until(()=>peer.a.duty==='harvest');
+  run(5);
+  const {order,task}=sender.a,claim=v.workClaim(w,sender.a);
+  const message='How much wheat did we get?';
+  await sender.call('say',{message});
+  assert.equal(sender.a.order,order);
+  assert.equal(sender.a.task,task);
+  assert.deepEqual(v.workClaim(w,sender.a),claim);
+  assert.equal(order.reason,reason);
+  assert.equal(sender.a.speech,message);
+  run(200);
+  const result=await work;
+  assert.equal(result.completedDuty,'harvest');
+  assert.deepEqual(result.recentAlerts,[
+    {type:'duty_reason',name:'Kit',duty:'repair',cottage:1,reason,tick:0},
+    {type:'say',name:'Kit',message,tick:5}
+  ]);
+  assert.equal((await repair).completedDuty,'repair');
+  assert.equal(sender.a.speech,message);
+  assert.equal(sender.a.order,undefined);
+});
+
+test('a new say bubble gets ten real seconds of its own, even while paused',async t=>{
+  const {w,join}=await manualValley(t);
+  const {a,call}=await join('Kit');
+  w.paused=true;w.speed=10;
+  await call('select_duty',{duty:'mine',reason:'Need iron',wait:false});
+  t.mock.timers.enable({apis:['setTimeout']});
+  await call('say',{message:'Heading down.'});
+  t.mock.timers.tick(7000);
+  assert.equal(a.speech,'Heading down.');
+  await call('say',{message:'Meet me by the bridge.'});
+  t.mock.timers.tick(9999);
+  assert.equal(a.speech,'Meet me by the bridge.');
+  t.mock.timers.tick(1);
+  assert.equal(a.speech,undefined);
+  assert.equal(a.order.reason,'Need iron');
+  assert.equal(w.tick,0);
+  t.mock.timers.reset();
+});
+
 test('a public duty reason wakes another visitor immediately while paused and lets work continue',{timeout:6500},async t=>{
   const {w,join,run}=await manualValley(t);
   const sender=await join('Kit'),idle=await join('Fern',true),busy=await join('Vale');
@@ -2210,10 +2312,13 @@ test('visitor reasons stay in the same valley and never displace a missed danger
   run(1);
   w.actors=w.actors.filter(a=>a!==foe);
   run(1);
-  for(let i=1;i<=9;i++)await author.call('select_duty',{duty:'mine',reason:'Trip '+i,wait:false});
+  for(let i=1;i<=9;i++){
+    if(i%2)await author.call('say',{message:'Trip '+i});
+    else await author.call('select_duty',{duty:'mine',reason:'Trip '+i,wait:false});
+  }
   const {recentAlerts}=await peer.call('get_status');
   assert.equal(recentAlerts[0].monsterId,foe.id);
-  assert.deepEqual(recentAlerts.slice(1).map(b=>b.reason),[3,4,5,6,7,8,9].map(n=>'Trip '+n));
+  assert.deepEqual(recentAlerts.slice(1).map(b=>b.reason??b.message),[3,4,5,6,7,8,9].map(n=>'Trip '+n));
   assert.equal((await elsewhere.call('get_status')).recentAlerts,undefined);
 });
 

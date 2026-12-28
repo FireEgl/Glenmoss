@@ -69,6 +69,8 @@ Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates 
 
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
 
+To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. Viewers see the message above the speaker or their cottage for ten real seconds. The current duty reason stays intact.
+
 Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
 Click a visitor to follow their walk home. While visitors are present, the viewer shows the positions and activities reported by the Node.js server. If no cottage is safe, idle visitors find a quiet spot to read under a tree or in the grass. They put the book away as soon as a cottage opens, danger approaches or their client gives them a job. When upgrading from v1.31.0 or earlier, refresh any open viewer tabs once after restarting the server.
