@@ -35,6 +35,16 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
       finishGrace?.();
       finishGrace=undefined;
     }
+    // Make the expired transport unusable before handing off its visit.
+    // Its eventual onclose must never log out the new owner.
+    function retire(){
+      clearTimeout(timer);
+      endGrace();
+      sessions.delete(transport.sessionId);
+      const previous=visit.detach();
+      server.close().catch(err=>console.error('MCP session close failed:',err.message));
+      return previous;
+    }
     const session={server,transport,track(res,body){
       endGrace();
       expireAfter(idleMs);
@@ -47,16 +57,20 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         if(body?.method==='tools/call')disconnect(body.id);
         if(openResponses)return;
         // An abrupt exit drops the final stream without sending DELETE.
-        // Allow the same session to reconnect before releasing its name.
+        // The same session may reconnect, or a fresh login can reclaim
+        // this visit by name while all of its streams are disconnected.
         const owner=visit.visitor,graceMs=Math.min(idleMs,disconnectMs);
-        if(owner&&!owner.dead){
-          // The world keeps running. A death frees the name for waiting
-          // logins even if the disconnected session still has time left.
-          const stop=onTick(getWorld(),()=>{if(owner.dead)endGrace()});
-          const released=new Promise(resolve=>{
-            finishGrace=()=>{stop();departures.delete(owner);resolve()};
-          });
-          departures.set(owner,{released,until:performance.now()+graceMs});
+        if(owner){
+          const w=getWorld();
+          if(owner.dead)return retire().leave(w);
+          const stop=onTick(w,()=>{if(owner.dead)retire().leave(w)});
+          finishGrace=()=>{stop();departures.delete(owner)};
+          const until=performance.now()+graceMs;
+          departures.set(owner,{until,take(){
+            const previous=retire();
+            if(performance.now()<until)return previous;
+            previous.leave(w);
+          }});
         }
         expireAfter(graceMs);
       });
@@ -107,8 +121,8 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         session=open();
         await session.server.connect(session.transport);
       }
-      // DELETE ends the visit in transport.onclose. It must not look like
-      // a reconnect to a login waiting for the old name to be released.
+      // A handoff may have retired this session while reading a POST.
+      if(id!==undefined&&sessions.get(id)!==session)return reject(404,'Session expired. Initialize a new connection.');
       if(req.method!=='DELETE')session.track(res,body);
       await session.transport.handleRequest(req,res,body);
       if(!session.transport.sessionId)await session.server.close();

@@ -6,7 +6,6 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioServerTransport}=require('@modelcontextprotocol/sdk/server/stdio.js');
 const {LoggingMessageNotificationSchema}=require('@modelcontextprotocol/sdk/types.js');
 const {serverFor}=require('./tools');
-const {reconnectMs}=require('./http');
 const {version}=require('../package.json');
 
 async function main(){
@@ -20,8 +19,6 @@ async function main(){
     // Only opt into progress when the outer client did. Otherwise the valley
     // must still give that client a reply before the usual 60 second timeout.
     const options={signal};
-    // A fresh login for a disconnected visitor's name can wait five minutes.
-    if(name==='login')options.timeout=reconnectMs+10_000;
     if(notify&&name==='select_duty'&&args.wait!==false){
       options.resetTimeoutOnProgress=true;
       options.onprogress=progress=>{
@@ -37,7 +34,8 @@ async function main(){
   async function close(){
     if(closing)return;
     closing=true;
-    try{await transport.terminateSession()}catch{} // The valley may already be closed.
+    // Closing the host can be a restart. Drop the stream and let the
+    // visitor reconnect by name. Explicit logout still ends the visit.
     await client.close();
     await server.close();
   }

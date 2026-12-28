@@ -23,7 +23,7 @@ const waitExplanations={
 };
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
-  'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
+  'After a disconnect, call login with the same name within five minutes to resume that visitor. Death or logout ends your run. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
@@ -44,7 +44,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
-    description:'Join as one villager and survive as long as possible in a single life. Pick a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
+    description:'After a disconnect, use your previous name within five minutes. resumed:true means you control the same visitor and their current assignment. Otherwise join with a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   say:{
@@ -155,10 +155,41 @@ function status(a,w){
     delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
     cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
 }
-// Ownership lives only in this transport session. Neither a villager id nor a
-// display name, both visible in the viewer, is a credential.
+// A transport owns at most one visit. A new login can take over only a
+// disconnected visit, after the HTTP endpoint has checked local access.
 function villageSession(getWorld,departures){
-  let visitor,pending,alerts,waiting,joining,speechTimer;
+  let visit;
+  const server=serverFor((name,args,request)=>{
+    if(!visit||request.signal.aborted)return reply({error:'Session closed.'});
+    const w=getWorld();
+    let resumed=false;
+    if(name==='login'){
+      const display=args.name.normalize('NFC').replace(/ +/g,' ');
+      args={name:display};
+      if(!visit.visitor||visit.visitor.dead){
+        const key=display.toLowerCase();
+        const owner=w.actors.find(p=>p.agent&&!p.dead&&p.kind.toLowerCase()===key);
+        const previous=owner&&departures.get(owner)?.take();
+        if(previous){
+          visit.leave(w);
+          visit=previous;
+          visit.attach(server);
+          resumed=true;
+        }
+      }
+    }
+    return visit.call(w,name,args,request,resumed);
+  });
+  visit=createVisit(server,getWorld);
+  return {server,get visitor(){return visit?.visitor},
+    disconnect:id=>visit?.disconnect(id),leave:w=>visit?.leave(w),
+    detach(){const previous=visit;visit=null;return previous}};
+}
+
+// Move the visit as a unit. Outstanding deliveries, unread alerts, speech
+// timers and completion notices must stay with the same actor.
+function createVisit(server,getWorld){
+  let visitor,pending,alerts,waiting,speechTimer;
   // A job can finish between inspecting the valley and selecting a duty.
   // Remember only the last offer for this session and the next selection.
   const offered=new Map();
@@ -212,7 +243,6 @@ function villageSession(getWorld,departures){
     background.set(duty,watch);
   }
   function leave(w){
-    joining=null;
     clearTimeout(speechTimer);
     if(visitor)delete visitor.speech;
     waiting?.finish();
@@ -223,8 +253,7 @@ function villageSession(getWorld,departures){
     if(visitor&&!visitor.dead)v.leaveVillage(w??getWorld(),visitor);
     visitor=null;
   }
-  const server=serverFor(async(name,args,request)=>{
-    const w=getWorld();
+  function call(w,name,args,request,resumed){
     // Capture the clock and visitor together at reply time, including after a long wait.
     const result=(extra,life=visitor)=>{
       const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:w.weather,
@@ -272,20 +301,9 @@ function villageSession(getWorld,departures){
       return result({},last);
     }
     if(name==='login'){
-      const display=args.name.normalize('NFC').replace(/ +/g,' ');
+      if(resumed)return result({resumed:true,assignment:assignment(),lastFailure:visitor.failedDuty});
+      const display=args.name;
       const match=s=>s.toLowerCase()===display.toLowerCase();
-      // A restarted client can arrive before the previous connection's
-      // grace period ends. Wait for its outcome, then check ownership again.
-      joining=null;
-      const owner=(!visitor||visitor.dead)&&w.actors.find(a=>a.agent&&match(a.kind));
-      const leaving=owner&&departures?.get(owner);
-      if(leaving){
-        const attempt=joining={id:request.requestId};
-        await leaving.released;
-        const cancelled=joining!==attempt||request.signal.aborted;
-        if(joining===attempt)joining=null;
-        if(cancelled)return reply({error:'Login cancelled.'});
-      }
       if(visitor&&!visitor.dead){
         if(match(visitor.kind))return result();
         return result({error:'This session already has a villager. Log out before changing names.'});
@@ -354,7 +372,7 @@ function villageSession(getWorld,departures){
         }
         // A reassigned order can still owe a delivery. The check after
         // selectDuty keeps that watch only while its trip is in progress.
-        if(report.outcome==='in_progress'||report.outcome==='reassigned'||
+        if(report.outcome==='in_progress'||report.outcome==='reassigned'||report.outcome==='disconnected'||
            visitor.duty===report.requestedDuty&&['interrupted','wounded','incapacitated'].includes(report.outcome))
           notifyOnCompletion(w);
         // The SDK suppresses the response to a cancelled request, so there
@@ -364,12 +382,11 @@ function villageSession(getWorld,departures){
       });
       pending.check(false,alerts.unreadReason());
     });
-  });
+  }
   function disconnect(id){
-    if(joining?.id===id)joining=null;
     if(pending&&pending.requestId===id)pending.finish('disconnected');
     if(waiting&&waiting.requestId===id)waiting.finish();
   }
-  return {server,leave,disconnect,get visitor(){return visitor}};
+  return {call,leave,disconnect,attach(next){server=next},get visitor(){return visitor}};
 }
 module.exports={serverFor,villageSession};

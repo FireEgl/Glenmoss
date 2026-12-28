@@ -158,6 +158,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.equal((await b.call('get_resources')).residentCap,6);
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
   await b.call('login',{name:'Nova'});
+  await b.call('logout');
   await b.close();
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
 });
@@ -576,18 +577,29 @@ test('a disconnected visitor finishes one order and rests while the other visito
   assert.equal(v.resources(w).visitors,2);
 });
 
-test('a death during the reconnect window releases the name for an already waiting login',{timeout:5000},async t=>{
-  const {w,join,url,run}=await manualValley(t);
+test('death during the reconnect window logs out the disconnected visitor immediately',{timeout:5000},async t=>{
+  const {w,join,url,run,snapshot}=await manualValley(t);
+  w.visitorsOnly=true;
   const old=await join('Birch'),next=await connect(t,url);
+  const id=old.transport.sessionId;
+  run(15);
   await old.client.close();
-  await delay(30);
-  const attempt=next.call('login',{name:'Birch'});
-  await delay(30);
+  await until(()=>snapshot()!==w);
   assert.ok(w.actors.includes(old.a));
   old.a.life=0;old.a.down=1;
   run(1);
-  assert.equal((await attempt).villager.survivedSeconds,0);
   assert.ok(old.a.dead);
+  assert.ok(w.autoPaused&&w.paused);
+  assert.equal(v.resources(w).visitors,0);
+  assert.equal(snapshot(),w);
+  const stale=await fetch(url+'/mcp',{headers:{...auth,Accept:'text/event-stream','Mcp-Session-Id':id}});
+  assert.equal(stale.status,404);
+  await stale.body.cancel();
+  const fresh=await next.call('login',{name:'Birch'});
+  assert.equal(fresh.villager.survivedSeconds,0);
+  assert.equal(fresh.resumed,undefined);
+  assert.ok(w.actors.some(p=>p.agent&&p.id!==old.a.id));
+  assert.equal(w.paused,false);
   assert.equal(v.resources(w).visitors,1);
 });
 
@@ -636,37 +648,124 @@ test('killing the stdio bridge during a duty logs off the last visitor and pause
   assert.ok(!w.paused&&!w.autoPaused);
 });
 
-test('an immediate restart can reuse the name once and starts a new life',async t=>{
-  const {w,join,url,run}=await manualValley(t,{disconnectMs:300});
+test('exactly one new client can reclaim an existing visitor and the stale session loses control',{timeout:5000},async t=>{
+  const {w,join,url,run,snapshot}=await manualValley(t,{disconnectMs:500});
   const old=await join('Yew');
   const a=await connect(t,url),b=await connect(t,url);
   run(12);
+  const id=old.transport.sessionId;
   await old.client.close();
-  await delay(30);
+  await until(()=>snapshot()!==w);
   assert.ok(w.actors.includes(old.a));
   const replies=await Promise.all([a,b].map(c=>c.client.callTool({name:'login',arguments:{name:'yew'}})));
   assert.equal(replies.filter(r=>r.isError).length,1);
   const won=JSON.parse(replies.find(r=>!r.isError).content[0].text);
-  assert.equal(won.villager.survivedSeconds,0);
-  assert.equal(won.villager.name,'yew');
+  assert.equal(won.resumed,true);
+  assert.equal(won.villager.survivedSeconds,1.2);
+  assert.equal(won.villager.name,'Yew');
+  assert.equal(snapshot(),w);
+  for(const method of ['GET','DELETE']){
+    const stale=await fetch(url+'/mcp',{method,headers:{...auth,Accept:'text/event-stream','Mcp-Session-Id':id}});
+    assert.equal(stale.status,404);
+    await stale.body.cancel();
+  }
+  await delay(550);
   assert.equal(v.resources(w).visitors,1);
-  assert.equal(w.daily.rows[old.a.id].outcome,'left');
-  assert.ok(!w.actors.includes(old.a));
+  assert.ok(w.actors.includes(old.a));
+  assert.notEqual(w.daily.rows[old.a.id].outcome,'left');
+  const winner=replies[0].isError?b:a;
+  await winner.call('select_duty',{duty:'mine',wait:false});
+  assert.equal(old.a.duty,'mine');
 });
 
-test('a replacement killed while waiting for a name never creates another visitor',async t=>{
-  const {w,join,url}=await manualValley(t,{disconnectMs:300});
+test('a restarted client resumes the actual miner at full capacity, preserving cargo, claims and messages',{timeout:6000},async t=>{
+  const {w,join,url,run,snapshot}=await manualValley(t);
+  const old=await join('Étoile Vale'),peer=await join('Clover');
+  for(const name of ['Poppy','Beech','Rain','Flint'])await join(name);
+  const back=await connect(t,url),messages=collectNotices(back.client);
+  const {a}=old;
+  a.ration=true;w.food--;
+  await old.call('select_duty',{duty:'mine',wait:false,reason:'Repair the roof.'});
+  for(let i=0;i<1500&&!a.cargo;i++)run(1);
+  assert.ok(a.depth&&a.cargo&&a.order);
+  const order=a.order,task=a.task,claim=v.workClaim(w,a);
+  await old.call('say',{message:'Iron coming up.'});
+  await old.client.close();
+  await until(()=>snapshot()!==w);
+  run(3);
+  await peer.call('login',{name:a.kind},true);
+  await peer.call('say',{message:'I have timber.'});
+  const before=structuredClone(a),food=w.food;
+  const resumed=await back.call('login',{name:'e\u0301toile  VALE'});
+  assert.equal(resumed.resumed,true);
+  assert.equal(resumed.villager.name,a.kind);
+  assert.equal(resumed.villager.survivedSeconds,w.tick/10);
+  assert.equal(resumed.villager.carrying.item,'ore');
+  assert.equal(resumed.assignment.id,'mine');
+  assert.equal(resumed.villager.reason,'Repair the roof.');
+  assert.ok(resumed.recentAlerts.some(e=>e.type==='say'&&e.message==='I have timber.'));
+  assert.equal(w.food,food);
+  assert.equal(v.resources(w).visitors,6);
+  assert.equal(snapshot(),w);
+  assert.ok(w.actors.includes(a));
+  assert.deepEqual(a,before);
+  assert.equal(a.task,task);
+  assert.equal(a.order,order);
+  assert.deepEqual(v.workClaim(w,a),claim);
+  await peer.call('say',{message:'Meet me at home.'});
+  await until(()=>notices(messages,'info').some(e=>e.message==='Meet me at home.'));
+  assert.equal((await back.call('get_status')).recentAlerts.filter(e=>e.type==='say').length,1);
+  run(500);
+  await until(()=>messages.some(m=>m.logger==='glenmoss.duty'));
+  assert.deepEqual(messages.filter(m=>m.logger==='glenmoss.duty').map(m=>m.data.completedDuty),['mine']);
+  assert.equal(a.completedCycles.mine,1);
+  assert.equal(w.mine.delivered,3);
+  await back.call('logout');
+  assert.equal(v.resources(w).visitors,5);
+  assert.ok(!w.actors.includes(a));
+});
+
+test('restarting a stdio client resumes a blocked duty and delivers its completion to the new client',{timeout:8000},async t=>{
+  const {w,join,url,run,snapshot}=await manualValley(t);
+  w.visitorsOnly=true;
+  const old=await join('Holly',true);
+  const work=old.client.callTool({name:'select_duty',arguments:{duty:'harvest'}}).catch(e=>e);
+  await until(()=>old.a.order?.clientWaiting);
+  run(5);
+  await old.client.close();
+  await work;
+  await until(()=>snapshot()!==w);
+  run(4);
+  const back=await connect(t,url,true),messages=collectNotices(back.client);
+  const restored=await back.call('login',{name:'Holly'});
+  assert.equal(restored.resumed,true);
+  assert.equal(restored.villager.survivedSeconds,.9);
+  assert.equal(restored.villager.duty,'harvest');
+  assert.equal(old.a.dutyTicks,9);
+  assert.equal(old.a.order.clientWaiting,false);
+  assert.equal(w.paused,false);
+  assert.equal(snapshot(),w);
+  run(150);
+  await until(()=>messages.some(m=>m.logger==='glenmoss.duty'));
+  assert.equal(old.a.completedCycles.harvest,1);
+  assert.equal((await back.call('get_status')).villager.lastCompletedDuty,'harvest');
+  await back.call('logout');
+  assert.ok(w.autoPaused&&w.paused);
+});
+
+test('repeated drops restart the grace period without duplicate visitors',async t=>{
+  const {w,join,url,snapshot}=await manualValley(t,{disconnectMs:300});
   const old=await join('Ivy'),next=await connect(t,url);
   await old.client.close();
-  await delay(25);
-  const attempt=next.client.callTool({name:'login',arguments:{name:'Ivy'}}).catch(err=>err);
-  await delay(35);
+  await until(()=>snapshot()!==w);
+  assert.equal((await next.call('login',{name:'Ivy'})).resumed,true);
+  assert.equal(snapshot(),w);
   await next.client.close();
-  assert.ok((await attempt) instanceof Error);
+  await until(()=>snapshot()!==w);
   await until(()=>!w.actors.includes(old.a));
-  await delay(100);
   assert.equal(v.resources(w).visitors,0);
   assert.equal(w.events.filter(e=>e.msg.startsWith('Ivy is joining')).length,1);
+  assert.equal(w.events.filter(e=>e.msg==='Ivy left Glenmoss.').length,1);
 });
 
 test('reconnecting the same session preserves its visitor and denies a competing login',async t=>{
@@ -676,12 +775,10 @@ test('reconnecting the same session preserves its visitor and denies a competing
   const headers={...auth,Accept:'text/event-stream','Mcp-Session-Id':owner.transport.sessionId};
   await owner.client.close();
   await until(()=>snapshot().actors[0].reconnectSeconds===1);
-  const attempt=rival.call('login',{name:'aspen'},true);
-  await delay(30);
   const stream=await fetch(url+'/mcp',{headers});
   assert.equal(stream.status,200);
   assert.equal(snapshot(),w);
-  await attempt;
+  await rival.call('login',{name:'aspen'},true);
   await delay(400);
   assert.ok(w.actors.includes(owner.a));
   assert.equal(owner.a.duty,'build');

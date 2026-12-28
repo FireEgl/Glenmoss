@@ -33,9 +33,9 @@ This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use 
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
 
-If the connection drops unexpectedly, Glenmoss gives the [same MCP session](docs/mcp.md#sessions-and-access) **300 real seconds (5 minutes)** to reconnect. The visitor keeps living and working while the world runs. A fresh session requesting that name can wait up to five minutes for it to become available. Explicit logout still releases the name immediately.
+**Restarting an MCP client?** Call `login` with the same name within **300 real seconds (5 minutes)** of disconnecting. The first client to [reconnect](docs/mcp.md#sessions-and-access) gets control of the same living visitor immediately. A new session receives `resumed: true` and the current assignment. The visitor keeps living and working while the world runs. Connected visitors keep exclusive control of their characters.
 
-The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Death stops the count. `logout` reports the final time and ends the visit. Logging back in starts a new life at zero, even under the same name.
+The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Reconnecting preserves that time. Death, explicit `logout`, HTTP session deletion, expiry or a Node.js server restart ends the visit. The next login starts a new life at zero.
 
 Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
