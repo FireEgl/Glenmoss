@@ -40,6 +40,7 @@ async function main(){
   }
   await client.connect(transport);
   process.stdin.once('end',close);
+  process.stdin.once('close',close);
   for(const signal of ['SIGTERM','SIGINT'])process.once(signal,close);
   await server.connect(new StdioServerTransport());
 }

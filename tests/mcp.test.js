@@ -471,11 +471,11 @@ for(const visitorsOnly of [false,true])test('death and session expiry release a 
   assert.equal(w.paused,visitorsOnly);
 });
 
-async function manualValley(t){
+async function manualValley(t,options={}){
   const w=v.create(11);
   v.setTimeLock(w,true);
   w.forecast=w.nextAttack=1e6;w.actors=[];w.crops=[w.crops[0]];
-  const server=http.createServer(endpoint(()=>w,{token}));
+  const server=http.createServer(endpoint(()=>w,{token,...options}));
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections()});
@@ -493,6 +493,130 @@ async function until(condition){
   for(let i=0;i<200&&!condition();i++)await delay(10);
   assert.ok(condition(),'MCP request did not reach expected state');
 }
+
+test('a lost HTTP client releases its tunnel, ration and name while other visitors stay connected',async t=>{
+  const {w,join,url}=await manualValley(t,{disconnectMs:120});
+  w.paused=true;
+  const miner=await join('Sage'),other=await join('Wren'),queued=await join('Elm');
+  const id=miner.transport.sessionId;
+  for(const p of [miner,other,queued])await p.call('select_duty',{duty:'mine',wait:false});
+  assert.ok(queued.a.conflict);
+  const food=w.food;
+  miner.a.ration=true;w.food--;
+  await miner.client.close(); // Abort the stream without sending DELETE.
+  await until(()=>!w.actors.includes(miner.a));
+  assert.equal(w.food,food);
+  assert.equal(w.daily.rows[miner.a.id].outcome,'left');
+  assert.equal(w.events.filter(e=>e.msg==='Sage left Glenmoss.').length,1);
+  assert.equal(v.resources(w).residentCap,4);
+  assert.deepEqual(Object.values(v.mineTunnels(w)).sort(),['Elm','Wren']);
+  assert.ok(!queued.a.conflict&&w.paused);
+  assert.equal((await other.call('get_status')).villager.duty,'mine');
+  const stale=await fetch(url+'/mcp',{headers:{...auth,Accept:'text/event-stream','Mcp-Session-Id':id}});
+  assert.equal(stale.status,404);
+  await stale.body.cancel();
+  assert.notEqual((await join('Sage')).a.id,miner.a.id);
+});
+
+test('killing the stdio bridge during a duty logs off the last visitor and pauses the clock',async t=>{
+  const {w,join,run}=await manualValley(t,{disconnectMs:100});
+  w.visitorsOnly=true;
+  const {a,client,transport}=await join('Bay',true);
+  const pending=client.callTool({name:'select_duty',arguments:{duty:'mine'}}).catch(err=>err);
+  await until(()=>a.task?.job==='mine');
+  run(3);
+  assert.ok(!w.paused&&v.resources(w).mine.occupied);
+  process.kill(transport.pid,'SIGKILL');
+  assert.ok((await pending) instanceof Error);
+  await until(()=>w.autoPaused);
+  assert.equal(v.resources(w).visitors,0);
+  assert.ok(w.paused&&!v.resources(w).mine.occupied);
+  const tick=w.tick;
+  run(10);
+  assert.equal(w.tick,tick);
+  const back=await join('Bay');
+  assert.notEqual(back.a.id,a.id);
+  assert.ok(!w.paused&&!w.autoPaused);
+});
+
+test('an immediate restart can reuse the name once and starts a new life',async t=>{
+  const {w,join,url,run}=await manualValley(t,{disconnectMs:300});
+  const old=await join('Yew');
+  const a=await connect(t,url),b=await connect(t,url);
+  run(12);
+  await old.client.close();
+  await delay(30);
+  assert.ok(w.actors.includes(old.a));
+  const replies=await Promise.all([a,b].map(c=>c.client.callTool({name:'login',arguments:{name:'yew'}})));
+  assert.equal(replies.filter(r=>r.isError).length,1);
+  const won=JSON.parse(replies.find(r=>!r.isError).content[0].text);
+  assert.equal(won.villager.survivedSeconds,0);
+  assert.equal(won.villager.name,'yew');
+  assert.equal(v.resources(w).visitors,1);
+  assert.equal(w.daily.rows[old.a.id].outcome,'left');
+  assert.ok(!w.actors.includes(old.a));
+});
+
+test('a replacement killed while waiting for a name never creates another visitor',async t=>{
+  const {w,join,url}=await manualValley(t,{disconnectMs:300});
+  const old=await join('Ivy'),next=await connect(t,url);
+  await old.client.close();
+  await delay(25);
+  const attempt=next.client.callTool({name:'login',arguments:{name:'Ivy'}}).catch(err=>err);
+  await delay(35);
+  await next.client.close();
+  assert.ok((await attempt) instanceof Error);
+  await until(()=>!w.actors.includes(old.a));
+  await delay(100);
+  assert.equal(v.resources(w).visitors,0);
+  assert.equal(w.events.filter(e=>e.msg.startsWith('Ivy is joining')).length,1);
+});
+
+test('reconnecting the same session preserves its visitor and denies a competing login',async t=>{
+  const {w,join,url}=await manualValley(t,{disconnectMs:350});
+  const owner=await join('Aspen'),rival=await connect(t,url);
+  await owner.call('select_duty',{duty:'build',wait:false});
+  const headers={...auth,Accept:'text/event-stream','Mcp-Session-Id':owner.transport.sessionId};
+  await owner.client.close();
+  await delay(25);
+  const attempt=rival.call('login',{name:'aspen'},true);
+  await delay(30);
+  const stream=await fetch(url+'/mcp',{headers});
+  assert.equal(stream.status,200);
+  await attempt;
+  await delay(400);
+  assert.ok(w.actors.includes(owner.a));
+  assert.equal(owner.a.duty,'build');
+  assert.equal(v.resources(w).visitors,1);
+  await stream.body.cancel();
+  await until(()=>!w.actors.includes(owner.a));
+});
+
+test('aborting one status wait leaves a connected visitor alone, losing the last open wait releases it',async t=>{
+  const {w,join,url}=await manualValley(t,{disconnectMs:150});
+  const {a,client,transport,call}=await join('Kit');
+  const status=async(id,seconds)=>fetch(url+'/mcp',{method:'POST',
+    headers:{...auth,'Content-Type':'application/json',Accept:'application/json, text/event-stream',
+      'Mcp-Session-Id':transport.sessionId},
+    body:JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{
+      name:'get_status',arguments:{waitForAlertSeconds:seconds}
+    }})});
+  const wait=await status('one',40);
+  assert.equal(wait.status,200);
+  await wait.body.cancel();
+  await delay(230);
+  assert.equal((await call('get_status')).villager.name,'Kit');
+  await client.close();
+  await delay(20);
+  // A client can also use the same HTTP session with just POST requests.
+  const reply=await status('two',0);
+  assert.match(await reply.text(),/Kit/);
+  await delay(230);
+  assert.ok(w.actors.includes(a));
+  const last=await status('three',40);
+  await last.body.cancel();
+  await until(()=>!w.actors.includes(a));
+});
 
 test('guard stays active from patrol through pursuit and shooting, then resumes patrol',async t=>{
   const {w,join,run}=await manualValley(t);

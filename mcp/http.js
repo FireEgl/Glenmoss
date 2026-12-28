@@ -12,26 +12,52 @@ function authorized(token,header){
 
 // The MCP route is opt-in and loopback only. Each initialize gets a fresh
 // protocol server, transport and villager. SSE reconnects keep the same visit.
-function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000}={}){
-  const sessions=new Map();
+function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000,disconnectMs=3000}={}){
+  const sessions=new Map(),departures=new WeakMap();
   function open(){
-    const {server,leave,disconnect}=villageSession(getWorld);
+    const visit=villageSession(getWorld,departures);
+    const {server,leave,disconnect}=visit;
     // Use the SDK's SSE mode to stream progress and the result on one POST.
     const transport=new StreamableHTTPServerTransport({
       sessionIdGenerator:randomUUID,
       enableJsonResponse:false,
       onsessioninitialized:id=>sessions.set(id,session)
     });
-    let timer;
-    const session={server,transport,disconnect,touch(){
+    let timer,finishGrace,openResponses=0;
+    function expireAfter(ms){
       clearTimeout(timer);
-      timer=setTimeout(()=>server.close(),idleMs);
+      timer=setTimeout(()=>server.close(),ms);
       timer.unref();
+    }
+    function endGrace(){
+      finishGrace?.();
+      finishGrace=undefined;
+    }
+    const session={server,transport,track(res,body){
+      endGrace();
+      expireAfter(idleMs);
+      openResponses++;
+      res.once('close',()=>{
+        openResponses--;
+        // The SDK keeps a separate GET stream for alerts. Completed POSTs
+        // and individual cancelled waits are normal parts of a visit.
+        if(res.writableFinished||sessions.get(transport.sessionId)!==session)return;
+        if(body?.method==='tools/call')disconnect(body.id);
+        if(openResponses)return;
+        // An abrupt exit drops the final stream without sending DELETE.
+        // Allow the same session to reconnect before releasing its name.
+        const owner=visit.visitor;
+        if(owner&&!owner.dead)departures.set(owner,new Promise(resolve=>{
+          finishGrace=()=>{departures.delete(owner);resolve()};
+        }));
+        expireAfter(Math.min(idleMs,disconnectMs));
+      });
     }};
     transport.onclose=()=>{
       clearTimeout(timer);
       sessions.delete(transport.sessionId);
       leave();
+      endGrace();
     };
     return session;
   }
@@ -73,12 +99,9 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         session=open();
         await session.server.connect(session.transport);
       }
-      session.touch();
-      if(body?.method==='tools/call'&&['select_duty','get_status'].includes(body.params?.name)){
-        res.once('close',()=>{
-          if(!res.writableFinished)session.disconnect(body.id);
-        });
-      }
+      // DELETE ends the visit in transport.onclose. It must not look like
+      // a reconnect to a login waiting for the old name to be released.
+      if(req.method!=='DELETE')session.track(res,body);
       await session.transport.handleRequest(req,res,body);
       if(!session.transport.sessionId)await session.server.close();
     }catch(err){

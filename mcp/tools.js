@@ -143,8 +143,8 @@ function status(a,w){
 }
 // Ownership lives only in this transport session. Neither a villager id nor a
 // display name, both visible in the viewer, is a credential.
-function villageSession(getWorld){
-  let visitor,pending,alerts,waiting;
+function villageSession(getWorld,departures){
+  let visitor,pending,alerts,waiting,joining;
   // A job can finish between inspecting the valley and selecting a duty.
   // Remember only the last offer for this session and the next selection.
   const offered=new Map();
@@ -193,6 +193,7 @@ function villageSession(getWorld){
     background.set(duty,watch);
   }
   function leave(w){
+    joining=null;
     waiting?.finish();
     alerts?.stop();
     alerts=null;
@@ -201,7 +202,7 @@ function villageSession(getWorld){
     if(visitor&&!visitor.dead)v.leaveVillage(w??getWorld(),visitor);
     visitor=null;
   }
-  const server=serverFor((name,args,request)=>{
+  const server=serverFor(async(name,args,request)=>{
     const w=getWorld();
     // Capture the clock and visitor together at reply time, including after a long wait.
     const result=(extra,life=visitor)=>{
@@ -252,6 +253,18 @@ function villageSession(getWorld){
     if(name==='login'){
       const display=args.name.normalize('NFC').replace(/ +/g,' ');
       const match=s=>s.toLowerCase()===display.toLowerCase();
+      // A restarted client can arrive before the previous connection's
+      // grace period ends. Wait for its outcome, then check ownership again.
+      joining=null;
+      const owner=(!visitor||visitor.dead)&&w.actors.find(a=>a.agent&&match(a.kind));
+      const leaving=owner&&departures?.get(owner);
+      if(leaving){
+        const attempt=joining={id:request.requestId};
+        await leaving;
+        const cancelled=joining!==attempt||request.signal.aborted;
+        if(joining===attempt)joining=null;
+        if(cancelled)return reply({error:'Login cancelled.'});
+      }
       if(visitor&&!visitor.dead){
         if(match(visitor.kind))return result();
         return result({error:'This session already has a villager. Log out before changing names.'});
@@ -307,9 +320,10 @@ function villageSession(getWorld){
     });
   });
   function disconnect(id){
+    if(joining?.id===id)joining=null;
     if(pending&&pending.requestId===id)pending.finish('disconnected');
     if(waiting&&waiting.requestId===id)waiting.finish();
   }
-  return {server,leave,disconnect};
+  return {server,leave,disconnect,get visitor(){return visitor}};
 }
 module.exports={serverFor,villageSession};
