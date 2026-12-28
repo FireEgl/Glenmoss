@@ -15,7 +15,7 @@ function authorized(token,header){
 // The MCP route is opt-in and loopback only. Each initialize gets a fresh
 // protocol server, transport and villager. SSE reconnects keep the same visit.
 function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000,disconnectMs=reconnectMs}={}){
-  const sessions=new Map(),departures=new WeakMap();
+  const sessions=new Map(),departures=new Map();
   function open(){
     const visit=villageSession(getWorld,departures);
     const {server,leave,disconnect}=visit;
@@ -48,14 +48,17 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
         if(openResponses)return;
         // An abrupt exit drops the final stream without sending DELETE.
         // Allow the same session to reconnect before releasing its name.
-        const owner=visit.visitor;
-        if(owner&&!owner.dead)departures.set(owner,new Promise(resolve=>{
+        const owner=visit.visitor,graceMs=Math.min(idleMs,disconnectMs);
+        if(owner&&!owner.dead){
           // The world keeps running. A death frees the name for waiting
           // logins even if the disconnected session still has time left.
           const stop=onTick(getWorld(),()=>{if(owner.dead)endGrace()});
-          finishGrace=()=>{stop();departures.delete(owner);resolve()};
-        }));
-        expireAfter(Math.min(idleMs,disconnectMs));
+          const released=new Promise(resolve=>{
+            finishGrace=()=>{stop();departures.delete(owner);resolve()};
+          });
+          departures.set(owner,{released,until:performance.now()+graceMs});
+        }
+        expireAfter(graceMs);
       });
     }};
     transport.onclose=()=>{
@@ -67,7 +70,7 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
     return session;
   }
 
-  return async function handle(req,res){
+  async function handle(req,res){
     function reject(status,message){
       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
       res.end(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32000,message}}));
@@ -115,6 +118,18 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
       else res.end();
       console.error('Glenmoss MCP request failed:',err.message);
     }
+  }
+  // Keep real-time connection data out of the simulation, saves and MCP
+  // replies. The viewer only needs seconds left, even on a paused clock.
+  handle.snapshot=w=>{
+    if(!departures.size)return w;
+    const now=performance.now();
+    return {...w,actors:w.actors.map(a=>{
+      const grace=departures.get(a);
+      if(!grace)return a;
+      return {...a,reconnectSeconds:Math.ceil(Math.max(0,grace.until-now)/1000)};
+    })};
   };
+  return handle;
 }
 module.exports={endpoint,reconnectMs};

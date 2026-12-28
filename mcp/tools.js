@@ -281,7 +281,7 @@ function villageSession(getWorld,departures){
       const leaving=owner&&departures?.get(owner);
       if(leaving){
         const attempt=joining={id:request.requestId};
-        await leaving;
+        await leaving.released;
         const cancelled=joining!==attempt||request.signal.aborted;
         if(joining===attempt)joining=null;
         if(cancelled)return reply({error:'Login cancelled.'});

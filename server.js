@@ -121,7 +121,7 @@ const server=http.createServer((req,res)=>{
         if(url.searchParams.has('paused'))Glenmoss.setPaused(w,url.searchParams.get('paused')==='true');
         persist();
       }
-      return send(200,'application/json',JSON.stringify(w));
+      return send(200,'application/json',JSON.stringify(mcp?mcp.snapshot(w):w));
     }catch(err){console.error(err.message);return send(500,'text/plain','Could not load the world. Check the server terminal.')}
   }
   send(404,'text/plain','Not found');

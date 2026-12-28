@@ -475,7 +475,8 @@ async function manualValley(t,options={}){
   const w=v.create(11);
   v.setTimeLock(w,true);
   w.forecast=w.nextAttack=1e6;w.actors=[];w.crops=[w.crops[0]];
-  const server=http.createServer(endpoint(()=>w,{token,...options}));
+  const mcp=endpoint(()=>w,{token,...options});
+  const server=http.createServer(mcp);
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections()});
@@ -487,7 +488,7 @@ async function manualValley(t,options={}){
     delete a.travel;a.x=w.crops[0].x;
     return {...c,a};
   };
-  return {w,url,server,join,run:n=>{for(let i=0;i<n;i++)v.tick(w)}};
+  return {w,url,server,join,snapshot:()=>mcp.snapshot(w),run:n=>{for(let i=0;i<n;i++)v.tick(w)}};
 }
 async function until(condition){
   for(let i=0;i<200&&!condition();i++)await delay(10);
@@ -524,24 +525,55 @@ test('an ordered nap earns duty time only until the first full rest',async t=>{
 });
 
 test('a dropped stream holds the visitor for exactly 300 real seconds even while paused',{timeout:5000},async t=>{
-  const {w,server,join}=await manualValley(t);
+  const {w,server,join,snapshot}=await manualValley(t);
   const dropped=new Promise(resolve=>server.on('request',(req,res)=>{
     if(req.method==='GET')res.once('close',resolve);
   }));
   const {a,client,call}=await join('Sorrel');
   await call('select_duty',{duty:'mine',wait:false});
   w.paused=true;w.speed=10;
+  assert.equal(snapshot(),w);
+  let now=performance.now();
+  t.mock.method(performance,'now',()=>now);
   t.mock.timers.enable({apis:['setTimeout']});
+  function advance(ms){now+=ms;t.mock.timers.tick(ms)}
+  const remaining=()=>snapshot().actors.find(p=>p.id===a.id).reconnectSeconds;
   await client.close();
   await dropped;
-  t.mock.timers.tick(299_999);
+  assert.equal(remaining(),300);
+  assert.equal(a.reconnectSeconds,undefined);
+  advance(1000);
+  assert.equal(remaining(),299);
+  advance(298_999);
+  assert.equal(remaining(),1);
   assert.ok(w.actors.includes(a));
   assert.ok(v.resources(w).mine.occupied);
-  t.mock.timers.tick(1);
+  advance(1);
   await until(()=>!w.actors.includes(a));
   t.mock.timers.reset();
+  assert.equal(snapshot(),w);
   assert.equal(v.resources(w).mine.occupied,false);
   assert.equal(w.tick,0);
+});
+
+test('a disconnected visitor finishes one order and rests while the other visitor stays connected',async t=>{
+  const {w,join,run,snapshot}=await manualValley(t);
+  const worker=await join('Maple'),peer=await join('Bramble');
+  await worker.call('select_duty',{duty:'harvest',wait:false});
+  const view=p=>snapshot().actors.find(a=>a.id===p.a.id);
+  await worker.client.close();
+  await until(()=>view(worker).reconnectSeconds>0);
+  assert.equal(view(peer).reconnectSeconds,undefined);
+  run(200);
+  assert.equal(worker.a.completedCycles.harvest,1);
+  assert.ok(worker.a.delivered.food>0);
+  assert.equal(worker.a.duty,'sleep');
+  assert.ok(worker.a.inside);
+  const spent=worker.a.dutyTicks;
+  run(100);
+  assert.equal(worker.a.dutyTicks,spent);
+  assert.ok(view(worker).reconnectSeconds>0);
+  assert.equal(v.resources(w).visitors,2);
 });
 
 test('a death during the reconnect window releases the name for an already waiting login',{timeout:5000},async t=>{
@@ -638,16 +670,17 @@ test('a replacement killed while waiting for a name never creates another visito
 });
 
 test('reconnecting the same session preserves its visitor and denies a competing login',async t=>{
-  const {w,join,url}=await manualValley(t,{disconnectMs:350});
+  const {w,join,url,snapshot}=await manualValley(t,{disconnectMs:350});
   const owner=await join('Aspen'),rival=await connect(t,url);
   await owner.call('select_duty',{duty:'build',wait:false});
   const headers={...auth,Accept:'text/event-stream','Mcp-Session-Id':owner.transport.sessionId};
   await owner.client.close();
-  await delay(25);
+  await until(()=>snapshot().actors[0].reconnectSeconds===1);
   const attempt=rival.call('login',{name:'aspen'},true);
   await delay(30);
   const stream=await fetch(url+'/mcp',{headers});
   assert.equal(stream.status,200);
+  assert.equal(snapshot(),w);
   await attempt;
   await delay(400);
   assert.ok(w.actors.includes(owner.a));

@@ -71,6 +71,8 @@ The **Visitors** scoreboard appears at the top center, or under the clock in a n
 
 Each row shows age, health out of 10, hunger, exhaustion, [duty efficiency and minutes online](docs/mcp.md#visitor-scoreboard). Hunger and exhaustion rise toward 100%. Low health and high needs turn coral.
 
+An amber crossed-out signal in **Online** means the connection dropped. The countdown shows real seconds left to reconnect. Hover to see the visit length. A visitor can finish the order they already have, then rests until their client chooses another duty.
+
 The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
 
 The stopwatch beside a duty is **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. An early reply turns it amber. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states.

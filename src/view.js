@@ -3,6 +3,7 @@
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const world=$('#world'), {clamp}=Glenmoss;
   const icons={
+    wifiOff:'<path d="m2 2 20 20M8 5a16 16 0 0 1 15 3M1 8l3-2m8 3a11 11 0 0 1 8 3M4 12q2-2 4-2m-1 6q3-3 7-2"/><circle cx="12" cy="20" r="1" fill="currentColor"/>',
     timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 8 3-4"/>',
     timerOff:'<path d="M9 2h6m-3 0v4m6 2 2-2M9 6.6A8 8 0 0 1 19.4 17M6 8.7A8 8 0 0 0 17.3 20M3 3l18 18"/>',
     speech:'<path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/><path d="M8 11h.1M12 11h.1M16 11h.1" stroke-width="2.8"/>',
@@ -207,8 +208,24 @@
       if(visitor)follow(visitor);
     };
     name.append(button);row.append(name);
-    for(let i=0;i<6;i++)row.insertCell();
+    for(let i=0;i<5;i++)row.insertCell();
+    row.insertCell().innerHTML=icon('wifiOff')+'<span></span>';
     return row;
+  }
+  function showVisitTime(cell,minutes,seconds){
+    const disconnected=seconds!==undefined;
+    const text=disconnected?seconds+'s':minutes+'m';
+    const hint=disconnected?'Disconnected · '+minutes+'m since login. The countdown shows real seconds left to reconnect.':'';
+    if(cell.textContent===text&&cell.title===hint)return;
+    cell.lastElementChild.textContent=text;
+    cell.classList.toggle('disconnected',disconnected);
+    if(disconnected){
+      if(cell.title!==hint)cell.title=hint;
+      cell.setAttribute('aria-label','Disconnected. '+seconds+(seconds===1?' second':' seconds')+' left to reconnect.');
+    }else{
+      cell.removeAttribute('title');
+      cell.removeAttribute('aria-label');
+    }
   }
   // Update on server snapshots only. Keep the same buttons while values
   // change so a visitor can still be selected with the mouse or keyboard.
@@ -223,13 +240,14 @@
     guests.forEach((a,i)=>{
       const {health,hunger,exhaustion,efficiency,minutes}=GlenmossFrames.visitorScore(fresh,a);
       const cells=scores.rows[i].cells;
-      const values=[a.age,health,hunger+'%',exhaustion+'%',efficiency+'%',minutes+'m'];
+      const values=[a.age,health,hunger+'%',exhaustion+'%',efficiency+'%'];
       values.forEach((value,j)=>{
         if(cells[j+1].textContent!==String(value))cells[j+1].textContent=value;
       });
       cells[2].classList.toggle('urgent',health<=3);
       cells[3].classList.toggle('urgent',hunger>=80);
       cells[4].classList.toggle('urgent',exhaustion>=80);
+      showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
   }
   async function sync(command){

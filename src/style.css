@@ -257,6 +257,9 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scores button{display:block;width:100%;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
 #scores td:nth-child(6){color:var(--gold);font-weight:750}
 #scores td:last-child{color:#d0daf1;font-size:.92em}
+#scores td:last-child svg{display:none}
+#scores td.disconnected{color:#ffb45e;font-weight:750;cursor:help}
+#scores td.disconnected svg{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.18em;stroke-width:2.5;margin-right:2px}
 #scores .urgent{color:#ff9d88;font-weight:800}
 #hud.visiting #notice{top:auto;bottom:calc(var(--gap) + var(--h) + 14px);transform:translateX(-50%)}
 #hud.visiting #focus:not([hidden]) ~ #notice{margin-bottom:84px}
