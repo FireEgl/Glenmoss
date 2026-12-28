@@ -21,6 +21,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings can return in_progress early. The job continues. '+
+  'Rescue reminders pause while a helper is assigned. When someone else completes a rescue, villager_rescued appears once in recentAlerts. '+
   'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
@@ -148,11 +149,15 @@ function villageSession(getWorld,departures){
   // A job can finish between inspecting the valley and selecting a duty.
   // Remember only the last offer for this session and the next selection.
   const offered=new Map();
-  function warn(fresh,reason){
-    waiting?.finish();
-    if(!fresh.length)return;
-    server.sendLoggingMessage({level:'warning',logger:'glenmoss.alert',data:{alerts:fresh}},server.server.transport?.sessionId)
+  function sendAlerts(level,alerts){
+    server.sendLoggingMessage({level,logger:'glenmoss.alert',data:{alerts}},server.server.transport?.sessionId)
       .catch(err=>console.error('MCP alert failed:',err.message));
+  }
+  function warn(fresh,reason,resolved=[]){
+    waiting?.finish();
+    if(resolved.length)sendAlerts('info',resolved);
+    if(!fresh.length)return;
+    sendAlerts('warning',fresh);
     pending?.check(true,reason);
   }
   // An idle client can wait even if its host does not surface messages.

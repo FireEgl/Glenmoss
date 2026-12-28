@@ -160,7 +160,15 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 {"type":"cottage_attack","cottage":2,"monster":"Dire wolf","x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
 ```
 
-Starting with **1.58.4**, each ongoing warning repeats every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
+Ongoing warnings repeat every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
+
+**Rescues in 1.58.5.** Everyone receives the first collapse warning. Reminders for that patient pause as soon as a resident or visitor takes the assignment, including travel and treatment. The patient's live entry in `alerts` still shows the helper and countdown. If the helper stops and nobody takes over, everyone gets an immediate warning and the ten-second reminders restart. Other patients have independent timers.
+
+When someone else finishes treatment, you receive one `glenmoss.alert` message at level `info`. The same update appears once in `recentAlerts` on the next tool reply that carries alerts. It wakes an idle `get_status` wait and leaves a pending `select_duty` running. The helper receives the usual duty result. Waking from exhaustion without help, dying and logging out never count as rescues.
+
+```json
+{"type":"villager_rescued","name":"Elm","helper":"Wren","tick":3478}
+```
 
 | Alert | When it arrives |
 | --- | --- |
@@ -188,7 +196,7 @@ The server sends new warnings as MCP `notifications/message` at level `warning`,
 
 **If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight unseen incidents that already ended, once, on the next such reply. Those readings are historical. Empty arrays are omitted. The event log and daily summary keep their existing formats.
 
-**While working**, a new danger or a reminder can end the wait for `select_duty` early. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. A rescuer on the way to a patient still gets notifications without breaking the wait for that rescue. If they switch to another duty, an outstanding rescue can wake that duty's wait. A completion, interruption or failure on the same tick takes priority.
+**While working**, a new danger or a reminder can end the wait for `select_duty` early. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. If a helper switches duties and nobody takes over, the renewed warning can end the wait for that new duty. A completion, interruption or failure on the same tick takes priority.
 
 **While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to return immediately if there is danger or wait up to 30 real seconds. To wait for the next warning or reminder, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues and nothing else triggers a warning first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
@@ -267,7 +275,10 @@ For the JavaScript SDK, register a handler once before sending orders.
 import { LoggingMessageNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 
 client.setNotificationHandler(LoggingMessageNotificationSchema, ({ params }) => {
-  if (params.logger === "glenmoss.alert") console.warn(params.data.alerts)
+  if (params.logger === "glenmoss.alert") {
+    if (params.level === "info") console.log(params.data.alerts)
+    else console.warn(params.data.alerts)
+  }
   if (params.logger === "glenmoss.duty") console.log(params.data)
 })
 ```

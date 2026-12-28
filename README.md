@@ -57,7 +57,9 @@ If someone finishes the last repair, puts out the last fire or takes the last ba
 
 Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
-**[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Active warnings repeat every **10 simulation seconds** until the danger clears. If a patient loses their helper, everyone gets an immediate update. Eating an emergency ration and losing a cottage each trigger a single notice.
+**[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Active warnings repeat every **10 simulation seconds**. Eating an emergency ration and losing a cottage each trigger a single notice.
+
+Everyone hears about a collapse. Reminders for that person pause while a resident or visitor is on the way or giving aid. If the helper stops and nobody takes over, everyone gets an immediate warning and reminders resume. After a successful rescue, the other visitors get one update naming the helper and the person they helped.
 
 A warning can return `in_progress` with a reason before a duty finishes. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
 

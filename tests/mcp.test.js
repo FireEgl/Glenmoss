@@ -961,7 +961,8 @@ test('waiting orders can be superseded, interrupted or ended by logout',{timeout
 // Speed up the server's wait timers only. MCP requests, SSE streams and
 // the stdio bridge still run over the real SDK transports.
 function dutyClock(t){
-  let now=performance.now();
+  // Keep elapsed time exact at the 50,000 ms boundary after a single jump.
+  let now=Math.floor(performance.now());
   t.mock.method(performance,'now',()=>now);
   t.mock.timers.enable({apis:['setInterval']});
   return ms=>{now+=ms;t.mock.timers.tick(ms)};
@@ -2166,7 +2167,8 @@ function collectNotices(client){
   client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>notices.push(params));
   return notices;
 }
-const warnings=messages=>messages.filter(m=>m.logger==='glenmoss.alert').flatMap(m=>m.data.alerts);
+const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
+const warnings=messages=>notices(messages,'warning');
 
 for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping client on wall contact without cancelling rest or repeating each hit',{timeout:7000},async t=>{
   const {w,join,run}=await manualValley(t);
@@ -2286,6 +2288,120 @@ test('a collapse repeats for each connected visitor with the current countdown a
   assert.ok(!(await first.call('get_status')).alerts);
 });
 
+test('a visitor en route silences reminders until the patient loses their helper',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const helper=await join('Wren'),observer=await join('Vale',true);
+  const messages=collectNotices(observer.client);
+  helper.a.x=-550;
+  Object.assign(v.joinVillage(w,'Elm'),{x:550,life:0,down:v.woundTicks,travel:undefined});
+  run(1);
+  const first=(await observer.call('get_status')).alerts[0];
+  assert.equal(first.helper,null);
+  await helper.call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  assert.equal((await observer.call('get_status')).alerts[0].helper,'Wren');
+  const next=observer.call('get_status',{waitForAlertSeconds:30});
+  await delay(35);
+  run(200);
+  assert.equal(helper.a.task.job,'rescue');
+  assert.ok(helper.a.move);
+  await helper.call('select_duty',{duty:'sleep',wait:false});
+  run(1);
+  const lost=await next;
+  assert.equal(lost.clock.tick,w.tick);
+  assert.equal(lost.alerts[0].helper,null);
+  run(100);
+  await until(()=>warnings(messages).some(b=>b.tick===w.tick));
+  assert.deepEqual(warnings(messages).map(b=>b.tick),[first.tick,lost.clock.tick,lost.clock.tick+100]);
+});
+
+test('a resident giving aid silences reminders only for that patient',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call,client}=await join('Vale'),messages=collectNotices(client);
+  const resident=v.create(11).actors.find(a=>a.group==='person');
+  resident.x=0;
+  w.actors.push(resident);
+  const down={life:0,down:v.woundTicks,travel:undefined};
+  Object.assign(v.joinVillage(w,'Elm'),down,{x:374});
+  Object.assign(v.joinVillage(w,'Yew'),down,{x:-400});
+  run(1);
+  const first=(await call('get_status')).alerts;
+  assert.equal(first[0].helper,resident.kind);
+  assert.equal(first[1].helper,null);
+  run(100);
+  const [treated,alone]=(await call('get_status')).alerts;
+  assert.equal(treated.receivingAid,true);
+  assert.equal(treated.tick,first[0].tick);
+  assert.ok(treated.secondsLeft<first[0].secondsLeft);
+  assert.equal(alone.tick,w.tick);
+  await until(()=>warnings(messages).some(b=>b.tick===w.tick));
+  assert.deepEqual(warnings(messages).map(b=>b.name),['Elm','Yew','Yew']);
+  run(v.aidTicks);
+  const saved=await call('get_resources');
+  assert.deepEqual(saved.alerts.map(b=>b.name),['Yew']);
+  assert.equal(saved.recentAlerts[0].type,'villager_rescued');
+  assert.equal(saved.recentAlerts[0].name,'Elm');
+  assert.equal(saved.recentAlerts[0].helper,resident.kind);
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),saved.recentAlerts);
+});
+
+test('a rescue wakes an idle observer once and lets an unrelated order continue',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const patient=await join('Elm'),helper=await join('Wren'),observer=await join('Vale',true),miner=await join('Reed');
+  const messages=collectNotices(observer.client),own=collectNotices(helper.client);
+  Object.assign(patient.a,{x:0,life:0,down:v.woundTicks});
+  helper.a.x=14;
+  const rescue=helper.call('select_duty',{duty:'rescue'});
+  await until(()=>helper.a.duty==='rescue');
+  run(1);
+  const first=await observer.call('get_status');
+  assert.equal(first.alerts[0].helper,'Wren');
+  const wait=observer.call('get_status',{waitForAlertSeconds:30,afterTick:first.clock.tick});
+  const work=miner.call('select_duty',{duty:'mine'});
+  await until(()=>miner.a.duty==='mine');
+  run(v.aidTicks-1);
+  const saved=await wait;
+  const notice={type:'villager_rescued',name:'Elm',helper:'Wren',tick:w.tick};
+  assert.equal(saved.clock.tick,w.tick);
+  assert.deepEqual(saved.recentAlerts,[notice]);
+  assert.equal(saved.alerts,undefined);
+  assert.equal((await rescue).completedDuty,'rescue');
+  assert.deepEqual((await patient.call('get_status')).recentAlerts,[notice]);
+  run(110);
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),[notice]);
+  assert.deepEqual(notices(own,'info'),[]);
+  assert.equal((await observer.call('get_status')).recentAlerts,undefined);
+  // Before the miner checks back, the same patient falls a second time.
+  Object.assign(patient.a,{life:0,down:v.woundTicks});
+  run(1);
+  const update=await work;
+  assert.equal(update.outcome,'in_progress');
+  assert.equal(update.clock.tick,w.tick);
+  assert.deepEqual(update.recentAlerts,[notice]);
+  assert.equal(update.alerts[0].type,'villager_down');
+  assert.equal(update.alerts[0].tick,w.tick);
+  assert.equal((await miner.call('get_status')).recentAlerts,undefined);
+});
+
+test('waking from exhaustion before the helper arrives earns no rescue notice',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const observer=await join('Vale'),helper=await join('Wren');
+  const p=Object.assign(v.joinVillage(w,'Elm'),{x:550,rest:0,travel:undefined});
+  helper.a.x=-550;
+  run(1);
+  await helper.call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  assert.equal((await observer.call('get_status')).alerts[0].helper,'Wren');
+  run(180);
+  assert.equal(p.down,0);
+  assert.equal(w.stats.rescues,0);
+  const clear=await observer.call('get_status');
+  assert.equal(clear.alerts,undefined);
+  assert.equal(clear.recentAlerts,undefined);
+});
+
 test('a monster hits the rescuer, the abandoned patient alerts again until helped',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
   const rescuer=await join('Wren'),patient=await join('Elm');
@@ -2325,10 +2441,9 @@ test('a monster hits the rescuer, the abandoned patient alerts again until helpe
   run(320);
   assert.equal((await retry).completedDuty,'rescue');
   assert.equal(patient.a.down,0);
-  await until(()=>warnings(messages).some(b=>b.helper==='Wren'));
+  await until(()=>warnings(messages).some(b=>b.tick===abandoned.tick+100));
   const calls=warnings(messages).filter(b=>b.type==='villager_down');
-  assert.deepEqual(calls.map(b=>b.tick),[first.tick,abandoned.tick,abandoned.tick+100,abandoned.tick+200]);
-  assert.equal(calls.at(-1).helper,'Wren');
+  assert.deepEqual(calls.map(b=>b.tick),[first.tick,abandoned.tick,abandoned.tick+100]);
   const clear=await call('get_status');
   assert.equal(clear.alerts,undefined);
   assert.equal(clear.recentAlerts,undefined);
