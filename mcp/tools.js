@@ -13,7 +13,7 @@ const watchDuty=require('./watch');
 const {watchAlerts,shareMessage,warningSeconds,reminderSeconds}=require('./alerts');
 
 const publicText=z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u);
-const speechSeconds=10;
+const speechSeconds=30;
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
   'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
@@ -22,7 +22,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
-  'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings can return in_progress early. The job continues. '+
+  'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings and visitor messages can return in_progress early. The job continues. '+
   'Reminders pause while a helper responds to that specific patient, fire or monster. Check recentAlerts for rescues, extinguished fires, monster kills and ended cottage attacks. '+
   'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
@@ -53,7 +53,7 @@ const tools={
       'You can stand by before work appears. If the last matching job ends first, the order fails with a reason. Rescue also fails if every patient has a helper. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
-      'New danger or a reminder can return in_progress with alerts while the order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
+      'Warnings in alerts and other visitors’ say or duty_reason messages in recentAlerts can return in_progress early. The order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
@@ -159,12 +159,13 @@ function villageSession(getWorld,departures){
     server.sendLoggingMessage({level,logger:'glenmoss.alert',data:{alerts}},server.server.transport?.sessionId)
       .catch(err=>console.error('MCP alert failed:',err.message));
   }
-  function warn(fresh,reason,updates=[]){
-    waiting?.finish();
+  function onAlert(fresh,reason,updates=[]){
     if(updates.length)sendAlerts('info',updates);
-    if(!fresh.length)return;
-    sendAlerts('warning',fresh);
-    pending?.check(true,reason);
+    if(fresh.length)sendAlerts('warning',fresh);
+    // Give a pending order first read of one-time messages if the client
+    // is also waiting on get_status. Visitor messages arrive between ticks.
+    if(fresh.length||reason)pending?.check(fresh.length>0,reason);
+    waiting?.finish();
   }
   // An idle client can wait even if its host does not surface messages.
   // Only one outstanding wait is needed per session.
@@ -288,7 +289,7 @@ function villageSession(getWorld,departures){
       alerts?.stop();
       offered.clear();
       visitor=v.joinVillage(w,display);
-      alerts=watchAlerts(w,visitor,warn);
+      alerts=watchAlerts(w,visitor,onAlert);
       return result();
     }
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
@@ -321,6 +322,9 @@ function villageSession(getWorld,departures){
     if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
     if(!visitor.rested||visitor.rest<v.restMax){
       visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
+      // Show how the latest selection was made, even after an early reply.
+      // The progress token itself belongs only to its MCP request.
+      visitor.order.progressRequested=args.wait!==false&&!!request.notify;
       const changed=visitor.order.reason!==args.reason;
       visitor.order.reason=args.reason;
       if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:visitor.duty,

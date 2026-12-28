@@ -52,8 +52,8 @@ test('name anchors move each frame, rise before contact and settle smoothly when
 
 test('a visitor keeps the duty reason in the same bubble while speaking',()=>{
   const reason='We need iron.',speech='I’ll take the west tunnel.';
-  const visitor={agent:true,duty:'mine',action:'Heading to the west tunnel',order:{reason}};
-  const header={duty:'Mine iron',activity:visitor.action};
+  const visitor={agent:true,duty:'mine',action:'Heading to the west tunnel',order:{reason,progressRequested:true}};
+  const header={duty:'Mine iron',activity:visitor.action,progressRequested:true};
   assert.deepEqual(visitorCaption(visitor),{...header,reason,speech:undefined});
   visitor.speech=speech;
   assert.deepEqual(visitorCaption(visitor),{...header,reason,speech});
@@ -79,13 +79,16 @@ test('the duty and live activity are visible even without a reason or speech',()
 test('a queued order can change while the visitor speaks and delivers earlier work',()=>{
   const speech='Meet me at the bridge.';
   const activity='Delivering wheat';
-  const visitor={agent:true,speech,action:activity,cargo:{duty:'harvest'},duty:'repair',order:{reason:'Repair the roof.'}};
-  assert.deepEqual(visitorCaption(visitor),{duty:'Repair a cottage',activity,speech,reason:'Repair the roof.'});
+  const visitor={agent:true,speech,action:activity,cargo:{duty:'harvest'},duty:'repair',order:{reason:'Repair the roof.',progressRequested:false}};
+  assert.deepEqual(visitorCaption(visitor),{duty:'Repair a cottage',activity,speech,reason:'Repair the roof.',progressRequested:false});
+  visitor.order.progressRequested=true;
+  assert.equal(visitorCaption(visitor).progressRequested,true);
   visitor.duty='guard';
   assert.equal(visitorCaption(visitor).duty,'Guard the village');
   visitor.duty='sleep';
   delete visitor.order;
   assert.equal(visitorCaption(visitor).duty,'Idle');
+  assert.equal(visitorCaption(visitor).progressRequested,undefined);
   delete visitor.speech;
   assert.equal(visitorCaption(visitor),undefined);
 });
@@ -95,7 +98,7 @@ test('only speech opens a bubble over a cottage or downed visitor',()=>{
     const visitor={...state,agent:true,duty:'sleep',action:'Resting',order:{reason:'Rest before dusk.'}};
     assert.equal(visitorCaption(visitor),undefined);
     visitor.speech='Is anyone nearby?';
-    assert.deepEqual(visitorCaption(visitor),{duty:'Sleep',activity:'Resting',speech:visitor.speech,reason:undefined});
+    assert.deepEqual(visitorCaption(visitor),{duty:'Sleep',activity:'Resting',speech:visitor.speech,reason:undefined,progressRequested:undefined});
   }
   assert.equal(visitorCaption({speech:'Hello'}),undefined);
 });

@@ -69,9 +69,13 @@ Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates 
 
 The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
 
-Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
+A **green stopwatch** beside the duty means the client requested [progress updates](docs/mcp.md#waiting-for-a-duty) with a token. A **crossed-out gray stopwatch** means it skipped progress, including `wait:false`. The icon describes the latest selection and stays with the duty after an early reply. **Journal → Village** spells out the same information.
 
-To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. For ten real seconds, a teal chat icon marks the message at the bottom of the bubble, below any visible duty reason. **Journal → Village** also shows the message last.
+Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted.
+
+To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. The latest message stays beside a teal chat icon for **30 real seconds**, below any visible duty reason. **Journal → Village** also shows the message last.
+
+Both `say` and `duty_reason` wake an idle `get_status` wait. If the recipient is waiting on `select_duty`, the call returns `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
 
 Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 

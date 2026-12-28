@@ -983,6 +983,8 @@ test('string and zero progress tokens are echoed and cancellation closes only th
       name:'select_duty',arguments:{duty},_meta:{progressToken}
     }});
     await until(()=>a.duty===duty);
+    assert.equal(a.order.progressRequested,true);
+    assert.ok(!JSON.stringify(a).includes('job-1'));
     advance(20_000);
     const response=await stream;
     assert.match(response.headers.get('content-type'),/text\/event-stream/);
@@ -1351,6 +1353,8 @@ test('simultaneous rescue orders release the extra visitor on dispatch and credi
   // The distant visitor orders first. Dispatch still picks the closest adult.
   const extra=far.client.callTool({name:'select_duty',arguments:{duty:'rescue',reason:'Respond to Bram'}});
   await until(()=>far.a.duty==='rescue');
+  // Read Gale's message first so both calls are still waiting at dispatch.
+  assert.equal((await near.call('get_status')).recentAlerts[0].reason,'Respond to Bram');
   const work=near.call('select_duty',{duty:'rescue'});
   await until(()=>near.a.duty==='rescue');
   run(1);
@@ -1680,6 +1684,7 @@ for(const stdio of [false,true]){
       onprogress:p=>updates.push(p),resetTimeoutOnProgress:true
     });
     await until(()=>a.duty==='harvest');
+    assert.equal(a.order.progressRequested,true);
     advance(19_999);
     assert.equal(updates.length,0);
     advance(1);
@@ -1705,6 +1710,7 @@ for(const stdio of [false,true]){
     const done=JSON.parse((await order).content[0].text);
     assert.equal(done.outcome,'completed');
     assert.equal(done.completedDuty,'harvest');
+    assert.equal(a.order,undefined);
     assert.equal(done.elapsedSeconds,60);
     advance(40_000);
     assert.equal((await call('get_status')).villager.completedCycles.harvest,1);
@@ -1719,6 +1725,7 @@ for(const stdio of [false,true]){
     w.paused=true;
     const order=call('select_duty',{duty:'harvest'});
     await until(()=>a.duty==='harvest');
+    assert.equal(a.order.progressRequested,false);
     advance(50_000);
     const result=await order;
     assert.equal(result.outcome,'in_progress');
@@ -2223,37 +2230,47 @@ test('say reaches peers across transports while paused, with no replay or self e
   await sender.call('say',{message:'After logout'},true);
 });
 
-test('say preserves both outstanding duty waits, work claims and the speaker’s reason',{timeout:6000},async t=>{
+test('say returns the listener’s duty call early and preserves both jobs and claims',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
-  const sender=await join('Kit'),peer=await join('Fern');
+  const sender=await join('Kit'),peer=await join('Fern',true);
+  const messages=collectNotices(peer.client);
   w.houses[0].health=98;
   const reason='Fix the roof before dark.';
   const repair=sender.call('select_duty',{duty:'repair',cottage:1,reason});
   await until(()=>sender.a.order?.reason===reason);
+  assert.equal((await peer.call('get_status')).recentAlerts[0].reason,reason);
   const work=peer.call('select_duty',{duty:'harvest'});
   await until(()=>peer.a.duty==='harvest');
   run(5);
   const {order,task}=sender.a,claim=v.workClaim(w,sender.a);
+  const crop=peer.a.task,harvest=peer.a.order,plot=v.workClaim(w,peer.a);
   const message='How much wheat did we get?';
   await sender.call('say',{message});
+  const result=await work;
+  assert.equal(result.outcome,'in_progress');
+  assert.equal(result.requestedDuty,'harvest');
+  assert.equal(result.clock.tick,5);
+  assert.match(result.reason,/Kit.*message/);
+  assert.deepEqual(result.recentAlerts,[{type:'say',name:'Kit',message,tick:5}]);
+  assert.equal(peer.a.order,harvest);
+  assert.equal(peer.a.task,crop);
+  assert.deepEqual(v.workClaim(w,peer.a),plot);
   assert.equal(sender.a.order,order);
   assert.equal(sender.a.task,task);
   assert.deepEqual(v.workClaim(w,sender.a),claim);
   assert.equal(order.reason,reason);
   assert.equal(sender.a.speech,message);
   run(200);
-  const result=await work;
-  assert.equal(result.completedDuty,'harvest');
-  assert.deepEqual(result.recentAlerts,[
-    {type:'duty_reason',name:'Kit',duty:'repair',cottage:1,reason,tick:0},
-    {type:'say',name:'Kit',message,tick:5}
-  ]);
   assert.equal((await repair).completedDuty,'repair');
+  await until(()=>messages.some(m=>m.logger==='glenmoss.duty'));
+  assert.deepEqual(messages.filter(m=>m.logger==='glenmoss.duty').map(m=>m.data.completedDuty),['harvest']);
+  assert.equal(peer.a.completedCycles.harvest,1);
+  assert.equal((await peer.call('get_status')).recentAlerts,undefined);
   assert.equal(sender.a.speech,message);
   assert.equal(sender.a.order,undefined);
 });
 
-test('replacing and expiring a ten-second bubble keeps both messages and the duty reason for peers',async t=>{
+test('each chat line gets 30 real seconds while paused and preserves the duty reason',async t=>{
   const {w,join}=await manualValley(t);
   const {a,call}=await join('Kit');
   const peer=await join('Fern'),messages=collectNotices(peer.client);
@@ -2264,7 +2281,7 @@ test('replacing and expiring a ten-second bubble keeps both messages and the dut
   t.mock.timers.tick(7000);
   assert.equal(a.speech,'Heading down.');
   await call('say',{message:'Meet me by the bridge.'});
-  t.mock.timers.tick(9999);
+  t.mock.timers.tick(29999);
   assert.equal(a.speech,'Meet me by the bridge.');
   t.mock.timers.tick(1);
   assert.equal(a.speech,undefined);
@@ -2287,7 +2304,7 @@ test('a public duty reason wakes another visitor immediately while paused and le
   const sender=await join('Kit'),idle=await join('Fern',true),busy=await join('Vale');
   const own=collectNotices(sender.client),messages=collectNotices(idle.client);
   w.paused=true;w.houses[0].health=99;
-  const work=busy.call('select_duty',{duty:'harvest'});
+  const work=busy.client.callTool({name:'select_duty',arguments:{duty:'harvest'}},undefined,{onprogress:()=>{}});
   await until(()=>busy.a.duty==='harvest');
   const waiting=idle.call('get_status',{waitForAlertSeconds:3,afterTick:w.tick});
   await delay(35);
@@ -2301,17 +2318,67 @@ test('a public duty reason wakes another visitor immediately while paused and le
   assert.equal(update.alerts,undefined);
   assert.equal((await idle.call('list_duties')).recentAlerts,undefined);
   assert.equal((await sender.call('get_status')).villager.reason,reason);
+  const early=JSON.parse((await work).content[0].text);
+  assert.equal(early.outcome,'in_progress');
+  assert.match(early.reason,/Kit.*duty reason/);
+  assert.equal(early.clock.paused,true);
+  assert.deepEqual(early.recentAlerts,[notice]);
+  assert.equal(early.villager.duty,'harvest');
+  assert.equal(busy.a.order.progressRequested,true);
   w.paused=false;
   run(200);
-  const done=await work;
-  assert.equal(done.completedDuty,'harvest');
-  assert.deepEqual(done.recentAlerts,[notice]);
+  assert.equal(busy.a.completedCycles.harvest,1);
   assert.equal((await busy.call('get_resources')).recentAlerts,undefined);
   assert.equal((await repair).completedDuty,'repair');
   await until(()=>notices(messages,'info').length>0);
   assert.deepEqual(notices(messages,'info'),[notice]);
   assert.deepEqual(warnings(messages),[]);
   assert.deepEqual(notices(own,'info'),[]);
+});
+
+test('the viewer tracks progress requests on the same order through early replies and retries',{timeout:5000},async t=>{
+  const {join,run}=await manualValley(t);
+  const sender=await join('Fern'),peer=await join('Kit');
+  const select=wait=>peer.client.callTool({name:'select_duty',arguments:{duty:'harvest',wait}},
+    undefined,{onprogress:()=>{}});
+  await select(false);
+  const {order}=peer.a;
+  assert.equal(order.progressRequested,false);
+  const progress=select(true);
+  await until(()=>order.progressRequested);
+  await sender.call('say',{message:'How is the harvest?'});
+  assert.equal(JSON.parse((await progress).content[0].text).outcome,'in_progress');
+  assert.equal(order.progressRequested,true);
+  const plain=peer.call('select_duty',{duty:'harvest'});
+  await until(()=>!order.progressRequested);
+  assert.equal(peer.a.order,order);
+  run(200);
+  assert.equal((await plain).completedDuty,'harvest');
+  assert.equal(peer.a.order,undefined);
+});
+
+test('unread speech and reasons received just before a duty wait are returned together once',{timeout:5000},async t=>{
+  const {join,run}=await manualValley(t);
+  const sender=await join('Kit'),peer=await join('Fern');
+  await sender.call('say',{message:'Going underground.'});
+  await sender.call('select_duty',{duty:'mine',wait:false,reason:'Need iron.'});
+  const work=await peer.call('select_duty',{duty:'harvest'});
+  assert.equal(work.outcome,'in_progress');
+  assert.equal(work.villager.duty,'harvest');
+  assert.deepEqual(work.recentAlerts,[
+    {type:'say',name:'Kit',message:'Going underground.',tick:0},
+    {type:'duty_reason',name:'Kit',duty:'mine',reason:'Need iron.',tick:0}
+  ]);
+  run(5);
+  const order=peer.a.order;
+  const resumed=peer.call('select_duty',{duty:'harvest',reason:'Gathering wheat.'});
+  await until(()=>peer.a.order?.reason==='Gathering wheat.');
+  assert.equal(peer.a.order,order);
+  run(200);
+  const done=await resumed;
+  assert.equal(done.completedDuty,'harvest');
+  assert.equal(done.recentAlerts,undefined);
+  assert.equal(peer.a.completedCycles.harvest,1);
 });
 
 test('visitor reasons stay in the same valley and never displace a missed danger',async t=>{

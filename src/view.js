@@ -3,6 +3,8 @@
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const world=$('#world'), {clamp}=Glenmoss;
   const icons={
+    timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 8 3-4"/>',
+    timerOff:'<path d="M9 2h6m-3 0v4m6 2 2-2M9 6.6A8 8 0 0 1 19.4 17M6 8.7A8 8 0 0 0 17.3 20M3 3l18 18"/>',
     speech:'<path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/><path d="M8 11h.1M12 11h.1M16 11h.1" stroke-width="2.8"/>',
     reason:'<rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 5H5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M8 12h8M8 16h5"/>',
     download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
@@ -239,7 +241,8 @@
       const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
-        a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech)))
+        a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
+        a.order?.progressRequested===p.order?.progressRequested)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -672,6 +675,14 @@
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
+  function progressIcon(requested,withText=false){
+    const mark=document.createElement('i');
+    mark.className=requested?'progressToken on':'progressToken';
+    mark.innerHTML=icon(requested?'timer':'timerOff');
+    mark.title=requested?'MCP progress token used':'No MCP progress token';
+    if(withText)mark.append(mark.title);
+    return mark;
+  }
   function captionLine(kind,text,label){
     const line=document.createElement('span');
     line.className=kind;
@@ -708,13 +719,16 @@
         tags.set(a.id,n);
       }
       const b=n.b,action=caption?caption.activity:a.action;
-      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||n.reason!==caption?.reason){
-        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
+      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
+         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested){
+        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
+        n.progressRequested=caption?.progressRequested;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
           b.replaceChildren(name,' · '+n.duty);
+          if(n.progressRequested!==undefined)b.append(progressIcon(n.progressRequested));
           if(action&&action!==n.duty){
             const activity=document.createElement('small');
             activity.textContent=action;b.append(activity);
@@ -944,6 +958,7 @@
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
+        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order.progressRequested,true));
         if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+

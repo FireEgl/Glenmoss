@@ -144,7 +144,7 @@ function watchAlerts(w,visitor,onAlert){
   messageListeners.set(visitor,notice=>{
     // Several distinct messages can arrive on the same tick.
     remember(Symbol(notice.type),notice);
-    onAlert([],undefined,[notice]);
+    onAlert([],unreadReason(),[notice]);
   });
   function stop(){
     messageListeners.delete(visitor);
@@ -184,8 +184,8 @@ function watchAlerts(w,visitor,onAlert){
     for(const alert of active.values())if(!alert.helper&&alert.tick>afterTick)return true;
     return false;
   }
-  // A danger can begin while the client is deciding what to do. Check
-  // again at order time, skipping incidents the visitor is already handling.
+  // A warning or message can arrive while the client is deciding what to
+  // do. Check again at order time, giving outstanding dangers priority.
   function unreadReason(afterDispatch=false){
     const {duty,inside}=visitor;
     // Give new incidents priority over simultaneous reminders. Clients
@@ -218,6 +218,12 @@ function watchAlerts(w,visitor,onAlert){
       if(duty==='guard'||duty==='eat_supper'&&inside)continue;
       if(type==='cottage_attack')return (monster||'A monster')+' is attacking cottage '+cottage+'.';
       if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
+    }
+    // Keep the visitor's own words in recentAlerts, separate from the
+    // server's explanation for returning early. Outcomes can wait.
+    for(const {type,name} of unseen.values()){
+      if(type==='say')return name+' sent a message.';
+      if(type==='duty_reason')return name+' shared a duty reason.';
     }
   }
   return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient},get reportedFire(){return reportedFire}};
