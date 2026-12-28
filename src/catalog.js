@@ -22,34 +22,41 @@ const GlenmossCatalog=(()=>{
     },
     harvest:{
       job:'reap',reach:7,approach:field,
+      depleted:'No ripe crops remain to harvest.',
       sites:'crops',eligible:c=>c.growth>=harvestGrowth,exclusive:true,deliver:true,
       label:'Harvest ripe crops',estimateFor:'one basket delivered'
     },
     pick_apples:{
+      depleted:'No apples remain to gather.',
       job:'pick',sites:'trees',eligible:t=>!t.fire&&appleCount(t)>0,exclusive:true,deliver:true,
       label:'Pick apples',estimateFor:'one basket delivered'
     },
     collect_eggs:{
+      depleted:'The nests are empty.',
       job:'gather',reach:10,approach:'Walking to the nest',
       sites:'nests',eligible:n=>n.eggs>0,exclusive:true,deliver:true,
       label:'Collect eggs for food',estimateFor:'up to 3 eggs from one nest delivered, 1 food each'
     },
     plant:{
+      depleted:'No empty plots remain to plant.',
       job:'sow',reach:7,approach:field,
       sites:'crops',eligible:c=>c.growth===0,exclusive:true,
       label:'Plant crops',estimateFor:'one plot planted'
     },
     water:{
+      depleted:'No growing plots remain to water on this round.',
       job:'water',reach:7,approach:field,
       sites:'crops',eligible:c=>c.water<1&&growing(c),exclusive:true,
       label:'Water crops',estimateFor:'one plot watered'
     },
     weed:{
+      depleted:'No growing plots remain to weed on this round.',
       job:'tend',reach:7,approach:field,
       sites:'crops',eligible:growing,exclusive:true,
       label:'Weed crops',estimateFor:'one plot weeded'
     },
     chop_wood:{
+      depleted:'No mature trees remain available to cut.',
       job:'fell',reach:9,approach:'Looking for timber',
       sites:'trees',eligible:t=>!t.fire&&t.size>=1&&!t.protected,exclusive:true,deliver:true,
       label:'Chop timber',estimateFor:'one tree felled and timber delivered'
@@ -59,15 +66,18 @@ const GlenmossCatalog=(()=>{
       label:'Mine iron',estimateFor:'one load delivered'
     },
     repair:{
+      depleted:'No cottages need repairs now.',
       job:'repair',reach:17,approach:worksite,
       sites:'houses',eligible:repairable,exclusive:true,project:true,
       label:'Repair a cottage',estimateFor:'one cottage repaired'
     },
     rebuild:{
+      depleted:'No ruined cottages remain to rebuild.',
       ...building,eligible:h=>h.burnedAt!==undefined,
       label:'Rebuild a cottage',estimateFor:'one cottage rebuilt'
     },
     build:{
+      depleted:'No building sites remain unfinished.',
       ...building,eligible:h=>h.build<10&&h.burnedAt===undefined,
       label:'Build a cottage',estimateFor:'one cottage completed'
     },
@@ -76,6 +86,7 @@ const GlenmossCatalog=(()=>{
       label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
+      depleted:'The fire has ended. No other fires remain.',
       job:'douse',label:'Fight a cottage or tree fire',standby:'Watching for fires',
       estimateFor:'one fire, including repeat bucket trips'
     },
@@ -84,10 +95,12 @@ const GlenmossCatalog=(()=>{
       standby:'Standing by to help the fallen',estimateFor:'one villager rescued'
     },
     attend_funeral:{
+      depleted:'The funeral ended before arrival.',
       job:'funeral',label:'Attend a funeral',standby:'Waiting for a funeral',
       estimateFor:'the end of a service reached in time'
     },
     light_lantern:{
+      depleted:'No unlit lanterns are reachable now.',
       job:'relight',exclusive:true,label:'Light a lantern',standby:'Checking the lanterns',
       estimateFor:'one path or porch lantern lit'
     },

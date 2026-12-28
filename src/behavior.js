@@ -6,7 +6,7 @@ const GlenmossBehavior = (() => {
   const {edge,dark,extended,nearest,safeHome,game,winterPatrol,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,interrupt,checkFieldwork,responds,idle,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {startShift,mineWork,leaveMine}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lampRound}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,enterCottage,sleepAt,escapeDanger,helpUp,residentSleep}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -61,8 +61,7 @@ const GlenmossBehavior = (() => {
   }
   function chooseVisitor(w,a){
     if(a.duty==='guard')return planPatrol(w,a);
-    // An unfinished order survives danger and depleted targets.
-    // Recheck periodically without reserving unavailable work.
+    // Recheck standby and occupied sites without reserving unavailable work.
     a.task=dutyTasks(w,a)[a.duty]||{job:'watch',x:a.x,work:35,label:waitingLabel(a.duty)};
   }
   function chooseResident(w,a,home){
@@ -185,9 +184,8 @@ const GlenmossBehavior = (() => {
       a.fear=null;
     }
     if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
-      interrupt(a,'The fire ended before the visitor could put it out.');
       if(a.task?.job==='douse')a.task=null;
-      idle(a);
+      delete a.fireTarget;delete a.doused;
     }
     checkFieldwork(w,a);
     if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;

@@ -3,6 +3,8 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
+const {catalog}=require('../src/catalog');
+const {workSites}=require('../src/duties');
 const {condition,sleeping}=require('../src/villagers');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
@@ -41,7 +43,7 @@ const tools={
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
-      'Rescue fails if all patients already have helpers or the reported incident has ended. With no incident, rescue stands by for the next one. '+
+      'You can stand by before work appears. If the last matching job ends first, the order fails with a reason. Rescue also fails if every patient has a helper. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
       'New danger can return in_progress with alerts while the order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
@@ -143,6 +145,9 @@ function status(a,w){
 // display name, both visible in the viewer, is a credential.
 function villageSession(getWorld){
   let visitor,pending,alerts,waiting;
+  // A job can finish between inspecting the valley and selecting a duty.
+  // Remember only the last offer for this session and the next selection.
+  const offered=new Map();
   function warn(fresh,reason){
     waiting?.finish();
     if(!fresh.length)return;
@@ -220,11 +225,25 @@ function villageSession(getWorld){
       if(args.name)report.villagers=report.villagers.filter(p=>p.name.toLowerCase()===args.name.normalize('NFC').toLowerCase());
       return reply(report);
     }
-    if(name==='get_resources')return result({...v.resources(w),recentEvents:events(w,{category:'people',limit:3}).events});
+    const resources=name==='get_resources'?v.resources(w):undefined;
+    if(name==='list_duties'||resources){
+      offered.clear();
+      if(visitor&&!visitor.dead){
+        for(const [id,rule] of Object.entries(catalog)){
+          // Fires have their own live alert. Resource totals only show
+          // dry plots and full apple baskets, and say nothing about weeds.
+          if(!rule.depleted||id==='fight_fire'||visitor.duty===id||visitor.cargo?.duty===id)continue;
+          if(resources&&(id==='weed'||id==='water'&&!resources.fields.dry||
+            id==='pick_apples'&&!resources.trees.appleBaskets))continue;
+          if(workSites(w,id).length)offered.set(id,w.tick);
+        }
+      }
+      if(resources)return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
+      return result({duties:duties(w,visitor)});
+    }
     const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
     if(name==='get_status')return waitForAlert(args,request,()=>
       result({assignment:assignment(),lastFailure:visitor?.failedDuty}));
-    if(name==='list_duties')return result({duties:duties(w,visitor)});
     if(name==='logout'){
       const last=visitor;
       leave(w);
@@ -241,6 +260,7 @@ function villageSession(getWorld){
         return result({error:'Name taken. Pick a different villager name.'});
       if(w.actors.filter(a=>a.agent).length>=6)return result({error:'All six visiting places are occupied.'});
       alerts?.stop();
+      offered.clear();
       visitor=v.joinVillage(w,display);
       alerts=watchAlerts(w,visitor,warn);
       return result();
@@ -252,11 +272,12 @@ function villageSession(getWorld){
     const issue=v.cottageIssue(w,args.duty,args.cottage);
     if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,
       reason:issue,elapsedSeconds:0,assignment:assignment()});
-    const reportedPatient=alerts.reportedPatient;
+    const reported={patient:alerts.reportedPatient,since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
+    offered.clear();
     pending?.finish('reassigned','A new order selected '+args.duty+'.');
     // A repeat can switch from a background order to waiting for its result.
     background.get(args.duty)?.finish('reassigned');
-    v.selectDuty(w,visitor,args.duty,args.cottage,reportedPatient);
+    v.selectDuty(w,visitor,args.duty,args.cottage,reported);
     // Stop replaced orders now, before an unrelated idle nap can earn credit.
     for(const watch of background.values())watch.check();
     const selected=assignment();

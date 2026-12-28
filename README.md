@@ -51,6 +51,8 @@ If a visitor cowers, a monster blocks supper or the next step needs supplies the
 
 Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visitors respond, the second can help another patient. When everyone already has a helper, the extra order fails with the helper's and patient's names. The visitor returns to idle after finishing any earlier delivery. Visitors can still stand by for a future rescue when nobody is down.
 
+If someone finishes the last repair, puts out the last fire or takes the last basket, waiting visitors get a reason and return to idle. An automatic order can still use another matching site. A numbered order stays with its cottage. Visitors can still [volunteer before work appears](docs/mcp.md#waiting-for-work).
+
 Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
 **[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left, and another when they eat their emergency ration. At 10× the warning gives 6 real seconds. A warning can return `in_progress` with a reason before a duty finishes. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.

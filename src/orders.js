@@ -60,7 +60,7 @@ const GlenmossOrders = (() => {
   function idle(a){
     a.duty='sleep';a.style=5;a.wait=0;
     delete a.order;delete a.conflict;delete a.ticket;
-    delete a.dutyCottage;delete a.projectId;delete a.rescueFor;
+    delete a.dutyCottage;delete a.projectId;delete a.rescueFor;delete a.workSince;
     delete a.rested;delete a.fireTarget;delete a.doused;
   }
   function failDuty(a,reason){
@@ -86,7 +86,14 @@ const GlenmossOrders = (() => {
       }
     }
   }
-  function completed(w,a,id){
+  // A tended crop can keep growing and a watered one starts drying again.
+  // Skip that pass for orders already in flight. A fresh order can repeat it.
+  const care=new WeakMap();
+  function needsPass(a,id,plot){
+    return a?.duty!==id||a.workSince===undefined||!(care.get(plot)?.[id]>a.workSince);
+  }
+  function completed(w,a,id,plot){
+    if(plot)care.set(plot,{...care.get(plot),[id]:w.tick});
     const row=tally(w,a);
     row.cycles++;
     if(!a.agent)return;
@@ -141,6 +148,6 @@ const GlenmossOrders = (() => {
   }
 
   return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,idle,failDuty,stopUnsafeDuty,
-    completed,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
+    completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;

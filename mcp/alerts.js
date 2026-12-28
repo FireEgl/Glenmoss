@@ -22,12 +22,13 @@ function personalAlerts(w,a,add){
 // One observer per logged-in visitor. A warning is a change in danger,
 // not every step of a monster or every point lost by the same wall.
 function watchAlerts(w,visitor,onAlert){
-  let active=new Map(),shelter,reportedPatient;
+  let active=new Map(),shelter,reportedPatient,reportedFire;
   const unseen=new Map();
   function scan(){
     const current=new Map(),fresh=[];
     const inside=visitor.inside&&w.houses.find(h=>Math.abs(visitor.x-h.x)<=3);
     function add(key,data){
+      if(data.type==='fire')reportedFire=w.tick;
       const old=active.get(key);
       const changed=!old||data.cause!==old.cause||data.yourShelter&&!old.yourShelter||
         data.nearby&&!old.approached||data.monster!==old.monster;
@@ -98,9 +99,10 @@ function watchAlerts(w,visitor,onAlert){
     const recentAlerts=[];
     for(const [key,alert] of unseen)if(!active.has(key))recentAlerts.push(alert);
     unseen.clear();
-    // A client may still be acting on the last warning when aid finishes.
-    // A fresh reply showing nobody awaiting help ends that ambiguity.
+    // A client may still be acting on a warning after the incident ends.
+    // A fresh reply showing the all-clear ends that ambiguity.
     if(!alerts.some(alert=>alert.type==='villager_down'&&alert.name!==visitor.kind))reportedPatient=undefined;
+    if(!alerts.some(alert=>alert.type==='fire'))reportedFire=undefined;
     return {alerts:alerts.length?alerts:undefined,recentAlerts:recentAlerts.length?recentAlerts:undefined};
   }
   function hasAlerts(afterTick=-1){
@@ -140,6 +142,6 @@ function watchAlerts(w,visitor,onAlert){
       if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
     }
   }
-  return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient}};
+  return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient},get reportedFire(){return reportedFire}};
 }
 module.exports={watchAlerts,warningSeconds};

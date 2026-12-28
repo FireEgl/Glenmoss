@@ -119,7 +119,15 @@ Each adult hen can lay one egg per village day. `get_resources.eggsInNests` coun
 
 Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. Any of these orders can wait for spring. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
 
-An unstarted order stays in effect between calls. A harvester can wait for a crop to ripen. A visitor can [stand by for the next injury](#hunger-sleep-and-rescue) when nobody is down. Once a patient needs help, that order covers the current incident. If you change duties while underground or carrying goods, the villager finishes the trip before starting your new order.
+### Waiting for work
+
+When the valley has no fires, a visitor can stand by for the next one. A harvester can wait for a crop to ripen. Visitors can also [stand by for the next injury](#hunger-sleep-and-rescue). These orders stay active between calls.
+
+Starting with **1.58.2**, once work appears, the order covers that round. A visitor can take over a released claim or use another matching site. If someone else finishes the last job, `select_duty` returns `outcome: "failed"` with the reason on that tick. The visitor returns to idle without credit. A visitor responding late to a fire alert or a job just seen in `list_duties` or `get_resources` also gets an explanation. A fresh order can stand by again.
+
+This applies to building, rebuilding, repairs, firefighting, lanterns, tree cutting, gathering and fieldwork. A watered or weeded plot counts once per round. Two visitors who each throw a bucket on the same fire both earn credit. Taking three eggs from a nest of four leaves one for a second visitor. Missing a funeral ends that order even if another service is pending.
+
+A visitor finishes an earlier delivery or underground shift even if the next job disappears. Goods still enter stores on delivery. The two tunnels keep their queue, and temporary interruptions such as winter frost can still pause work.
 
 ### Choosing a cottage
 
@@ -200,7 +208,7 @@ The tool returns `isError: true` and a JSON result with `outcome: "failed"`, `re
 
 **Interruptions.** A pending call returns on the first interruption, even between progress updates. For example, a miner may receive `outcome: "interrupted"` with `reason: "A Stone brute is blocking the mine entrance."` A bolt, unsafe shelter, a worksite lost to winter or a new pause can also end the wait. Standing by for an incident, joining a queue and completing an earlier delivery are normal waits.
 
-For `outcome: "interrupted"`, read the top-level `reason` for the cause. The client's own speech bubble remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor can resume when able. Leave the order alone to receive a background result, repeat it to wait again, or choose a different duty. An incident that has already ended, such as a missed funeral, can leave the visitor idle. An interruption gives no completion credit.
+For `outcome: "interrupted"`, read the top-level `reason` for the cause. The client's own speech bubble remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor can resume when able. Leave the order alone to receive a background result, repeat it to wait again, or choose a different duty. An interruption gives no completion credit.
 
 The specific outcomes `wounded`, `incapacitated`, `dead`, `reassigned` and `logged_out` also include a reason. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
 

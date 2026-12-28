@@ -114,9 +114,9 @@ const GlenmossActions = (() => {
         break;
       }
       case 'sow':b.growth=.09;b.water=.78;completed(w,a,duty);break;
-      case 'water':b.water=1;completed(w,a,duty);break;
+      case 'water':b.water=1;completed(w,a,duty,b);break;
       case 'tend':
-        completed(w,a,duty);
+        completed(w,a,duty,b);
         b.growth=Math.min(1,b.growth+.14);
         if(!growing(b))a.action='Checking the harvest';
         break;

@@ -35,7 +35,7 @@ function context(w,a,id){
     service:w.funeral?.name??null,mourning:!!w.funeral?.quiet,
     pathClear:w.funeral?v.clearProcession(w,a,w.funeral):undefined};
   if(id==='guard'||id==='auto')return;
-  const sites=matchingSites(w,id);
+  const sites=matchingSites(w,id,a);
   const occupied=sites.map(b=>({x:b.x,worker:owner(b)})).filter(b=>b.worker);
   return {matchingSites:sites.length,occupied,...(catalog[id].sites==='crops'&&v.season(w)==='Winter'?{frozen:true}:{})};
 }

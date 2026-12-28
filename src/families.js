@@ -1,11 +1,12 @@
 /* Aging, households, immigration, bereavement and childhood. */
 const GlenmossFamilies = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {step,yearTicks,speed,restMax,restLoss}=Work;
   const {hour,dark,extended,daylightLeft,wet,pick,nearest,stamp,effect,roles,arrivals,safeHome,
     creature,settler,enter,walk,hostile,exhausted,exposed,scorched,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {closeRow,remember,memory,beginStory,chapter,recoverStory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {interrupt,checkFieldwork,idle,completed,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {checkFieldwork,failDuty,completed,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {enterCottage,woundStatus}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
 
   const rangerRetirementAge=65;
@@ -211,11 +212,10 @@ const GlenmossFamilies = (() => {
       memory(w,p,'Mourned '+f.name+' at the graveside.','memorial');
       completed(w,p,'attend_funeral');
     }
-    // Late arrivals miss this service. They don't sign up for the next one.
-    for(const p of eligible)if(p.agent&&p.duty==='attend_funeral'){
-      interrupt(p,'The funeral ended before arrival.');
-      idle(p);
-    }
+    // Include visitors still travelling, hauling goods or taking shelter.
+    // This service ends their order even if another grave is pending.
+    for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral')
+      failDuty(p,catalog.attend_funeral.depleted);
     const text='The village gathered to mourn '+f.name+'.';
     remember(w,text,g,'memorial');
     chapter(w,'Farewell to '+f.name,present.map(p=>p.kind).join(', ')+' · At the graveside','memorial',g);

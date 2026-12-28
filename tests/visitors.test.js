@@ -19,6 +19,104 @@ function workshop(){
   return {w,a};
 }
 
+// The same race can occur when the first worker is already on site or
+// when both visitors respond before the next dispatch.
+const lastJob={
+  repair:w=>Object.assign(w.houses[0],{health:98}),
+  rebuild:w=>Object.assign(w.houses[1],{burnedAt:0,build:9,health:90}),
+  build:w=>{w.houses.length=2;return Object.assign(w.houses[1],{build:9})},
+  fight_fire:w=>Object.assign(w.houses[0],{fire:30,fireAge:0,spread:true}),
+  light_lantern:w=>Object.assign(v.lanterns(w)[1],{lit:false}),
+  harvest:w=>w.crops[0],
+  water:w=>Object.assign(w.crops[0],{growth:.25,water:.15}),
+  weed:w=>Object.assign(w.crops[0],{growth:.25}),
+  plant:w=>Object.assign(w.crops[0],{growth:0}),
+  collect_eggs:w=>Object.assign(w.nests[0],{eggs:2}),
+  pick_apples:w=>{w.trees=w.trees.filter(t=>t.fruit).slice(0,1);return w.trees[0]},
+  chop_wood:w=>{w.trees=w.trees.filter(t=>!t.protected).slice(0,1);return w.trees[0]}
+};
+for(const [duty,setup] of Object.entries(lastJob))test('the last '+duty+' job ends the other visitor’s wait',()=>{
+  const {w,a}=workshop(),site=setup(w),b=v.joinVillage(w,'Fern');
+  a.x=b.x=site.x;delete b.travel;
+  assert.ok(v.selectDuty(w,a,duty));
+  assert.ok(v.selectDuty(w,b,duty));
+  for(let i=0;i<300&&!a.cargo&&!a.completedCycles[duty];i++)v.tick(w);
+  assert.ok(a.cargo||a.completedCycles[duty]);
+  assert.equal(b.duty,'sleep');
+  assert.equal(b.failedDuty.requestedDuty,duty);
+  assert.ok(b.failedDuty.reason);
+  assert.equal(b.conflict,undefined);
+  assert.doesNotMatch(b.action,/Waiting|Watching|Checking the lanterns/);
+  if(a.cargo)assert.equal(a.duty,duty);
+  run(w,300);
+  assert.equal(a.completedCycles[duty],1);
+  assert.equal(b.completedCycles[duty],undefined);
+  assert.equal(b.duty,'sleep');
+});
+
+test('an ordinary resident putting out the last fire releases an MCP visitor',()=>{
+  const w=v.create(11),resident=w.actors[0];
+  v.setTimeLock(w,true);
+  w.actors=[resident];
+  const visitor=v.joinVillage(w,'Fern');
+  resident.x=visitor.x=lastJob.fight_fire(w).x;delete visitor.travel;
+  v.selectDuty(w,visitor,'fight_fire');
+  run(w,125);
+  assert.ok(w.events.some(e=>e.msg.includes(resident.kind+' put out the fire')));
+  assert.equal(visitor.duty,'sleep');
+  assert.equal(visitor.failedDuty.requestedDuty,'fight_fire');
+  assert.equal(visitor.completedCycles.fight_fire,undefined);
+});
+
+test('a partial collection leaves a real job and simultaneous bucket carriers both get credit',()=>{
+  for(const duty of ['collect_eggs','fight_fire']){
+    const {w,a}=workshop(),b=v.joinVillage(w,'Fern');
+    const site=lastJob[duty](w);
+    if(duty==='collect_eggs')site.eggs=4;
+    else site.fire=60;
+    a.x=b.x=site.x;delete b.travel;
+    for(const p of [a,b])assert.ok(v.selectDuty(w,p,duty));
+    run(w,300);
+    for(const p of [a,b]){
+      assert.equal(p.failedDuty,undefined);
+      assert.equal(p.completedCycles[duty],1);
+    }
+    if(duty==='collect_eggs')assert.equal(b.delivered.food,1);
+  }
+});
+
+test('a visitor can still take over a released repair or go to another damaged cottage',()=>{
+  for(const release of [true,false]){
+    const {w,a}=workshop(),b=v.joinVillage(w,'Fern');
+    const first=lastJob.repair(w),other=w.houses[1];
+    a.x=b.x=first.x;delete b.travel;
+    v.selectDuty(w,a,'repair');
+    v.selectDuty(w,b,'repair');
+    run(w,3);
+    if(release)v.leaveVillage(w,a);
+    else Object.assign(other,{build:10,health:97});
+    run(w,400);
+    assert.equal(b.completedCycles.repair,1);
+    assert.equal(b.failedDuty,undefined);
+    assert.equal(first.health,100);
+    if(!release)assert.equal(other.health,100);
+  }
+});
+
+test('an order without work can wait, but ends if another worker completes the first opportunity',()=>{
+  const {w,a}=workshop(),b=v.joinVillage(w,'Fern');
+  assert.ok(v.selectDuty(w,b,'repair'));
+  run(w,65);
+  assert.equal(b.duty,'repair');
+  a.x=lastJob.repair(w).x;
+  v.selectDuty(w,a,'repair');
+  run(w,20);
+  assert.equal(b.failedDuty.requestedDuty,'repair');
+  assert.ok(v.selectDuty(w,b,'repair'));
+  run(w,30);
+  assert.equal(b.duty,'repair');
+});
+
 test('a frost before the first tick is remembered through thaw but never carried into a retry',()=>{
   const {observeOrder}=require('../src/orders');
   const {w,a}=workshop(),plot=w.crops[0];
@@ -703,6 +801,29 @@ test('a funeral ends on the same tick with absent, present or late visitors',()=
   assert.equal(mourner.completedCycles.attend_funeral,1);
   assert.equal(mourner.duty,'sleep');
   assert.ok(mourner.story.entries.some(e=>e.msg.includes('Mourned Sol')));
+});
+
+test('a visitor hauling goods misses this funeral even if another grave is pending',()=>{
+  const {w,a}=workshop();
+  w.crops[0].x=a.x=540;
+  v.selectDuty(w,a,'harvest');
+  run(w,28);
+  assert.equal(a.cargo.duty,'harvest');
+  const mourner=v.joinVillage(w,'Reed');
+  mourner.x=-464;delete mourner.travel;
+  const first={id:999,name:'Sol',x:-448,t:0,pending:true};
+  const next={id:1000,name:'Elm',x:-420,t:8,pending:true};
+  w.family.graves.push(next,first);
+  for(const p of [mourner,a])v.selectDuty(w,p,'attend_funeral');
+  run(w,v.funeralQuiet+1);
+  assert.ok(first.flowers&&next.pending);
+  assert.equal(mourner.completedCycles.attend_funeral,1);
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/funeral ended/i);
+  assert.equal(a.cargo.duty,'harvest');
+  run(w,420);
+  assert.equal(a.completedCycles.harvest,1);
+  assert.equal(a.completedCycles.attend_funeral,undefined);
 });
 
 test('the catalog still reports material costs and reservations after a failed order',()=>{

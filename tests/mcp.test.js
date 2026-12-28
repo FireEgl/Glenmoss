@@ -1334,6 +1334,98 @@ test('a background rescue overtaken by another helper reports failure and preser
   assert.equal(p.down,0);
 });
 
+test('an automatic repair ends on the final strike for a waiting visitor and a late observer',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Elm'),next=await join('Ash',true),late=await join('Fern');
+  const h=w.houses[0];
+  h.health=98;first.a.x=h.x;
+  await first.call('select_duty',{duty:'repair',wait:false});
+  const pending=next.client.callTool({name:'select_duty',arguments:{duty:'repair'}});
+  await until(()=>next.a.conflict?.owner==='Elm');
+  assert.ok((await late.call('get_resources')).projects.some(p=>p.job==='repair'));
+  run(19);
+  assert.equal(next.a.duty,'repair');
+  run(1);
+  const stopped=failedDuty(await pending,'repair');
+  assert.equal(stopped.clock.tick,20);
+  assert.match(stopped.reason,/no cottages need repairs/i);
+  assert.ok(stopped.villager.idle);
+  assert.equal((await next.call('get_status')).lastFailure.reason,stopped.reason);
+  assert.equal(first.a.completedCycles.repair,1);
+  const request={name:'select_duty',arguments:{duty:'repair',wait:false}};
+  const missed=failedDuty(await late.client.callTool(request),'repair');
+  assert.equal(missed.elapsedSeconds,0);
+  assert.equal((await late.call('select_duty',request.arguments)).assignment.state,'waiting');
+});
+
+test('a covered fire ending releases a blocked call, a background visitor and a late alert response',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Kit'),next=await join('Ash'),extra=await join('Hazel'),late=await join('Sol');
+  const h=Object.assign(w.houses[0],{fire:30,fireAge:0,spread:true});
+  const messages=completionMessages(extra.client);
+  await first.call('select_duty',{duty:'fight_fire',wait:false});
+  run(1);
+  assert.equal(first.a.fireTarget,h.id);
+  assert.equal((await late.call('get_status')).alerts[0].type,'fire');
+  const request={name:'select_duty',arguments:{duty:'fight_fire'}};
+  const pending=next.client.callTool(request);
+  await until(()=>next.a.duty==='fight_fire');
+  await extra.call('select_duty',{duty:'fight_fire',wait:false});
+  for(let i=0;i<210&&h.fire;i++)run(1);
+  assert.equal(first.a.completedCycles.fight_fire,1);
+  assert.equal(next.a.duty,'sleep');
+  const stopped=failedDuty(await pending,'fight_fire');
+  assert.equal(stopped.clock.tick,w.tick);
+  assert.match(stopped.reason,/fire.*ended/i);
+  assert.doesNotMatch(stopped.villager.activity,/Watching/);
+  await until(()=>messages.length);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].data.outcome,'failed');
+  assert.equal(messages[0].data.reason,stopped.reason);
+  const missed=failedDuty(await late.client.callTool(request),'fight_fire');
+  assert.equal(missed.elapsedSeconds,0);
+  const standby=await late.call('select_duty',{duty:'fight_fire',wait:false});
+  assert.equal(standby.assignment.state,'waiting');
+  assert.equal(standby.villager.duty,'fight_fire');
+});
+
+test('a job completed between list and selection fails once, even when the weeded crop can grow further',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const first=await join('Elm'),late=await join('Fern');
+  w.crops[0].growth=.2;
+  const order={duty:'weed',wait:false};
+  const listed=(await late.call('list_duties')).duties.find(d=>d.id==='weed');
+  assert.equal(listed.context.matchingSites,1);
+  await first.call('select_duty',order);
+  run(35);
+  assert.equal(first.a.completedCycles.weed,1);
+  const missed=failedDuty(await late.client.callTool({name:'select_duty',arguments:order}),'weed');
+  assert.match(missed.reason,/plot.*weed/i);
+  assert.equal((await late.call('select_duty',order)).assignment.state,'active');
+  run(80); // Walk back from the cottage, then tend the plot.
+  assert.equal(late.a.completedCycles.weed,1);
+});
+
+test('a claimed job ending during an earlier haul fails without losing or double-counting the load',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const carrier=await join('Bud'),other=await join('Fern'),messages=completionMessages(carrier.client);
+  await carrier.call('select_duty',{duty:'harvest',wait:false});
+  run(28);
+  const h=w.houses[0];
+  h.health=99;other.a.x=h.x;
+  for(const p of [other,carrier])await p.call('select_duty',{duty:'repair',wait:false});
+  run(10);
+  assert.equal(carrier.a.duty,'sleep');
+  assert.equal(carrier.a.cargo.duty,'harvest');
+  assert.equal(carrier.a.task.job,'deliver');
+  run(120);
+  await until(()=>messages.length>=2);
+  assert.equal(messages.filter(m=>m.data.completedDuty==='harvest').length,1);
+  assert.equal(messages.filter(m=>m.data.outcome==='failed'&&m.data.requestedDuty==='repair').length,1);
+  assert.equal(carrier.a.completedCycles.harvest,1);
+  assert.equal(carrier.a.completedCycles.repair,undefined);
+});
+
 test('a material shortage fails an order while a seasonal interruption remains resumable',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Hazel');

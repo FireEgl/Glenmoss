@@ -148,7 +148,9 @@ const GlenmossEnvironment = (() => {
         releaseTask(a,a.task.job==='pick'?'Winter cleared the orchard.':'Winter froze the fields.');
         a.move=false;a.wait=0;a.action='Leaving the frozen fields';
       }
-      if(['plant','harvest','water','weed','pick_apples'].includes(a.duty))delete a.conflict;
+      if(['plant','harvest','water','weed','pick_apples'].includes(a.duty)){
+        delete a.conflict;delete a.workSince;
+      }
     }
   }
   function transitionSeason(w,before,immediate=false){

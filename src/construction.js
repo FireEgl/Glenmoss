@@ -5,7 +5,7 @@ const GlenmossConstruction = (() => {
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,interrupt,suitableSite,idle,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,suitableSite,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
   function payIron(w,h){
@@ -175,10 +175,7 @@ const GlenmossConstruction = (() => {
     for(const a of w.actors)if(a.agent&&a.fireTarget===b.id){
       if(a.task?.job==='douse')a.task=null;
       if(a.doused)completed(w,a,'fight_fire');
-      else{
-        interrupt(a,'The fire ended before the visitor could put it out.');
-        idle(a);
-      }
+      else delete a.fireTarget; // Order review checks for another fire.
     }
   }
   function collapse(w,h,cause,icon='sky'){
