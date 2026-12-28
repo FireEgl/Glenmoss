@@ -11,6 +11,17 @@ const reminderTicks=Math.round(reminderSeconds/v.step);
 const fireSite=b=>b.size===undefined?{cottage:b.style+1,x:b.x}:{tree:b.type,x:b.x};
 const monsterInfo=p=>({monster:p.kind,monsterId:p.id});
 
+// Orders can change between ticks or while paused. Deliver the public
+// message at selection time to current visitors in this valley only.
+const reasonListeners=new WeakMap();
+function shareDutyReason(w,author){
+  const notice={type:'duty_reason',name:author.kind,duty:author.duty,cottage:author.dutyCottage,
+    reason:author.order.reason,tick:w.tick};
+  for(const peer of w.actors){
+    if(peer.agent&&!peer.dead&&peer!==author)reasonListeners.get(peer)?.(notice);
+  }
+}
+
 // Trigger at the same point in the visitor's day at every game speed.
 // The client compares the readings with duties in real seconds.
 function personalAlerts(w,a,add){
@@ -32,7 +43,11 @@ function watchAlerts(w,visitor,onAlert){
   function remember(key,alert){
     unseen.delete(key);
     unseen.set(key,alert);
-    if(unseen.size>8)unseen.delete(unseen.keys().next().value);
+    if(unseen.size>8){
+      // A burst of messages must not displace danger or outcome notices.
+      const message=[...unseen].find(([,entry])=>entry.type==='duty_reason');
+      unseen.delete(message?.[0]??unseen.keys().next().value);
+    }
   }
   function scan(initial=false){
     const current=new Map(),fresh=[],resolved=[];
@@ -123,7 +138,16 @@ function watchAlerts(w,visitor,onAlert){
     return {fresh,resolved};
   }
   scan(true); // Login includes live dangers, never outcomes from before the visit.
-  const stop=v.onTick(w,()=>{
+  reasonListeners.set(visitor,notice=>{
+    // Several distinct messages can arrive on the same tick.
+    remember(Symbol('duty_reason'),notice);
+    onAlert([],undefined,[notice]);
+  });
+  function stop(){
+    reasonListeners.delete(visitor);
+    stopTicks();
+  }
+  const stopTicks=v.onTick(w,()=>{
     if(visitor.dead){
       stop();active.clear();unseen.clear();
       onAlert([]);
@@ -195,4 +219,4 @@ function watchAlerts(w,visitor,onAlert){
   }
   return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient},get reportedFire(){return reportedFire}};
 }
-module.exports={watchAlerts,warningSeconds,reminderSeconds};
+module.exports={watchAlerts,shareDutyReason,warningSeconds,reminderSeconds};

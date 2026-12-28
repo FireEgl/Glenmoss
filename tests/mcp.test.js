@@ -2170,6 +2170,83 @@ function collectNotices(client){
 const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
 const warnings=messages=>notices(messages,'warning');
 
+test('a public duty reason wakes another visitor immediately while paused and lets work continue',{timeout:6500},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const sender=await join('Kit'),idle=await join('Fern',true),busy=await join('Vale');
+  const own=collectNotices(sender.client),messages=collectNotices(idle.client);
+  w.paused=true;w.houses[0].health=99;
+  const work=busy.call('select_duty',{duty:'harvest'});
+  await until(()=>busy.a.duty==='harvest');
+  const waiting=idle.call('get_status',{waitForAlertSeconds:3,afterTick:w.tick});
+  await delay(35);
+  const reason='The west roof needs a patch.';
+  const repair=sender.call('select_duty',{duty:'repair',cottage:1,reason});
+  await until(()=>sender.a.order?.reason===reason);
+  const notice={type:'duty_reason',name:'Kit',duty:'repair',cottage:1,reason,tick:w.tick};
+  const update=await waiting;
+  assert.ok(update.clock.paused);
+  assert.deepEqual(update.recentAlerts,[notice]);
+  assert.equal(update.alerts,undefined);
+  assert.equal((await idle.call('list_duties')).recentAlerts,undefined);
+  assert.equal((await sender.call('get_status')).villager.reason,reason);
+  w.paused=false;
+  run(200);
+  const done=await work;
+  assert.equal(done.completedDuty,'harvest');
+  assert.deepEqual(done.recentAlerts,[notice]);
+  assert.equal((await busy.call('get_resources')).recentAlerts,undefined);
+  assert.equal((await repair).completedDuty,'repair');
+  await until(()=>notices(messages,'info').length>0);
+  assert.deepEqual(notices(messages,'info'),[notice]);
+  assert.deepEqual(warnings(messages),[]);
+  assert.deepEqual(notices(own,'info'),[]);
+});
+
+test('visitor reasons stay in the same valley and never displace a missed danger',async t=>{
+  const {w,join,run}=await manualValley(t),other=await manualValley(t);
+  const author=await join('Fern'),peer=await join('Vale'),elsewhere=await other.join('Vale');
+  const foe=Object.assign(monster(w),{x:v.edge});
+  w.actors.push(foe);
+  run(1);
+  w.actors=w.actors.filter(a=>a!==foe);
+  run(1);
+  for(let i=1;i<=9;i++)await author.call('select_duty',{duty:'mine',reason:'Trip '+i,wait:false});
+  const {recentAlerts}=await peer.call('get_status');
+  assert.equal(recentAlerts[0].monsterId,foe.id);
+  assert.deepEqual(recentAlerts.slice(1).map(b=>b.reason),[3,4,5,6,7,8,9].map(n=>'Trip '+n));
+  assert.equal((await elsewhere.call('get_status')).recentAlerts,undefined);
+});
+
+test('duty reasons announce new orders and edits once, without echo, rejected orders or replay',async t=>{
+  const {w,join}=await manualValley(t);
+  const sender=await join('Reed',true),peer=await join('Pip');
+  const messages=collectNotices(peer.client);
+  const choose=args=>sender.call('select_duty',{wait:false,...args});
+  const reason='Iron for the mill';
+  await choose({duty:'mine',reason:'  '+reason+'  '});
+  await choose({duty:'mine',reason});
+  await choose({duty:'mine',reason:'Iron for the cottages'});
+  await choose({duty:'auto'});
+  await choose({duty:'mine',reason});
+  w.food=0;
+  await sender.call('select_duty',{duty:'eat_supper',reason:'An empty pantry.'},true);
+  await sender.call('select_duty',{duty:'guard',cottage:1,reason:'Bad target'},true);
+  await sender.call('select_duty',{duty:'guard',reason:'Two\nlines'},true);
+  const expected=[reason,'Iron for the cottages',reason].map(text=>({
+    type:'duty_reason',name:'Reed',duty:'mine',reason:text,tick:0
+  }));
+  await until(()=>notices(messages,'info').length>=3);
+  assert.deepEqual(notices(messages,'info'),expected);
+  assert.deepEqual((await peer.call('get_resources')).recentAlerts,expected);
+  assert.equal((await peer.call('get_status')).recentAlerts,undefined);
+  const late=await join('Hazel');
+  assert.equal((await late.call('get_status')).recentAlerts,undefined);
+  await peer.call('logout');
+  await choose({duty:'guard',reason:'Watching the bridge'});
+  assert.equal((await peer.call('login',{name:'Pip'})).recentAlerts,undefined);
+  assert.deepEqual(notices(messages,'info'),expected);
+});
+
 for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping client on wall contact without cancelling rest or repeating each hit',{timeout:7000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Rill',stdio);

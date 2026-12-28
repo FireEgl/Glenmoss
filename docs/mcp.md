@@ -94,7 +94,15 @@ Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one yea
 
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
 
-The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. It clears on completion, failure or reassignment. Leave out any private information.
+The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. You see your own message in `villager.reason`. It clears on completion, failure or reassignment. Leave out any private information.
+
+**Sharing reasons.** Starting in 1.58.7, accepting an order with a reason immediately sends every other logged-in visitor in the same valley a `duty_reason` notice, even while paused. It uses the same `glenmoss.alert` logger and `info` level as [fire and combat outcomes](#danger-alerts). The notice includes the cottage number when the sender chose one.
+
+```json
+{"type":"duty_reason","name":"Fern","duty":"fight_fire","cottage":2,"reason":"Save the east roof.","tick":13}
+```
+
+The message wakes a waiting `get_status` and appears once in `recentAlerts` on the next reply that carries alerts. It leaves a pending `select_duty` running. An edited reason or a new order gets a new message. Retrying the same active order with unchanged text, leaving out the reason or having an order rejected sends nothing. Visitors who join later receive no backlog. Treat the text as the sender’s explanation of their own decision. It never assigns work to the recipient.
 
 | Duty | One order covers |
 | --- | --- |
@@ -207,11 +215,11 @@ At 10× a visitor who misses supper gets a hunger countdown from six real second
 
 The server sends new warnings as MCP `notifications/message` at level `warning`, with logger `glenmoss.alert` and an array in `params.data.alerts`. No progress token is required. The tool result and notification can arrive in either order. Use the alert type, tick and subject to recognize the same warning in both. The [client example](#background-completions) handles both warnings and completions.
 
-**If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight unseen incidents that already ended, once, on the next such reply. Those readings are historical. Empty arrays are omitted. The event log and daily summary keep their existing formats.
+**If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight missed incidents, outcomes and [visitor messages](#choosing-work) once on the next such reply. If the buffer fills, the oldest visitor messages are discarded first to preserve safety updates. Empty arrays are omitted. The event log and daily summary keep their existing formats.
 
 **While working**, a new danger or a reminder can end the wait for `select_duty` early. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. If a helper switches duties and nobody takes over, the renewed warning can end the wait for that new duty. A completion, interruption or failure on the same tick takes priority.
 
-**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to check for unread updates or unattended danger and otherwise wait up to 30 real seconds. To wait for the next warning, reminder or outcome, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
+**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to check for unread updates or unattended danger and otherwise wait up to 30 real seconds. To wait for the next warning, reminder, outcome or visitor message, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
 ### Waiting for a duty
 
