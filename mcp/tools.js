@@ -20,7 +20,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
-  'Hunger rises even asleep. A carried ration is eaten automatically once at zero time to starvation. Collapse requires another villager to rescue you. '+
+  'Hunger rises even asleep. A carried ration is eaten automatically once at zero time to starvation. Wounds and starvation require rescue. Exhausted sleepers can wake unaided but are vulnerable to monsters. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
   'Use get_daily_summary for individual results. A short optional reason on select_duty is visible to viewers. '+
@@ -36,7 +36,7 @@ const tools={
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
-      'Cowering or a monster blocking supper ends the order with outcome failed and a reason. Other interruptions can resume. Check assignment. '+
+      'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
@@ -65,7 +65,7 @@ const tools={
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'villager.ration is true when carrying one emergency meal. At zero starvation time it is eaten automatically and resets the timer once. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
-      'lastFailure gives the stopped order and reason until the next selection. Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. Death ends the run.',
+      'lastFailure gives the stopped order and reason until the next selection. When down, secondsLeft is the rescue deadline. Exhausted sleepers can wake in wakeInSeconds. Monsters can interrupt their sleep. Wounds and starvation require rescue. Death ends the run.',
     readOnly:true
   },
   logout:{description:'End this life and return final villager.survivedSeconds in simulation seconds. Your job is released and undelivered goods leave with you. Your next life starts at zero.'}
@@ -114,12 +114,12 @@ function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
   return {name:a.kind,age:a.age,state:a.down?(a.downCause?'incapacitated':'wounded'):a.travel!==undefined?'arriving':a.depth?'underground':a.inside?'indoors':'outside',
-    ...(a.down?{cause:a.downCause||'wounds',secondsLeft:Math.ceil(a.down*v.step/w.speed)}:{}),
+    ...(a.down?{cause:a.downCause||'wounds',...v.rescueTimers(a,w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
     ...needs(w,a),
     idle:a.duty==='sleep'&&!v.dutyHold(a),
-    sleeping:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
+    sleeping:a.down?a.downCause==='exhaustion'&&a.tendedAt===undefined:!!a.inside&&(a.task?.job==='sleep'||a.action==='Sleeping'),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
     health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,
     carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,

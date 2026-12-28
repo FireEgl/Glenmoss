@@ -288,7 +288,7 @@ test('answering an alarm ends the protected walk even when the ranger was alread
 });
 
 for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
-  test((agent?'a visitor':'a resident')+' down from '+cause+' needs hands-on aid',()=>{
+  test((agent?'a visitor':'a resident')+' down from '+cause+' can receive hands-on aid',()=>{
     const w=quiet(),[resident,helper]=w.actors;
     const p=agent?v.joinVillage(w,'Nim'):resident;
     w.actors=[p];p.x=50;delete p.travel;
@@ -314,8 +314,104 @@ for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
     assert.ok(!p.downCause&&p.life>0&&p.hunger<100&&p.rest>0);
     assert.equal(w.stats.rescues,1);
     assert.ok(helper.story.entries[0].msg.includes(cause));
+    if(cause==='exhaustion')assert.equal(p.life,10);
   });
 }
+
+for(const agent of [false,true]){
+  const who=agent?'a visitor':'a resident';
+  test(who+' recovers a quarter bar in 18 seconds without aid or sleep credit',()=>{
+    const w=quiet(),p=agent?v.joinVillage(w,'Linden'):w.actors[0];
+    w.actors=[p];delete p.travel;
+    Object.assign(p,{rest:0,hunger:20,life:7,x:100});
+    if(agent)v.selectDuty(w,p,'fight_fire');
+    v.tick(w);
+    assert.equal(p.down,990);
+    assert.equal(p.life,7);
+    run(w,90);
+    assert.equal(p.rest,v.restMax/8);
+    assert.equal(p.hunger,23);
+    assert.equal(p.down,900);
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    for(const world of [w,copy]){
+      const a=world.actors[0];
+      run(world,89);
+      assert.ok(a.down&&!a.move);
+      assert.equal(a.x,100);
+      v.tick(world);
+      assert.equal(a.down,0);
+      assert.equal(a.downCause,undefined);
+      assert.equal(a.rest,v.restMax/4);
+      assert.equal(a.life,7);
+      assert.equal(a.hunger,26);
+      assert.equal(world.stats.rescues,0);
+      assert.equal(a.story.rescues,0);
+      if(agent){
+        assert.deepEqual(a.completedCycles,{});
+        assert.equal(a.duty,'fight_fire');
+      }
+    }
+  });
+
+  test(who+' can be wounded by a monster while sleeping off exhaustion',()=>{
+    const w=quiet(),p=agent?v.joinVillage(w,'Briar'):w.actors[0],m=monster(w);
+    w.actors=[p];delete p.travel;
+    Object.assign(p,{x:0,rest:0,hunger:0,life:7});
+    run(w,80);
+    m.x=4;m.cd=0;w.actors.push(m);
+    v.tick(w);
+    assert.equal(p.life,3);
+    assert.equal(p.rest,0);
+    assert.equal(p.down,910);
+    assert.equal(p.downCause,'exhaustion');
+    assert.equal(p.x,0);
+    for(let i=0;i<30&&p.life;i++)v.tick(w);
+    assert.equal(p.life,0);
+    assert.equal(p.woundedBy,m.id);
+    assert.equal(p.downCause,undefined);
+    assert.equal(p.down,990);
+    w.actors=[p];run(w,989);
+    assert.equal(p.down,1);
+    v.tick(w);
+    assert.equal(p.deathCause,'wounds');
+  });
+}
+
+test('a recovery nap can use a ration or turn into a starvation collapse with a 99-second deadline',()=>{
+  for(const ration of [false,true]){
+    const w=quiet(),p=w.actors[0];
+    w.actors=[p];Object.assign(p,{rest:0,hunger:99,ration});
+    run(w,31);
+    if(ration){
+      assert.equal(p.downCause,'exhaustion');
+      assert.equal(p.ration,false);
+      assert.equal(p.hunger,0);
+      run(w,150);
+      assert.equal(p.down,0);
+    }else{
+      assert.equal(p.downCause,'hunger');
+      assert.equal(p.down,990);
+      run(w,989);
+      assert.equal(p.down,1);
+      v.tick(w);
+      assert.equal(p.deathCause,'hunger');
+    }
+  }
+});
+
+test('an older zero-HP exhaustion save can wake without refreshing the timer on reload',()=>{
+  const w=quiet(),p=w.actors[0];
+  w.actors=[p];
+  Object.assign(p,{down:300,downCause:'exhaustion',life:0,rest:0});
+  v.restore(w);
+  assert.equal(p.down,300);
+  assert.ok(p.life>0);
+  run(w,60);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  assert.equal(copy.actors[0].down,240);
+  run(copy,120);
+  assert.equal(copy.actors[0].down,0);
+});
 
 test('an idle visitor needs supper even indoors and cannot revive themselves by ordering it',()=>{
   const w=quiet();

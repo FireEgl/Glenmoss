@@ -128,14 +128,10 @@ function afterTrip(w,a){
 // choices even when no target is immediately available.
 function context(w,a,id){
   const owner=b=>w.actors.find(p=>p.task?.id===b.id)?.kind??null;
-  if(['build','repair','rebuild'].includes(id)){
-    const sites=w.houses.filter(v.suitableSite[id]);
-    if(id==='build')sites.splice(1); // The village expands one site at a time.
-    return {stores:{timber:w.wood,iron:w.mine.ore},sites:sites.map(h=>{
-      const remaining=v.projectCost(h,id);
-      return {cottage:h.style+1,x:h.x,worker:owner(h),remaining,
-        nextStep:{timber:h.repairTicks===undefined?1:0,iron:remaining.iron}};
-    })};
+  if(v.isProject(id)){
+    return {stores:{timber:w.wood,iron:w.mine.ore},sites:v.projectSites(w,id).map(h=>({
+      cottage:h.style+1,x:h.x,worker:owner(h),remaining:v.projectCost(h,id),nextStep:v.nextSection(h)
+    }))};
   }
   if(id==='mine')return {tunnels:v.mineTunnels(w)};
   if(id==='sleep')return {safeCottages:w.houses.filter(v.suitableSite.sleep).length};
@@ -152,7 +148,7 @@ function context(w,a,id){
   }))};
   if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
     name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:owner(p),reachable:v.canReachPatient(w,a,p),
-    foodRequired:p.downCause==='hunger'?1:0,secondsLeft:Math.ceil(p.down*v.step/w.speed),receivingAid:p.tendedAt===w.tick
+    foodRequired:p.downCause==='hunger'?1:0,...v.rescueTimers(p,w.speed),receivingAid:p.tendedAt===w.tick
   }))};
   if(id==='attend_funeral')return {pending:w.family.graves.filter(g=>g.pending).length,
     service:w.funeral?.name??null,mourning:!!w.funeral?.quiet,

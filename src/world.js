@@ -363,6 +363,11 @@ const Glenmoss = (() => {
       else if(oldYear!==yearTicks)oldLives.push(p);
       p.rest??=restMax;
       p.ration??=false;
+      // Older exhaustion collapses zeroed HP. Give those sleepers the
+      // minimum health from first aid without restarting their deadline.
+      if(exhausted(p)&&p.life<=0){
+        p.life=4;p.rest=0;p.action=woundStatus(p);
+      }
       if(!p.story){
         if(w.tick)recoverStory(w,p);
         else beginStory(w,p,'Founded Glenmoss as a '+p.role.toLowerCase()+', aged '+p.age+'.');
@@ -448,7 +453,7 @@ const Glenmoss = (() => {
     for(let i=bodies.length-1;i>=0;i--){
       const body=bodies[i];
       if(w.tick===body.t)continue;
-      const finder=nearest(w.actors,body.x,a=>a.group==='person'&&a.age>=2&&exposed(a),28);
+      const finder=nearest(w.actors,body.x,a=>a.group==='person'&&a.age>=2&&!a.down&&exposed(a),28);
       if(!finder)continue;
       bodies.splice(i,1);
       const text='Found '+body.name+'’s body.';
@@ -819,7 +824,7 @@ const Glenmoss = (() => {
     w.actors=w.actors.filter(p=>p!==a);
     if(w.visitorsOnly)setPaused(w);
     log(w,a.kind+' left Glenmoss.','home',a);
-    updateClaims(w);
+    reviewVisitorOrders(w);
   }
   function immigrant(w,kind,home){
     const side=kind==='Trout'?pick(w,[-1,1]):Math.sign(home)||1;
@@ -1290,6 +1295,10 @@ const Glenmoss = (() => {
       a.action='Under attack';
     }
     if(a.life>0){
+      if(exhausted(a)&&attacker.group==='monster'){
+        // A blow interrupts sleep, but never resets the rescue deadline.
+        a.rest=0;a.action=woundStatus(a);
+      }
       if(a.group==='person'&&attacker.group==='person'&&a!==attacker){
         // Clear the line of fire. Run away from the shot unless that would
         // send the victim into a monster or pin them against the valley edge.
@@ -1573,7 +1582,8 @@ const Glenmoss = (() => {
     }
     a.lastHouse=h.id;
   }
-  const exposed=b=>!b.dead&&!b.down&&!b.hidden&&!b.inside&&!b.depth;
+  const exhausted=p=>!!p.down&&p.downCause==='exhaustion';
+  const exposed=b=>!b.dead&&!b.hidden&&!b.inside&&!b.depth&&(!b.down||exhausted(b));
   function corneringFoe(w,a,attacker){
     // A quiet boundary is still a refuge. Fight if someone can reach the
     // monster there, or if a pursuer has caught up to its hiding place.
@@ -1638,7 +1648,7 @@ const Glenmoss = (() => {
     }
     if(!attacker)delete a.attacker;
     const h=nearest(w.houses,a.x,standing);
-    const person=nearest(w.actors,a.x,b=>b.group==='person'&&!b.dead&&!b.depth&&!b.inside&&!b.down&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
+    const person=nearest(w.actors,a.x,b=>b.group==='person'&&exposed(b)&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
     if(attacker||person)a.prey=null;
     const prey=attacker||person||huntAnimal(w,a);
     if(prey){
@@ -2023,6 +2033,14 @@ const Glenmoss = (() => {
     weed:growing,
     sleep:safeHome
   };
+  const isProject=id=>id==='build'||id==='rebuild'||id==='repair';
+  function projectSites(w,id){
+    const sites=w.houses.filter(suitableSite[id]);
+    if(id==='build')sites.splice(1); // Expand one site at a time.
+    return sites;
+  }
+  const nextSection=h=>({timber:h.repairTicks===undefined?1:0,iron:h.ironPaid?0:1});
+  const siteOpen=(w,a,b)=>!w.actors.some(p=>p!==a&&p.task?.id===b.id);
   function checkFieldwork(w,a){
     const t=a.task;
     if(t?.job!=='water'&&t?.job!=='tend')return;
@@ -2049,7 +2067,7 @@ const Glenmoss = (() => {
   // Construct the actual jobs here so reservations, coordinates and work
   // are the same for a resident's choice and an explicit visitor order.
   function siteTasks(w,a,directed=false){
-    const open=b=>!w.actors.some(p=>p!==a&&p.task?.id===b.id);
+    const open=b=>siteOpen(w,a,b);
     const ruins=w.houses.filter(h=>suitableSite.rebuild(h)&&open(h));
     const rebuild=rebuildTarget(w,a,ruins,directed);
     const site=directed?w.houses.find(suitableSite.build):!ruins.length&&w.houses.find(h=>h.build<10);
@@ -2095,8 +2113,8 @@ const Glenmoss = (() => {
     const repairFirst=repair&&(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst));
     return {jobs,hasRuin:ruins.length>0,repairFirst};
   }
-  // The catalog stays fixed. An order may have to wait for a site,
-  // supplies or the safe end of a shift before it can become a task.
+  // The catalog stays fixed. An order may have to wait for a site
+  // or the safe end of a shift before it can become a task.
   const standby={sleep:'Looking for a reading spot',fight_fire:'Watching for fires',
     rescue:'Standing by to help the fallen',attend_funeral:'Waiting for a funeral',
     light_lantern:'Checking the lanterns',eat_supper:'Waiting for supper'};
@@ -2128,6 +2146,39 @@ const Glenmoss = (() => {
           failDuty(a,'Hiding from a '+a.fear.kind+'. No food is available for supper.');
       }
     }
+  }
+  function projectShortage(w,a){
+    if(w.wood&&w.mine.ore)return;
+    let blocked;
+    for(const h of projectSites(w,a.duty)){
+      if(h.fire)continue;
+      const cost=nextSection(h);
+      const timber=cost.timber>w.wood,iron=cost.iron>w.mine.ore;
+      // An affordable site can still have a worker. That is a claim wait.
+      if(!timber&&!iron)return;
+      if(!siteOpen(w,a,h))continue;
+      if(!blocked||blocked.timber&&blocked.iron)blocked={h,timber,iron};
+    }
+    if(!blocked)return;
+    const {h,timber,iron}=blocked;
+    const missing=timber&&iron?'timber and iron':timber?'timber':'iron';
+    return 'Cannot '+a.duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
+  }
+  function checkVisitorSupplies(w,a){
+    // Finish an earlier shift or delivery first. It may supply this order.
+    if(a.down||a.fear||a.cargo||a.task?.job==='mine'||a.task?.job==='collect')return;
+    let reason;
+    if(isProject(a.duty))reason=projectShortage(w,a);
+    else if(a.duty==='eat_supper'&&!mealAvailable(w)){
+      reason='No food is available for supper. '+(w.food?'All remaining food is reserved for hunger rescues.':'The pantry is empty.');
+    }else if(a.duty==='rescue'&&!w.food){
+      const patients=patientsByUrgency(w).filter(p=>p!==a&&siteOpen(w,a,p));
+      if(patients.length&&patients.every(p=>p.downCause==='hunger'))
+        reason='Cannot treat '+patients[0].kind+' for starvation. The pantry has no food.';
+    }
+    if(!reason)return;
+    failDuty(a,reason);
+    a.action='Out of supplies';a.move=false;
   }
   function completed(w,a,id){
     const row=tally(w,a);
@@ -2323,11 +2374,10 @@ const Glenmoss = (() => {
     let targets;
     if(id==='rescue')targets=patientsByUrgency(w).filter(p=>p!==a&&canReachPatient(w,a,p));
     else if(id==='light_lantern')targets=lanterns(w).filter(l=>reachableLamp(w,l));
+    else if(isProject(id))targets=projectSites(w,id);
     else if(suitableSite[id]){
-      const sites=['build','rebuild','repair'].includes(id)?w.houses:
-        id==='collect_eggs'?w.nests:['pick_apples','chop_wood'].includes(id)?w.trees:farmPlots(w);
+      const sites=id==='collect_eggs'?w.nests:['pick_apples','chop_wood'].includes(id)?w.trees:farmPlots(w);
       targets=sites.filter(suitableSite[id]);
-      if(id==='build')targets=targets.slice(0,1);
     }else return;
     if(!targets.length)return;
     const owners=targets.map(t=>w.actors.find(p=>!p.dead&&p!==a&&p.task?.id===t.id&&exclusive[p.task.job]));
@@ -2337,7 +2387,7 @@ const Glenmoss = (() => {
     if(held.tunnels)return 'East tunnel claimed by '+held.tunnels.east+' · West tunnel claimed by '+held.tunnels.west;
     return held.site+' claimed by '+held.owner;
   }
-  function updateClaims(w){
+  function reviewVisitorOrders(w){
     // Assign each open tunnel to the next eligible visitor in ticket order.
     for(const next of mineLine(w)){
       const task=miningTask(w,next,true);
@@ -2347,6 +2397,9 @@ const Glenmoss = (() => {
       if(next.travel===undefined)next.action=task.label;
     }
     for(const a of w.actors)if(a.agent&&!a.dead){
+      // Check after all workers have spent or delivered supplies this tick,
+      // before a pending MCP call observes a dropped task as an interruption.
+      checkVisitorSupplies(w,a);
       const held=conflict(w,a);
       if(!held){delete a.conflict;continue}
       const old=a.conflict;
@@ -2361,7 +2414,11 @@ const Glenmoss = (() => {
   function selectDuty(w,a,duty){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
     delete a.failedDuty;
-    if(a.duty===duty){stopUnsafeDuty(w,a);return !a.failedDuty}
+    if(a.duty===duty){
+      stopUnsafeDuty(w,a);
+      checkVisitorSupplies(w,a);
+      return !a.failedDuty;
+    }
     endBedWalk(a);
     if(a.bed)leaveBed(a);
     delete a.order;delete a.ticket;delete a.conflict;
@@ -2380,8 +2437,8 @@ const Glenmoss = (() => {
     a.task=task?.job?task:null;
     a.wait=0;
     if(a.travel===undefined&&!a.inside)a.action=task?.label||standby[duty]||'Waiting to '+duty.replaceAll('_',' ');
-    updateClaims(w);
-    return true;
+    reviewVisitorOrders(w);
+    return !a.failedDuty;
   }
   function projectCost(h,job){
     const timber=(job==='repair'?1:10-h.build)-(h.repairTicks===undefined?0:1);
@@ -2917,23 +2974,52 @@ const Glenmoss = (() => {
       show.t===undefined||w.tick<show.t?'Ready for midnight':'Watching the fireworks';
     return true;
   }
-  const woundTicks=45/step,aidTicks=workTicks.aid;
-  const woundStatus=p=>(p.downCause?'Collapsed from '+p.downCause:'Wounded')+' · '+Math.ceil(p.down*step)+'s left';
+  const woundTicks=99/step,aidTicks=workTicks.aid,recoveryRest=restMax/4;
+  function rescueTimers(p,rate=1){
+    const secondsLeft=Math.ceil(p.down*step/rate);
+    if(!exhausted(p)||p.tendedAt!==undefined)return {secondsLeft};
+    const ticks=Math.ceil(Math.max(0,recoveryRest-p.rest)/Work.restGain);
+    return {secondsLeft,wakeInSeconds:Math.ceil(ticks*step/rate)};
+  }
+  function woundStatus(p){
+    if(p.tendedAt!==undefined)return 'Receiving aid';
+    const {secondsLeft,wakeInSeconds}=rescueTimers(p);
+    const condition=exhausted(p)?'Exhausted · wakes in '+wakeInSeconds+'s':p.downCause?'Collapsed from '+p.downCause:'Wounded';
+    return condition+' · '+secondsLeft+'s to help';
+  }
   function knockDown(w,a,cause){
     endBedWalk(a);
     if(a.depth&&a.task?.job==='mine')a.mineIndex=a.task.index;
-    if(a.life>0)tally(w,a).hpLost+=a.life;
-    a.life=0;a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
+    if(cause!=='exhaustion'){
+      if(a.life>0)tally(w,a).hpLost+=a.life;
+      a.life=0;
+    }
+    delete a.downCause;delete a.tendedAt;
+    a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
     a.inside=false;a.fear=null;a.wait=0;
     if(a.bed)leaveBed(a);
     delete a.fireTarget;delete a.doused;delete a.napping;delete a.camping;
     if(cause!=='wounds'){
       a.downCause=cause;
       memory(w,a,'Collapsed from '+cause+'.','heart');
-      log(w,a.kind+' collapsed from '+cause+' at '+(cause==='hunger'?'100 hunger':'0 rest')+' and needs help.','heart',a);
+      const event=cause==='hunger'?'hunger and needs food.':'exhaustion at 0 rest and fell asleep.';
+      log(w,a.kind+' collapsed from '+event,'heart',a);
       effect(w,a,'hit',12,'hurt');
     }
     a.action=woundStatus(a);w.stats.injuries++;
+  }
+  function recoverFromExhaustion(w,p){
+    if(p.tendedAt!==undefined)return;
+    p.hunger=Work.hungerAfter(p.hunger);
+    if(p.hunger>=100){
+      if(!p.ration)return knockDown(w,p,'hunger');
+      eatRation(w,p);
+    }
+    p.rest=Math.min(recoveryRest,p.rest+Work.restGain);
+    if(p.rest<recoveryRest){p.action=woundStatus(p);return}
+    p.down=0;delete p.downCause;
+    p.action='Waking up';
+    log(w,p.kind+' woke up after collapsing from exhaustion.','heart',p);
   }
   function advanceWounds(w){
     // Run once before any worker moves. Only hands-on treatment pauses
@@ -2946,7 +3032,7 @@ const Glenmoss = (() => {
         if(p.woundedBy)feedMonster(w,w.actors.find(a=>a.id===p.woundedBy));
         memorial(w,p,w.actors,p.downCause||'wounds');
       }
-      else p.action=woundStatus(p);
+      else if(!exhausted(p))p.action=woundStatus(p);
     }
   }
   function nearbyFoe(w,a){
@@ -3020,17 +3106,17 @@ const Glenmoss = (() => {
     delete p.struckBy;
     const cause=p.downCause||'wounds';
     delete p.downCause;
-    p.down=0;p.life=4;p.hunger=88;
+    p.down=0;p.life=Math.max(p.life,4);p.hunger=Math.min(p.hunger,88);
     if(w.food&&(cause==='hunger'||mealAvailable(w))){
-      w.food--;p.hunger=50;
-      if(mealAvailable(w)){w.food--;p.life=8;p.hunger=30}
+      w.food--;p.hunger=Math.min(p.hunger,50);
+      if(mealAvailable(w)){w.food--;p.life=Math.max(p.life,8);p.hunger=Math.min(p.hunger,30)}
     }
     p.rest=Math.max(p.rest,restMax/2);
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
     w.stats.rescues++;a.story.rescues++;
     completed(w,a,'rescue');
-    memory(w,a,'Saved '+p.kind+' from dying of '+cause+'.');
+    memory(w,a,cause==='exhaustion'?'Helped '+p.kind+' recover from exhaustion.':'Saved '+p.kind+' from dying of '+cause+'.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
     effect(w,p,'heart',26,'aid');
     log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
@@ -3547,6 +3633,7 @@ const Glenmoss = (() => {
       if(a.born&&w.tick-a.born>760)delete a.born;
       a.wait-=step;a.cd-=step;a.hidden=false;
       if(a.group==='person'){
+        if(exhausted(a)){recoverFromExhaustion(w,a);continue}
         if(a.bedWalk&&!w.houses.some(safeHome))endBedWalk(a);
         if(!a.down&&!collapseFromNeeds(w,a))a.hunger=Work.hungerAfter(a.hunger);
         // The worker renews the walking allowance only for another step
@@ -3567,7 +3654,7 @@ const Glenmoss = (() => {
       }
     }
     w.actors=w.actors.filter(a=>!a.dead);
-    if(w.actors.some(p=>p.agent))updateClaims(w);
+    if(w.actors.some(p=>p.agent))reviewVisitorOrders(w);
     else if(w.visitorsOnly)setPaused(w);
     for(const a of w.actors)if(a.group==='person'&&!w.daily.rows[a.id])tally(w,a);
     discoverBodies(w);
@@ -3575,8 +3662,8 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    restLoss,cottagePercent,villagerSignal,onTick,
-    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,projectCost,canReachPatient,clearProcession,reservedMeals,
+    restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
+    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined') module.exports=Glenmoss;

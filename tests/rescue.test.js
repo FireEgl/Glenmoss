@@ -17,17 +17,17 @@ function casualty(){
   patient.x=brute.x=0;patient.life=1;brute.cd=0;
   w.actors=[brute,patient];
   v.tick(w);
-  assert.equal(patient.down,450);
+  assert.equal(patient.down,990);
   assert.equal(patient.life,0);
   assert.equal(w.stats.injuries,1);
   w.actors=[patient];
   return {w,patient,helper,ranger,brute};
 }
 
-test('a wounded villager cannot stand up unaided, even with food, and dies after 45 seconds',()=>{
+test('a wounded villager cannot stand up unaided, even with food, and dies after 99 seconds',()=>{
   const {w,patient,helper}=casualty();
   w.food=30;
-  run(w,449);
+  run(w,989);
   // A spouse returning at the last moment is still too far away to help.
   patient.spouse=helper.id;helper.spouse=patient.id;
   helper.x=-400;
@@ -59,15 +59,15 @@ test('only the nearest adult runs to the patient and completes 2.5 seconds of ca
   assert.equal(helper.task.job,'rescue');
   assert.equal(helper.task.id,patient.id);
   assert.equal(helper.task.work,0);
-  assert.equal(patient.down,410);
+  assert.equal(patient.down,v.woundTicks-40);
   assert.notEqual(ranger.task?.job,'rescue');
   run(w,10);
   assert.equal(helper.task.work,10);
-  assert.equal(patient.down,409);
+  assert.equal(patient.down,v.woundTicks-41);
   const copy=reload(w);
   for(const world of [w,copy]){
     run(world,14);
-    assert.equal(world.actors[0].down,409);
+    assert.equal(world.actors[0].down,v.woundTicks-41);
     v.tick(world);
     assert.equal(world.actors[0].down,0);
     assert.equal(world.actors[0].life,4);
@@ -90,7 +90,7 @@ test('an interrupted rescue resumes the countdown and another adult can take ove
   brute.x=65;w.actors.push(brute);
   run(w,30);
   assert.ok(helper.fear);
-  assert.ok(patient.down<430&&patient.down>0);
+  assert.ok(patient.down<v.woundTicks-20&&patient.down>0);
   assert.equal(w.stats.rescues,0);
   w.actors=[patient,ranger];ranger.x=-14;
   w.food=2;
@@ -105,8 +105,8 @@ test('a distant helper cannot revive someone remotely and old saves get one fres
   delete w.stats.rescues;
   patient.down=2;
   v.restore(w);
-  assert.equal(patient.down,450);
-  run(w,440);
+  assert.equal(patient.down,v.woundTicks);
+  run(w,v.woundTicks-10);
   helper.x=250;w.actors.push(helper);
   const copy=reload(w);
   assert.equal(copy.actors[0].down,10);

@@ -188,11 +188,15 @@ test('shortages reflect paid sections and unavailable supplies block repair and 
   assert.deepEqual(r.shortages,{food:6,timber:17,iron:2});
   assert.deepEqual(r.projects[1],{cottage:2,job:'rebuild',progress:33,timber:6,iron:0});
   assert.deepEqual(duties(w,a,'rebuild')[0].context.sites[0].nextStep,{timber:0,iron:0});
-  assert.ok(v.selectDuty(w,a,'repair'));
+  assert.equal(v.selectDuty(w,a,'repair'),false);
+  assert.match(a.failedDuty.reason,/timber.*iron/);
   assert.equal(duties(w,a,'repair')[0].state,'waiting');
   assert.ok(v.selectDuty(w,a,'rebuild')); // paid through 40%
   a.x=ruin.x;run(w,67);
   assert.equal(ruin.health,40);
+  assert.equal(a.failedDuty.requestedDuty,'rebuild');
+  assert.match(a.failedDuty.reason,/timber/);
+  assert.doesNotMatch(a.failedDuty.reason,/iron/);
   assert.ok(!v.dutyTasks(w,a).rebuild);
   w.wood=w.mine.ore=1;
   assert.ok(v.selectDuty(w,a,'repair'));
@@ -249,9 +253,13 @@ test('a waiting rebuild resumes a paid section with empty stores when its worker
   run(w,40);
   assert.equal(second.health,50);
   assert.equal(first.health,20);
-  assert.equal(a.action,'Waiting to rebuild');
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/timber/);
   assert.equal(a.completedCycles.rebuild,undefined);
   w.wood=5;
+  run(w,20);
+  assert.equal(second.health,50);
+  assert.ok(v.selectDuty(w,a,'rebuild'));
   run(w,160);
   assert.equal(a.completedCycles.rebuild,1);
   assert.equal(w.wood,0);
@@ -523,16 +531,21 @@ test('cowering ends a harvest without discarding its load or awarding a cycle la
   assert.equal(a.completedCycles.harvest,undefined);
 });
 
-test('a supper order consumes one portion, waits for an empty pantry and returns to sleep',()=>{
+test('a supper order fails with an empty pantry and a fresh order can consume one portion',()=>{
   const {w,a}=workshop();
   a.x=w.houses[0].x;a.hunger=71;w.food=0;
-  v.selectDuty(w,a,'eat_supper');
+  assert.equal(v.selectDuty(w,a,'eat_supper'),false);
+  assert.match(a.failedDuty.reason,/food/i);
+  assert.equal(a.duty,'sleep');
   const plan=duties(w,a,'eat_supper')[0];
   assert.equal(plan.state,'waiting');
   assert.equal(plan.context.food,0);
   run(w,14);
   assert.ok(a.hunger>71&&!a.completedCycles.eat_supper);
   w.food=2;
+  run(w,20);
+  assert.equal(w.food,2);
+  assert.ok(v.selectDuty(w,a,'eat_supper'));
   for(let i=0;i<40&&!a.completedCycles.eat_supper;i++)v.tick(w);
   assert.equal(a.hunger,0);
   run(w,30);
@@ -654,10 +667,10 @@ test('a funeral ends on the same tick with absent, present or late visitors',()=
   assert.ok(mourner.story.entries.some(e=>e.msg.includes('Mourned Sol')));
 });
 
-test('a waiting assignment reports material costs and reservations, then starts as supplies arrive',()=>{
+test('the catalog still reports material costs and reservations after a failed order',()=>{
   const {w,a}=workshop();
   w.wood=w.mine.ore=0;
-  v.selectDuty(w,a,'build');
+  assert.equal(v.selectDuty(w,a,'build'),false);
   const before=JSON.stringify(w),job=duties(w,a,'build')[0];
   assert.equal(JSON.stringify(w),before);
   assert.equal(job.state,'waiting');
@@ -666,6 +679,7 @@ test('a waiting assignment reports material costs and reservations, then starts 
     nextStep:{timber:1,iron:1},remaining:{timber:5,iron:1}});
   assert.equal(job.waitingFor,undefined);
   w.wood=5;w.mine.ore=1;
+  assert.ok(v.selectDuty(w,a,'build'));
   a.x=125;run(w,26);
   const b=v.joinVillage(w,'Petal');
   const occupied=duties(w,b,'build')[0];
