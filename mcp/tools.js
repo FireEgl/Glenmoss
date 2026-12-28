@@ -14,6 +14,13 @@ const {watchAlerts,shareMessage,warningSeconds,reminderSeconds}=require('./alert
 
 const publicText=z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u);
 const speechSeconds=30;
+// These waits have no in-world event to supply a reason. Keep viewer
+// explanations separate from the compact MCP reply and the visitor's note.
+const waitExplanations={
+  in_progress:'The 50-second wait limit was reached without a progress token.',
+  cancelled:'The client cancelled the wait.',
+  disconnected:'The client connection closed during the wait.'
+};
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
   'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
@@ -327,6 +334,7 @@ function villageSession(getWorld,departures){
       // order even when the client stops waiting for this cycle.
       visitor.order.progressRequested=wait&&!!request.notify;
       visitor.order.clientWaiting=wait;
+      visitor.order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
       const changed=visitor.order.reason!==args.reason;
       visitor.order.reason=args.reason;
       if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:visitor.duty,
@@ -340,7 +348,10 @@ function villageSession(getWorld,departures){
       const order=visitor.order;
       pending=watchDuty(w,visitor,request,report=>{
         pending=null;
-        if(order)order.clientWaiting=false;
+        if(order){
+          order.clientWaiting=false;
+          order.waitReason=report.reason??waitExplanations[report.outcome];
+        }
         // A reassigned order can still owe a delivery. The check after
         // selectDuty keeps that watch only while its trip is in progress.
         if(report.outcome==='in_progress'||report.outcome==='reassigned'||

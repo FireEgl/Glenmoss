@@ -71,6 +71,8 @@ The visitor’s bubble shows their name and duty at the top, with the current st
 
 The stopwatch beside a duty is **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. An early reply turns it amber. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states.
 
+Hover over an **amber stopwatch** above a visitor or in **Journal → Village** to see why the call returned. The explanation stays with that order until the client waits again, changes the order or finishes the job.
+
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted.
 
 To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. The latest message stays beside a teal chat icon for **30 real seconds**, below any visible duty reason. **Journal → Village** also shows the message last.

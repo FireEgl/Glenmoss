@@ -672,6 +672,23 @@ test('resource totals and duty sites agree for minor damage and paid repairs',as
   await check(null);
 });
 
+test('the six visitor slots count logins independently of open MCP sessions',async t=>{
+  const {url,w}=await manualValley(t);
+  const clients=await Promise.all(Array.from({length:7},()=>connect(t,url)));
+  const last=clients[6],count=async()=>(await last.call('get_resources')).visitors;
+  assert.equal(await count(),0);
+  await Promise.all(clients.slice(0,6).map((c,i)=>c.call('login',{name:'Guest '+i})));
+  assert.equal(await count(),6);
+  const denied=await last.client.callTool({name:'login',arguments:{name:'Vale'}});
+  assert.ok(denied.isError);
+  assert.match(JSON.parse(denied.content[0].text).error,/six visiting places/);
+  await clients[0].call('logout');
+  assert.equal((await clients[0].call('get_status')).villager.state,'not_logged_in');
+  assert.equal(await count(),5);
+  assert.equal((await last.call('login',{name:'Vale'})).villager.name,'Vale');
+  assert.equal(w.actors.filter(a=>a.agent).length,6);
+});
+
 test('six logged-in visitors block relief settlers until a place opens',async t=>{
   const {w,join,run}=await manualValley(t);
   w.stats.deaths=3;
@@ -998,6 +1015,7 @@ test('string and zero progress tokens are echoed and cancellation closes only th
     assert.match(events[0].params.message,/waiting/);
     assert.equal((await call('get_status')).villager.duty,duty);
     assert.equal(a.order.clientWaiting,false);
+    assert.match(a.order.waitReason,/cancelled/);
   }
 });
 
@@ -1174,6 +1192,7 @@ test('friendly fire interrupts a patrol with the shooter’s name and wounded vi
   assert.match(shot.reason,/friendly fire from Ash/);
   assert.equal(a.duty,'guard');
   assert.equal(a.order.clientWaiting,false);
+  assert.equal(a.order.waitReason,shot.reason);
   a.fear=null;a.life=1;a.x=30;
   w.arrows.push({...bolt,born:bolt.born+1,hit:bolt.hit+1});
   const wounded=call('select_duty',{duty:'guard',reason:'Cover the path'});
@@ -1183,6 +1202,7 @@ test('friendly fire interrupts a patrol with the shooter’s name and wounded vi
   const result=await wounded;
   assert.equal(result.outcome,'wounded');
   assert.equal(a.order.clientWaiting,false);
+  assert.equal(a.order.waitReason,result.reason);
   assert.match(result.reason,/Ash.*bolt/);
   assert.equal(result.villager.duty,'guard');
 });
@@ -1737,6 +1757,7 @@ for(const stdio of [false,true]){
     const result=await order;
     assert.equal(result.outcome,'in_progress');
     assert.equal(a.order.clientWaiting,false);
+    assert.match(a.order.waitReason,/50.second.*progress token/i);
     assert.equal(result.elapsedSeconds,50);
     assert.equal(result.completedDuty,undefined);
     assert.equal(result.assignment.id,'harvest');
@@ -2334,6 +2355,7 @@ test('a public duty reason wakes another visitor immediately while paused and le
   assert.equal(early.villager.duty,'harvest');
   assert.equal(busy.a.order.progressRequested,true);
   assert.equal(busy.a.order.clientWaiting,false);
+  assert.equal(busy.a.order.waitReason,early.reason);
   w.paused=false;
   run(200);
   assert.equal(busy.a.completedCycles.harvest,1);
@@ -2354,16 +2376,23 @@ test('the viewer tracks progress requests on the same order through early replie
   const {order}=peer.a;
   assert.equal(order.progressRequested,false);
   assert.equal(order.clientWaiting,false);
+  assert.match(order.waitReason,/wait:false/);
   const progress=select(true);
   await until(()=>order.progressRequested);
   assert.equal(order.clientWaiting,true);
+  assert.equal(order.waitReason,undefined);
   await sender.call('say',{message:'How is the harvest?'});
   assert.equal(JSON.parse((await progress).content[0].text).outcome,'in_progress');
   assert.equal(order.progressRequested,true);
   assert.equal(order.clientWaiting,false);
-  // Waiting again on the same job changes only the stopwatch color.
+  assert.equal(order.waitReason,'Fern sent a message.');
+  // A later notice cannot change why the original call returned.
+  await sender.call('select_duty',{duty:'mine',reason:'Collect iron',wait:false});
+  await peer.call('get_status');
+  assert.equal(order.waitReason,'Fern sent a message.');
   const retry=select(true);
   await until(()=>order.clientWaiting);
+  assert.equal(order.waitReason,undefined);
   await sender.call('say',{message:'Still there?'});
   assert.equal(JSON.parse((await retry).content[0].text).outcome,'in_progress');
   assert.equal(order.clientWaiting,false);
@@ -2473,6 +2502,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' wakes a sleeping c
   assert.equal(answer.assignment.id,'sleep');
   assert.equal(answer.villager.sleeping,true);
   assert.equal(a.order.clientWaiting,false);
+  assert.equal(a.order.waitReason,answer.reason);
   assert.match(answer.reason,/Stone brute.*attacking cottage 1/);
   assert.doesNotMatch(answer.reason,/guard|shoot|crossbow/i);
   const wall=answer.alerts.find(b=>b.type==='cottage_attack');

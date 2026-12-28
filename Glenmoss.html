@@ -145,6 +145,8 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #hint,.name,#notice{position:fixed;pointer-events:none;border-radius:9px;color:white;font-size:14px;line-height:1.5;background:#141c31ed;padding:7px 12px;text-align:center;transform:translate(-50%,-100%)}
 #hint{z-index:1;white-space:nowrap}
 #hint span{color:var(--gold)}
+#hint.waitReason{z-index:5;width:max-content;max-width:min(320px,100vw - 18px);white-space:normal;overflow-wrap:anywhere;background:#141c31fa;box-shadow:0 3px 12px #0c102850}
+#hint.waitReason span{color:#ffb45e;font-weight:700}
 .name{left:0;top:0;width:max-content;font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
 #notice{left:50%;top:max(14%,90px);z-index:6;font-size:14px;width:max-content;max-width:92vw}
 /* Keyboard users can tab to the restore button without a persistent overlay. */
@@ -220,6 +222,9 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .visitor .reason{color:var(--gold)}
 .visitor .progressToken{font-style:normal;color:#ffb45e}
 .visitor .progressToken.waiting{color:#a0f59b}
+.visitor .progressToken[data-wait-reason]{pointer-events:auto;cursor:help}
+.bubble .progressToken[data-wait-reason]{position:relative}
+.bubble .progressToken[data-wait-reason]:before{content:'';position:absolute;inset:-4px}
 .visitor .progressToken svg{width:15px;height:15px;vertical-align:-3px;stroke-width:2.3}
 .row .progressToken svg{margin-right:5px}
 .bubble .progressToken{margin-left:5px}
@@ -545,7 +550,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.15</footer>
+    <footer id="version">Glenmoss v1.58.16</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -5099,7 +5104,7 @@ const GlenmossFrames=(()=>{
     const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
     if(!a.speech&&(!visible||!rule))return;
     return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
-      progressRequested:a.order?.progressRequested,clientWaiting:a.order?.clientWaiting,
+      progressRequested:a.order?.progressRequested,clientWaiting:a.order?.clientWaiting,waitReason:a.order?.waitReason,
       speech:a.speech,reason:visible?a.order?.reason:undefined};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
@@ -9435,7 +9440,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
-        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting)))
+        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
+        a.order?.waitReason===p.order?.waitReason)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -9857,23 +9863,47 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   let hover=null;
   function tooltip(){
     const hint=$('#hint');
+    // A reply or a new order can replace the icon under a stationary mouse.
+    if(hover?.mark&&!hover.mark.isConnected)hover=null;
     if(!hover||drag||$('#hud').hidden){hint.hidden=true;return}
-    const {x,y}=hover,item=inspect(x,y);
+    const {x,y,mark}=hover;
+    const item=mark?{title:'Why select_duty returned',text:mark.dataset.waitReason}:inspect(x,y);
     world.style.cursor=item?.a||item?.mine||item?.grave?'pointer':'';
     if(!item){hint.hidden=true;return}
+    hint.classList.toggle('waitReason',!!mark);
     const heading=document.createElement('span');
     heading.textContent=item.title;
     hint.replaceChildren(heading,document.createElement('br'),String(item.text));
-    hint.hidden=false;let d=hint.offsetWidth/2;
-    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
+    hint.hidden=false;
+    const d=hint.offsetWidth/2,h=hint.offsetHeight;
+    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';
+    hint.style.top=(mark&&y<h+30?y+h+22:Math.max(74,y-22))+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function progressIcon({progressRequested,clientWaiting},withText=false){
+  function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
     const mark=document.createElement('i');
     mark.className='progressToken'+(progressRequested?' on':'')+(clientWaiting?' waiting':'');
     mark.innerHTML=icon(progressRequested?'timer':'timerOff');
-    mark.title=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
-    if(withText)mark.append(mark.title);
+    const label=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
+    if(withText)mark.append(label);
+    if(clientWaiting||!waitReason){mark.title=label;return mark}
+    mark.dataset.waitReason=waitReason;
+    mark.setAttribute('aria-label',label+'. '+waitReason);
+    mark.onpointerenter=e=>{
+      hover={x:e.clientX,y:e.clientY,mark};
+      tooltip();
+    };
+    mark.onpointerleave=e=>{
+      if(hover?.mark!==mark)return;
+      // A walker can leave the pointer in a fraction of a second. Keep a
+      // deliberate hover readable until the mouse moves over the world.
+      if(hover.hold&&e.relatedTarget===world)return;
+      hover=null;tooltip();
+    };
+    if(!withText){
+      mark.onpointermove=()=>{if(hover?.mark===mark)hover.hold=true};
+      mark.onwheel=world.onwheel;mark.onpointerdown=world.onpointerdown;
+    }
     return mark;
   }
   function captionLine(kind,text,label){
@@ -9913,9 +9943,10 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       }
       const b=n.b,action=caption?caption.activity:a.action;
       if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
-         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||n.clientWaiting!==caption?.clientWaiting){
+         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||
+         n.clientWaiting!==caption?.clientWaiting||n.waitReason!==caption?.waitReason){
         n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
-        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.h=0;
+        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.waitReason=caption?.waitReason;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');

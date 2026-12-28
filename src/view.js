@@ -242,7 +242,8 @@
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
-        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting)))
+        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
+        a.order?.waitReason===p.order?.waitReason)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -664,23 +665,47 @@
   let hover=null;
   function tooltip(){
     const hint=$('#hint');
+    // A reply or a new order can replace the icon under a stationary mouse.
+    if(hover?.mark&&!hover.mark.isConnected)hover=null;
     if(!hover||drag||$('#hud').hidden){hint.hidden=true;return}
-    const {x,y}=hover,item=inspect(x,y);
+    const {x,y,mark}=hover;
+    const item=mark?{title:'Why select_duty returned',text:mark.dataset.waitReason}:inspect(x,y);
     world.style.cursor=item?.a||item?.mine||item?.grave?'pointer':'';
     if(!item){hint.hidden=true;return}
+    hint.classList.toggle('waitReason',!!mark);
     const heading=document.createElement('span');
     heading.textContent=item.title;
     hint.replaceChildren(heading,document.createElement('br'),String(item.text));
-    hint.hidden=false;let d=hint.offsetWidth/2;
-    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
+    hint.hidden=false;
+    const d=hint.offsetWidth/2,h=hint.offsetHeight;
+    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';
+    hint.style.top=(mark&&y<h+30?y+h+22:Math.max(74,y-22))+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function progressIcon({progressRequested,clientWaiting},withText=false){
+  function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
     const mark=document.createElement('i');
     mark.className='progressToken'+(progressRequested?' on':'')+(clientWaiting?' waiting':'');
     mark.innerHTML=icon(progressRequested?'timer':'timerOff');
-    mark.title=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
-    if(withText)mark.append(mark.title);
+    const label=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
+    if(withText)mark.append(label);
+    if(clientWaiting||!waitReason){mark.title=label;return mark}
+    mark.dataset.waitReason=waitReason;
+    mark.setAttribute('aria-label',label+'. '+waitReason);
+    mark.onpointerenter=e=>{
+      hover={x:e.clientX,y:e.clientY,mark};
+      tooltip();
+    };
+    mark.onpointerleave=e=>{
+      if(hover?.mark!==mark)return;
+      // A walker can leave the pointer in a fraction of a second. Keep a
+      // deliberate hover readable until the mouse moves over the world.
+      if(hover.hold&&e.relatedTarget===world)return;
+      hover=null;tooltip();
+    };
+    if(!withText){
+      mark.onpointermove=()=>{if(hover?.mark===mark)hover.hold=true};
+      mark.onwheel=world.onwheel;mark.onpointerdown=world.onpointerdown;
+    }
     return mark;
   }
   function captionLine(kind,text,label){
@@ -720,9 +745,10 @@
       }
       const b=n.b,action=caption?caption.activity:a.action;
       if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
-         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||n.clientWaiting!==caption?.clientWaiting){
+         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||
+         n.clientWaiting!==caption?.clientWaiting||n.waitReason!==caption?.waitReason){
         n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
-        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.h=0;
+        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.waitReason=caption?.waitReason;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');

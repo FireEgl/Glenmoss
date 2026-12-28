@@ -138,6 +138,8 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #hint,.name,#notice{position:fixed;pointer-events:none;border-radius:9px;color:white;font-size:14px;line-height:1.5;background:#141c31ed;padding:7px 12px;text-align:center;transform:translate(-50%,-100%)}
 #hint{z-index:1;white-space:nowrap}
 #hint span{color:var(--gold)}
+#hint.waitReason{z-index:5;width:max-content;max-width:min(320px,100vw - 18px);white-space:normal;overflow-wrap:anywhere;background:#141c31fa;box-shadow:0 3px 12px #0c102850}
+#hint.waitReason span{color:#ffb45e;font-weight:700}
 .name{left:0;top:0;width:max-content;font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
 #notice{left:50%;top:max(14%,90px);z-index:6;font-size:14px;width:max-content;max-width:92vw}
 /* Keyboard users can tab to the restore button without a persistent overlay. */
@@ -213,6 +215,9 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .visitor .reason{color:var(--gold)}
 .visitor .progressToken{font-style:normal;color:#ffb45e}
 .visitor .progressToken.waiting{color:#a0f59b}
+.visitor .progressToken[data-wait-reason]{pointer-events:auto;cursor:help}
+.bubble .progressToken[data-wait-reason]{position:relative}
+.bubble .progressToken[data-wait-reason]:before{content:'';position:absolute;inset:-4px}
 .visitor .progressToken svg{width:15px;height:15px;vertical-align:-3px;stroke-width:2.3}
 .row .progressToken svg{margin-right:5px}
 .bubble .progressToken{margin-left:5px}

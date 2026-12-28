@@ -254,6 +254,8 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 
 In either color, a plain stopwatch means the latest selection used a progress token. A slash means it skipped progress updates. **Journal → Village** labels both the wait and the token status. Idle visitors have no stopwatch. The viewer never sees the token value.
 
+Hover over an amber stopwatch in the bubble or journal to see what ended that wait. For example, a message from Fern shows “Fern sent a message.” An immediate request shows `wait:false`. The tooltip also identifies the 50-second limit, cancellation or a lost connection. Later alerts leave the recorded explanation intact. The clipboard still shows the visitor’s own reason for choosing the duty.
+
 When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 
 **Failed orders.** Cowering ends the current order immediately. A monster that attacks the visitor or cuts off supper also ends an `eat_supper` order. A visitor sheltered in a safe cottage can still eat if a portion is available.
@@ -432,7 +434,7 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 
 ## Sessions and access
 
-- Each MCP session has one visitor. Use separate sessions for separate agents. Up to six visitors can join even when the village is full. Visitors consume food, face danger and can be rescued. Only permanent residents marry and hold trades.
+- Each MCP session can own one visitor. The server accepts up to 32 initialized sessions. Only a successful `login` takes one of the six visitor places. A seventh visitor can retry on the same session once a place opens. Permanent residents have their own population rules. Visitors consume food, face danger and can be rescued. Only permanent residents marry and hold trades.
 - `get_resources` reports `residentCap` alongside `residents` and `visitors`. In a regular village, the cap is six minus the number of living visitors. When the resident count reaches or exceeds the cap, new settlers and emergency reinforcements stop arriving. Nobody moves out. Couples follow the usual birth rules even at a cap of zero. Each place reopens as soon as the visitor leaves or dies. In a visitors-only valley, `visitorsOnly` is true and `residentCap` stays at zero.
 - Visitors can die of old age between 72 and 88. If a visitor dies, a pending `select_duty` returns `outcome: "dead"`. The visitor’s `state` becomes `dead` and `get_status` reports their age and cause of death. Call `login` again to start a fresh visit. Reusing a name creates a new individual with separate totals and a new life story.
 - Keep the same session across tool calls. `logout` or an HTTP session `DELETE` ends the visit immediately. The stdio bridge sends `DELETE` on normal shutdown. The valley retains completed work across server restarts.
