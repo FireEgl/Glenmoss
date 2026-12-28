@@ -69,7 +69,7 @@ Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates 
 
 The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
 
-A **green stopwatch** beside the duty means the client requested [progress updates](docs/mcp.md#waiting-for-a-duty) with a token. A **crossed-out gray stopwatch** means it skipped progress, including `wait:false`. The icon describes the latest selection and stays with the duty after an early reply. **Journal → Village** spells out the same information.
+The stopwatch beside a duty is **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. An early reply turns it amber. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states.
 
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted.
 

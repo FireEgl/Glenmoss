@@ -211,8 +211,8 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .reportLink{font-size:13px;font-weight:600;color:var(--gold);background:#ffdb7912;border:1px solid #ffdb7933;padding:7px 12px;margin:3px 7px 2px 0}
 .visitor .speech{color:#74f8eb}
 .visitor .reason{color:var(--gold)}
-.visitor .progressToken{font-style:normal;color:#c1bdd9}
-.visitor .progressToken.on{color:#a0f59b}
+.visitor .progressToken{font-style:normal;color:#ffb45e}
+.visitor .progressToken.waiting{color:#a0f59b}
 .visitor .progressToken svg{width:15px;height:15px;vertical-align:-3px;stroke-width:2.3}
 .row .progressToken svg{margin-right:5px}
 .bubble .progressToken{margin-left:5px}

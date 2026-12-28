@@ -250,7 +250,9 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment immediately. A [background completion](#background-completions) reports the result when the job finishes. |
 
-**What viewers see.** A green stopwatch beside the duty title means the latest `select_duty` used a progress token. A crossed-out gray stopwatch means the client omitted the token or used `wait:false`. **Journal → Village** labels both icons. The icon stays with the order after an early reply, even though progress notifications stop when the call returns. Selecting the same duty again updates the icon. Idle visitors have no stopwatch. The viewer receives only a yes or no flag and never sees the token value.
+**What viewers see.** A green stopwatch means the server still has a pending `select_duty` call for that order. It turns amber as soon as the call ends and the assignment remains. This includes messages, warnings, the 50-second limit, cancellation and resumable interruptions. A `wait:false` order starts amber. Waiting on the same order again turns the stopwatch green without resetting work.
+
+In either color, a plain stopwatch means the latest selection used a progress token. A slash means it skipped progress updates. **Journal → Village** labels both the wait and the token status. Idle visitors have no stopwatch. The viewer never sees the token value.
 
 When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 

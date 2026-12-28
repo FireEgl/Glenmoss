@@ -242,7 +242,7 @@
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
-        a.order?.progressRequested===p.order?.progressRequested)))
+        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting)))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -675,11 +675,11 @@
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function progressIcon(requested,withText=false){
+  function progressIcon({progressRequested,clientWaiting},withText=false){
     const mark=document.createElement('i');
-    mark.className=requested?'progressToken on':'progressToken';
-    mark.innerHTML=icon(requested?'timer':'timerOff');
-    mark.title=requested?'MCP progress token used':'No MCP progress token';
+    mark.className='progressToken'+(progressRequested?' on':'')+(clientWaiting?' waiting':'');
+    mark.innerHTML=icon(progressRequested?'timer':'timerOff');
+    mark.title=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
     if(withText)mark.append(mark.title);
     return mark;
   }
@@ -720,15 +720,15 @@
       }
       const b=n.b,action=caption?caption.activity:a.action;
       if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
-         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested){
+         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||n.clientWaiting!==caption?.clientWaiting){
         n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
-        n.progressRequested=caption?.progressRequested;n.h=0;
+        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
           b.replaceChildren(name,' · '+n.duty);
-          if(n.progressRequested!==undefined)b.append(progressIcon(n.progressRequested));
+          if(n.progressRequested!==undefined)b.append(progressIcon(n));
           if(action&&action!==n.duty){
             const activity=document.createElement('small');
             activity.textContent=action;b.append(activity);
@@ -958,7 +958,7 @@
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order.progressRequested,true));
+        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,true));
         if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+

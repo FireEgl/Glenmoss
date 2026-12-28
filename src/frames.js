@@ -21,7 +21,8 @@ const GlenmossFrames=(()=>{
     const visible=!a.inside&&!a.down;
     const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
     if(!a.speech&&(!visible||!rule))return;
-    return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,progressRequested:a.order?.progressRequested,
+    return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
+      progressRequested:a.order?.progressRequested,clientWaiting:a.order?.clientWaiting,
       speech:a.speech,reason:visible?a.order?.reason:undefined};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.

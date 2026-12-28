@@ -320,23 +320,27 @@ function villageSession(getWorld,departures){
     for(const watch of background.values())watch.check();
     const selected=assignment();
     if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
+    const wait=args.wait!==false;
     if(!visitor.rested||visitor.rest<v.restMax){
       visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
-      // Show how the latest selection was made, even after an early reply.
-      // The progress token itself belongs only to its MCP request.
-      visitor.order.progressRequested=args.wait!==false&&!!request.notify;
+      // The token belongs to the request. Its use stays visible on the
+      // order even when the client stops waiting for this cycle.
+      visitor.order.progressRequested=wait&&!!request.notify;
+      visitor.order.clientWaiting=wait;
       const changed=visitor.order.reason!==args.reason;
       visitor.order.reason=args.reason;
       if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:visitor.duty,
         cottage:visitor.dutyCottage,reason:args.reason});
     }
-    if(args.wait===false){
+    if(!wait){
       notifyOnCompletion(w);
       return result({assignment:selected});
     }
     return new Promise(resolve=>{
+      const order=visitor.order;
       pending=watchDuty(w,visitor,request,report=>{
         pending=null;
+        if(order)order.clientWaiting=false;
         // A reassigned order can still owe a delivery. The check after
         // selectDuty keeps that watch only while its trip is in progress.
         if(report.outcome==='in_progress'||report.outcome==='reassigned'||
