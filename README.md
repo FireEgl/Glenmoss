@@ -67,9 +67,9 @@ A warning can return `in_progress` with a reason before a duty finishes. The vis
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
-Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` appears in a speech bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
+Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation on a dark, gold-edged note labeled **Duty reason**. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
 
-To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. Viewers see the message above the speaker or their cottage for ten real seconds. The current duty reason stays intact.
+To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. Viewers see a cream speech bubble above the speaker or their cottage for ten real seconds. **Journal → Village** shows the message and the current duty reason together.
 
 Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 

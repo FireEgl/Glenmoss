@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace,placeNames}=require('../src/frames');
+const {rates,pace,captionKind,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
 
@@ -48,6 +48,27 @@ test('name anchors move each frame, rise before contact and settle smoothly when
     assert.equal(b.top,180);
     assert.equal(a.top,180);
   }
+});
+
+test('identical words switch from a duty note to speech and back when the bubble expires',()=>{
+  const visitor={agent:true,order:{reason:'We need iron.'}};
+  assert.equal(captionKind(visitor),'reason');
+  visitor.speech=visitor.order.reason;
+  assert.equal(captionKind(visitor),'speech');
+  delete visitor.speech;
+  assert.equal(captionKind(visitor),'reason');
+  delete visitor.order;
+  assert.equal(captionKind(visitor),undefined);
+});
+
+test('only speech appears over a cottage or downed visitor',()=>{
+  for(const state of [{inside:true},{down:12}]){
+    const visitor={...state,agent:true,order:{reason:'Rest before dusk.'}};
+    assert.equal(captionKind(visitor),undefined);
+    visitor.speech='Is anyone nearby?';
+    assert.equal(captionKind(visitor),'speech');
+  }
+  assert.equal(captionKind({speech:'Hello'}),undefined);
 });
 
 test('visitor speech and names stay apart at both window edges',()=>{

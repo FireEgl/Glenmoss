@@ -216,9 +216,17 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .row.visitor>div:nth-child(2){overflow-wrap:anywhere}
 .row.visitor .small{color:#d3ccf9}
 .reportLink{font-size:13px;font-weight:600;color:var(--gold);background:#ffdb7912;border:1px solid #ffdb7933;padding:7px 12px;margin:3px 7px 2px 0}
-.name.speech{width:max-content;max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;border:1px solid #aaa2ec7d;border-radius:11px;background:#242146f5;box-shadow:0 4px 12px #0c102845;padding:7px 11px;font-weight:650}
-.speech span{display:block;color:#fffdf8;font-size:13px;font-weight:450;margin-top:2px}
-.speech:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:#242146;border:solid #aaa2ec7d;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
+.visitor strong{font-weight:750}
+.visitor strong svg{width:15px;height:15px;vertical-align:-3px;margin-right:5px}
+.visitor strong.speech{color:#74f8eb}
+.visitor strong.reason{color:var(--gold)}
+.name.speech,.name.reason{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:7px 11px;font-weight:500}
+.name.visitor span{display:block;font-size:13px;margin-top:2px}
+.name.visitor small{display:block;font-size:11.5px;opacity:.8;margin-top:4px;padding-top:3px;border-top:1px solid #93847166}
+.name.speech{background:#fff7df;color:#21253e;border:1px solid #614e43;border-radius:13px}
+.name.speech strong{color:#08605d}
+.name.speech:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:inherit;border:solid #614e43;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
+.name.reason{background:#242146f7;color:#fffdf8;border:1px solid #ffe4a35c;border-left:3px solid var(--gold);border-radius:5px;padding:6px 10px}
 @media(max-width:780px),(max-height:490px){#threat,#fireworkView{top:calc(var(--gap) + 57px);height:36px;font-size:13px}}
 @media(max-width:570px){#threat,#fireworkView{top:calc(var(--gap) + 50px);height:34px;font-size:12px}}
 #world.fitted{cursor:default}
@@ -532,7 +540,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.8</footer>
+    <footer id="version">Glenmoss v1.58.9</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -5077,6 +5085,13 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
+  // Speech can come from inside a cottage. Restore the current duty note
+  // when it ends, even if the two messages use exactly the same words.
+  function captionKind(a){
+    if(!a.agent)return;
+    if(a.speech)return 'speech';
+    if(!a.inside&&!a.down&&a.order?.reason)return 'reason';
+  }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
   // Make room before two labels touch and ease back down as they part.
   function placeNames(names,width,dt){
@@ -5097,7 +5112,7 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,placeNames};
+  return {rates,pace,captionKind,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;
 
@@ -9171,6 +9186,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const world=$('#world'), {clamp}=Glenmoss;
   const icons={
+    speech:'<path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/><path d="M8 11h.1M12 11h.1M16 11h.1" stroke-width="2.8"/>',
+    reason:'<rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 5H5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M8 12h8M8 16h5"/>',
     download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     upload:'<path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/>',
     story:'<path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14M5 9l4 .5M5 13l4 .5M15 9.5l4-.5M15 13.5l4-.5"/>',
@@ -9838,6 +9855,14 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';hint.style.top=Math.max(74,y-22)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
+  function captionHeading(kind,name){
+    const heading=document.createElement('strong');
+    heading.className=kind;
+    heading.innerHTML=icon(kind);
+    if(kind==='speech')heading.append(name?name+' says':'Says');
+    else heading.append(name?name+' · Duty reason':'Duty reason');
+    return heading;
+  }
   function invalidateNameSizes(){
     for(const n of tags.values())n.h=0;
     dirty=true;
@@ -9853,12 +9878,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     const blend=1-Math.exp(-dt*21);
     for(const a of w.actors){
       if(a.group!=='person'||a.hidden)continue;
-      // Speech temporarily takes the place of the order explanation.
-      // An indoor speaker can still be heard from their cottage.
-      const spoken=a.agent&&a.speech;
-      if(a.inside&&!spoken)continue;
-      const speech=spoken||(a.agent&&!a.down&&a.order?.reason);
-      if(!labels&&!speech)continue;
+      const kind=GlenmossFrames.captionKind(a);
+      if(!kind&&(a.inside||!labels))continue;
       const wx=drawnX(a),x=sx(wx);
       if(x<0||x>innerWidth)continue;
       let n=tags.get(a.id);
@@ -9866,15 +9887,20 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         n={b:nameLayer.appendChild(document.createElement('div'))};
         tags.set(a.id,n);
       }
-      const b=n.b,name=labels?a.kind+' · '+a.action:a.kind;
-      if(n.label!==name||n.speech!==speech){
-        n.label=name;n.speech=speech;n.h=0;
-        b.className=a.agent?'name visitor'+(speech?' speech':''):'name';
-        b.textContent=name;
-        if(speech){
+      const b=n.b,action=labels?a.action:'';
+      const text=kind==='speech'?a.speech:kind==='reason'?a.order.reason:undefined;
+      if(n.label!==a.kind||n.action!==action||n.kind!==kind||n.text!==text){
+        n.label=a.kind;n.action=action;n.kind=kind;n.text=text;n.h=0;
+        b.className=a.agent?'name visitor'+(kind?' '+kind:''):'name';
+        if(kind){
           const line=document.createElement('span');
-          line.textContent=speech;b.append(line);
-        }
+          line.textContent=text;
+          b.replaceChildren(captionHeading(kind,a.kind),line);
+          if(action){
+            const activity=document.createElement('small');
+            activity.textContent=action;b.append(activity);
+          }
+        }else b.textContent=a.kind+' · '+action;
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
       // the one-pixel stride bob on the character, out of the text.
@@ -9895,8 +9921,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
-      const {b,x,speech,half,h,left,top}=n;
-      if(speech)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      const {b,x,kind,half,h,left,top}=n;
+      if(kind==='speech')b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
@@ -10075,7 +10101,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       else {const c=document.createElement('canvas');c.width=c.height=32;Paint.portrait(c,symbol);art.append(c)}
       b.append(art);
       const body=document.createElement('div');body.textContent=name;
-      const small=document.createElement('div');small.className='small';small.textContent=detail;body.append(small);
+      const small=document.createElement('div');small.className='small';small.append(detail??'');body.append(small);
       b.append(body);
       if(fn){const end=document.createElement('div');end.className='link';end.innerHTML=icon('arrow');b.append(end)}
       list.append(b);
@@ -10094,10 +10120,16 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const guests=people().filter(a=>a.agent);
       if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
       if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
-      const activity=p=>[p.action,p.speech&&'Says “'+p.speech+'”',p.order?.reason&&'“'+p.order.reason+'”',
-        p.conflict&&Glenmoss.claimText(p.conflict),
-        'Rest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
-        (p.ration?' · 1 ration':'')].filter(Boolean).join('\n');
+      const activity=p=>{
+        const detail=document.createDocumentFragment();
+        detail.append(p.action);
+        if(p.speech)detail.append('\n',captionHeading('speech'),' “'+p.speech+'”');
+        if(p.order?.reason)detail.append('\n',captionHeading('reason'),' · '+p.order.reason);
+        if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
+        detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
+          (p.ration?' · 1 ration':''));
+        return detail;
+      };
       if(guests.length){
         for(const p of guests)row(identity(p),activity(p),p,()=>follow(p));
         title('Village');
