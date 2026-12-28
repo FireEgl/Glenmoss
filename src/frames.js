@@ -1,6 +1,7 @@
 // A viewer preference. The final slider stop follows every browser frame.
 const GlenmossFrames=(()=>{
   const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {step,restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
     if(limit===0)return ()=>true;
@@ -12,6 +13,17 @@ const GlenmossFrames=(()=>{
       if(now<next-.7)return false;
       next=(now-next>=interval?now:next)+interval;
       return true;
+    };
+  }
+  // Use the same clock as survivedSeconds. Waiting at a paused world
+  // changes neither the visitor's minutes nor their efficiency.
+  function visitorScore(w,a){
+    const elapsed=w.tick-a.joined;
+    return {
+      health:Math.round(a.life*10)/10,hunger:Math.floor(a.hunger),
+      exhaustion:100-Math.ceil(100*unassistedRest(a)/restMax),
+      minutes:Math.round(elapsed*step/60),
+      efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0
     };
   }
   // A new assignment can be queued while the visitor finishes a delivery.
@@ -45,6 +57,6 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,visitorCaption,placeNames};
+  return {rates,pace,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;

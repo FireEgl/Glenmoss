@@ -6,6 +6,16 @@ const GlenmossVillagers=(()=>{
 
   const defending=a=>a.activityCode==='defend';
   const aiming=a=>defending(a)||a.activityCode==='reposition';
+  // Sample after the worker acts. A final handoff can clear the task in
+  // this very tick, while a queued order may outlive the client's wait.
+  function doingDuty(a,previousTask){
+    if(a.travel!==undefined||a.down||a.dead||a.fear||a.guardRest)return false;
+    if(defending(a))return true;
+    const task=a.task||previousTask;
+    if(!task||task.blockedBy||task.job==='watch')return false;
+    // Automatic rest looks like an ordered nap, even after it fills the bar.
+    return task.job!=='sleep'||!!a.order;
+  }
   const onShift=a=>a.task?.job==='mine'&&a.task.phase!=='approach';
   // A load (or a miner below ground) belongs to the old order even if
   // the client has already chosen what to do after the return trip.
@@ -47,6 +57,6 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,onShift,finishing,taskFor,dutyHold,condition,sleeping,assignmentState};
+  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

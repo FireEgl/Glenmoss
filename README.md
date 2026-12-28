@@ -67,6 +67,10 @@ A warning can return `in_progress` with a reason before a duty finishes. The vis
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
+The **Visitors** scoreboard appears at the top center, or under the clock in a narrower window. Select a name to follow that visitor. Select **Visitors** to fold or reopen the table. It disappears when the last visitor leaves.
+
+Each row shows age, health out of 10, hunger, exhaustion, [duty efficiency and minutes online](docs/mcp.md#visitor-scoreboard). Hunger and exhaustion rise toward 100%. Low health and high needs turn coral.
+
 The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
 
 The stopwatch beside a duty is **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. An early reply turns it amber. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states.

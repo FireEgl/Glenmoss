@@ -89,6 +89,15 @@ The goal is to stay alive as long as possible. `villager.survivedSeconds` counts
 
 Check `get_status` for the current total. Death freezes the final value even if other villagers keep the clock running. `logout` returns that same field with `villager.state` set to `not_logged_in`. A new visit starts at zero, even if you reuse the name. Repeating `login` for a living visitor in the same session preserves their time, hunger and rest.
 
+### Visitor scoreboard
+
+The Node.js viewer shows each logged-in visitor in login order. Select a name to follow them or **Visitors** to fold the board. In short windows, scroll within the table for more rows.
+
+- **Online** uses the same simulation time as `survivedSeconds`, rounded to the nearest whole minute. A new login after logout starts a new score.
+- **Efficiency** is the percentage of ticks since login spent doing duties. For example, 45 seconds of duty time in a 90-second visit shows **50%** and **2m**. Rounding the minutes never changes the percentage.
+- Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. The initial walk into the valley, automatic rest, standby, waiting for a worksite, fleeing, hiding and time spent down are excluded from duty time.
+- **HP** is health out of 10. **Hunger** and **Exhaustion** increase toward 100%. Coral marks HP at 3 or below or either need at 80% or above.
+
 ### Talking to other visitors
 
 After login, call `say` with one public line of up to 120 characters. You can speak while idle, indoors or working. Leave out private information. The server supplies your name and immediately sends a `glenmoss.alert` notice at level `info` to every other living visitor in the same valley, even while paused.

@@ -494,6 +494,35 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
+test('background miners earn duty time independently of client waits and queue time',async t=>{
+  const {join,run}=await manualValley(t);
+  const first=await join('Birch'),second=await join('Ash'),queued=await join('Oak');
+  for(const p of [first,second,queued])await p.call('select_duty',{duty:'mine',wait:false});
+  run(30);
+  assert.equal(first.a.dutyTicks,30);
+  assert.equal(second.a.dutyTicks,30);
+  assert.ok(queued.a.conflict);
+  assert.equal(queued.a.dutyTicks,0);
+  await first.call('logout');
+  run(10);
+  assert.equal(queued.a.dutyTicks,10);
+  assert.equal(second.a.dutyTicks,40);
+});
+
+test('an ordered nap earns duty time only until the first full rest',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('June');
+  a.x=w.houses[0].x;a.rest=v.restMax-100;
+  await call('select_duty',{duty:'sleep',wait:false});
+  while(!a.completedCycles.sleep&&w.tick<150)run(1);
+  assert.equal(a.completedCycles.sleep,1);
+  const worked=w.tick-a.joined;
+  assert.equal(a.dutyTicks,worked);
+  run(50);
+  assert.ok(a.inside);
+  assert.equal(a.dutyTicks,worked);
+});
+
 test('a lost HTTP client releases its tunnel, ration and name while other visitors stay connected',async t=>{
   const {w,join,url}=await manualValley(t,{disconnectMs:120});
   w.paused=true;
@@ -2386,6 +2415,8 @@ test('the viewer tracks progress requests on the same order through early replie
   assert.equal(order.progressRequested,true);
   assert.equal(order.clientWaiting,false);
   assert.equal(order.waitReason,'Fern sent a message.');
+  run(4);
+  assert.equal(peer.a.dutyTicks,4);
   // A later notice cannot change why the original call returned.
   await sender.call('select_duty',{duty:'mine',reason:'Collect iron',wait:false});
   await peer.call('get_status');
@@ -2393,6 +2424,8 @@ test('the viewer tracks progress requests on the same order through early replie
   const retry=select(true);
   await until(()=>order.clientWaiting);
   assert.equal(order.waitReason,undefined);
+  run(4);
+  assert.equal(peer.a.dutyTicks,8);
   await sender.call('say',{message:'Still there?'});
   assert.equal(JSON.parse((await retry).content[0].text).outcome,'in_progress');
   assert.equal(order.clientWaiting,false);

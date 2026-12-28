@@ -1,6 +1,6 @@
 /* Glenmoss — world creation, save compatibility, the fixed-step loop and public API. */
 const Glenmoss = (() => {
-  const {aiming}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {aiming,doingDuty}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,visitorAge,walkingPace,workTicks,dutyJobs,restMax,restLoss}=Work;
   const {hour,edge,valleyWidth,entry,clamp,time,day,dark,wet,season,farmPlots,rand,ground,
@@ -39,7 +39,7 @@ const Glenmoss = (() => {
     // Set aside the patrol seed before the walk in. Wildlife and weather
     // can advance the world's random stream between an estimate and a job.
     a.route=newRoute(w,a);
-    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,duty:'sleep',
+    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,duty:'sleep',dutyTicks:0,
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
     if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
@@ -113,6 +113,7 @@ const Glenmoss = (() => {
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
+    for(const p of w.actors)if(p.agent)p.dutyTicks??=0;
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
     }
@@ -225,7 +226,9 @@ const Glenmoss = (() => {
         // toward an intact cottage, including after a mid-trip reload.
         endBedWalk(a);
         const canPack=!a.ration&&!a.depth&&!a.move&&!a.down,from=a.x;
+        const previousTask=a.task;
         worker(w,a);
+        if(a.agent&&doingDuty(a,previousTask))a.dutyTicks++;
         if(a.agent&&(a.duty!=='sleep'||a.order))stopUnsafeDuty(w,a);
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);

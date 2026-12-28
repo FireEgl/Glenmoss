@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace,visitorCaption,placeNames}=require('../src/frames');
+const {rates,pace,visitorScore,visitorCaption,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
 
@@ -48,6 +48,29 @@ test('name anchors move each frame, rise before contact and settle smoothly when
     assert.equal(b.top,180);
     assert.equal(a.top,180);
   }
+});
+
+test('visitor scores use time since login and ordinary rest, independent of the sky and playback rate',()=>{
+  const w=sim.create(11,{visitorsOnly:true});
+  w.tick=8400;w.speed=10;
+  const a=sim.joinVillage(w,'Mara');
+  assert.deepEqual(visitorScore(w,a),{health:10,hunger:0,exhaustion:0,minutes:0,efficiency:0});
+  w.tick+=899;
+  assert.equal(visitorScore(w,a).minutes,1);
+  w.tick++;
+  Object.assign(a,{dutyTicks:300,life:7.26,hunger:99.99,bedWalk:{unassisted:sim.restMax/4}});
+  const score={health:7.3,hunger:99,exhaustion:75,minutes:2,efficiency:33};
+  assert.deepEqual(visitorScore(w,a),score);
+  sim.setPaused(w,true);
+  sim.tick(w);
+  assert.deepEqual(visitorScore(w,a),score);
+  sim.leaveVillage(w,a);
+  const next=sim.joinVillage(w,'Mara');
+  assert.equal(visitorScore(w,next).minutes,0);
+  assert.equal(next.dutyTicks,0);
+  delete next.dutyTicks;
+  const restored=sim.restore(JSON.parse(JSON.stringify(w)));
+  assert.equal(restored.actors.find(p=>p.agent).dutyTicks,0);
 });
 
 test('a visitor keeps the duty reason in the same bubble while speaking',()=>{

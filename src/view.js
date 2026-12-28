@@ -193,6 +193,45 @@
   function persist(){
     if(!connected&&!popout&&!reloading&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
   }
+  const scoreboard=$('#scoreboard'),scores=$('#scores');
+  $('#toggleScores').onclick=e=>{
+    const folded=scoreboard.classList.toggle('folded');
+    e.currentTarget.setAttribute('aria-expanded',String(!folded));
+  };
+  function visitorRow({id,kind}){
+    const row=scores.insertRow(),name=document.createElement('th'),button=document.createElement('button');
+    row.dataset.id=id;name.scope='row';
+    button.textContent=kind;button.title='Follow '+kind;
+    button.onclick=()=>{
+      const visitor=w.actors.find(a=>a.id===id&&a.agent);
+      if(visitor)follow(visitor);
+    };
+    name.append(button);row.append(name);
+    for(let i=0;i<6;i++)row.insertCell();
+    return row;
+  }
+  // Update on server snapshots only. Keep the same buttons while values
+  // change so a visitor can still be selected with the mouse or keyboard.
+  function updateScores(fresh,guests){
+    if(!guests.length&&scoreboard.hidden)return;
+    if(scores.rows.length!==guests.length||guests.some((a,i)=>+scores.rows[i].dataset.id!==a.id)){
+      scores.replaceChildren();
+      guests.forEach(visitorRow);
+      scoreboard.hidden=!guests.length;
+      $('#hud').classList.toggle('visiting',!scoreboard.hidden);
+    }
+    guests.forEach((a,i)=>{
+      const {health,hunger,exhaustion,efficiency,minutes}=GlenmossFrames.visitorScore(fresh,a);
+      const cells=scores.rows[i].cells;
+      const values=[a.age,health,hunger+'%',exhaustion+'%',efficiency+'%',minutes+'m'];
+      values.forEach((value,j)=>{
+        if(cells[j+1].textContent!==String(value))cells[j+1].textContent=value;
+      });
+      cells[2].classList.toggle('urgent',health<=3);
+      cells[3].classList.toggle('urgent',hunger>=80);
+      cells[4].classList.toggle('urgent',exhaustion>=80);
+    });
+  }
   async function sync(command){
     clearTimeout(syncTimer);
     const id=++requestId;
@@ -227,6 +266,7 @@
       if(fresh.localClock)serverEpoch=fresh.localClock.utc*1000-performance.now();
       // MCP tools can change visitors while the simulation clock is paused.
       const guests=fresh.actors.filter(a=>a.agent);
+      updateScores(fresh,guests);
       // Only Node sees external orders. While visitors are here, animate
       // confirmed states instead of running a second decision loop in the tab.
       visitorPlayback=guests.length>0;
@@ -236,7 +276,7 @@
       if(fresh.autoPaused&&(!ready||!w.autoPaused))note('Paused · Waiting for an MCP visitor',4500);
       if(ready&&joined.length){
         const who=joined.length===1?joined[0].kind:joined.length+' AI villagers';
-        note(who+' joined · Follow in Journal → Village',4500);
+        note(who+' joined · Select a name to follow',4500);
       }
       const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
       if(ready&&conflict)note(conflict.msg,4200);

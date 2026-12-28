@@ -19,6 +19,45 @@ function workshop(){
   return {w,a};
 }
 
+test('duty time includes the trip and final handoff but excludes idle rest and standby',()=>{
+  const {w,a}=workshop();
+  run(w,50);
+  assert.ok(a.inside);
+  assert.equal(a.dutyTicks,0);
+  const start=w.tick;
+  v.selectDuty(w,a,'harvest');
+  run(w,1);
+  assert.ok(a.move);
+  while(!a.completedCycles.harvest&&w.tick-start<200)v.tick(w);
+  const elapsed=w.tick-start;
+  assert.equal(a.completedCycles.harvest,1);
+  assert.equal(a.dutyTicks,elapsed);
+  run(w,100);
+  v.selectDuty(w,a,'rescue');
+  run(w,100);
+  assert.equal(a.duty,'rescue');
+  assert.equal(a.dutyTicks,elapsed);
+});
+
+test('guard combat counts even without a patrol task, but arriving, fleeing and being down do not',()=>{
+  const {w,a}=workshop();
+  const guard=v.joinVillage(w,'Fenn');
+  v.selectDuty(w,guard,'guard');
+  run(w,5);
+  assert.equal(guard.dutyTicks,0);
+  delete guard.travel;guard.x=a.x;
+  v.selectDuty(w,a,'harvest');
+  w.actors.push({...monster(w),x:a.x+70});
+  run(w,1);
+  assert.ok(a.fear);
+  assert.equal(a.dutyTicks,0);
+  assert.equal(guard.activityCode,'defend');
+  assert.equal(guard.dutyTicks,1);
+  guard.down=100;
+  run(w,3);
+  assert.equal(guard.dutyTicks,1);
+});
+
 // The same race can occur when the first worker is already on site or
 // when both visitors respond before the next dispatch.
 const lastJob={
