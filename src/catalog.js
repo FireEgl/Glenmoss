@@ -13,11 +13,11 @@ const GlenmossCatalog=(()=>{
   const building={job:'build',reach:11,approach:worksite,sites:'houses',exclusive:true,project:true};
   const catalog={
     auto:{
-      job:'leisure',label:'Passive break only. Read a book or take a stroll.',
+      job:'leisure',shortLabel:'Leisure break',label:'Passive break only. Read a book or take a stroll.',
       estimateFor:'one reading break or stroll, with no village work'
     },
     guard:{
-      job:'patrol',label:'Guards patrol the village and use crossbows to kill monsters.',
+      job:'patrol',shortLabel:'Guard the village',label:'Guards patrol the village and use crossbows to kill monsters.',
       estimateFor:'one patrol leg'
     },
     harvest:{
@@ -83,15 +83,15 @@ const GlenmossCatalog=(()=>{
     },
     sleep:{
       job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
-      label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
+      shortLabel:'Sleep',label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
       depleted:'The fire has ended. No other fires remain.',
-      job:'douse',label:'Fight a cottage or tree fire',standby:'Watching for fires',
+      job:'douse',shortLabel:'Fight fire',label:'Fight a cottage or tree fire',standby:'Watching for fires',
       estimateFor:'one fire, including repeat bucket trips'
     },
     rescue:{
-      job:'rescue',exclusive:true,label:'Help a wounded or collapsed villager up',
+      job:'rescue',exclusive:true,shortLabel:'Rescue a villager',label:'Help a wounded or collapsed villager up',
       standby:'Standing by to help the fallen',estimateFor:'one villager rescued'
     },
     attend_funeral:{

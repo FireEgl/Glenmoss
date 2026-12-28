@@ -67,6 +67,8 @@ A warning can return `in_progress` with a reason before a duty finishes. The vis
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
+The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
+
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. It wakes an idle `get_status` wait, leaves work running and appears once in `recentAlerts`.
 
 To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. Other visitors hear it immediately. For ten real seconds, a teal chat icon marks the message in the same bubble, above any visible duty reason. **Journal → Village** also shows both lines.

@@ -703,15 +703,18 @@
         n={b:nameLayer.appendChild(document.createElement('div'))};
         tags.set(a.id,n);
       }
-      const b=n.b,action=labels?a.action:'';
-      if(n.label!==a.kind||n.action!==action||n.speech!==caption?.speech||n.reason!==caption?.reason){
-        n.label=a.kind;n.action=action;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
+      const b=n.b,action=caption?caption.activity:a.action;
+      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||n.reason!==caption?.reason){
+        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
-          b.replaceChildren(name);
-          if(action)b.append(' · '+action);
+          b.replaceChildren(name,' · '+n.duty);
+          if(action&&action!==n.duty){
+            const activity=document.createElement('small');
+            activity.textContent=action;b.append(activity);
+          }
           if(n.speech)b.append(captionLine('speech',n.speech));
           if(n.reason)b.append(captionLine('reason',n.reason));
         }else b.textContent=a.kind+' · '+action;
@@ -736,7 +739,7 @@
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
       const {b,x,half,h,left,top}=n;
-      if(n.speech||n.reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      if(n.duty)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }

@@ -221,9 +221,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .visitor :is(.speech,.reason) svg{width:15px;height:15px;color:var(--ink)}
 .row.visitor :is(.speech,.reason){color:var(--ink);font-weight:750}
 .row.visitor :is(.speech,.reason) svg{vertical-align:-3px;margin-right:5px}
-.name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:500;background:#242146f7;color:#d3ccf9;border:1px solid #aaa2ec7d;border-radius:10px}
+.name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:650;background:#242146f7;color:#fffdf8;border:1px solid #aaa2ec7d;border-radius:10px}
 .bubble strong{color:#74f8eb;font-weight:750}
-.bubble span{display:grid;grid-template-columns:15px minmax(0,1fr);gap:6px;color:#fffdf8;font-size:13px;margin-top:3px}
+.bubble small{display:block;color:#d3ccf9;font-size:12px;font-weight:500}
+.bubble span{display:grid;grid-template-columns:15px minmax(0,1fr);gap:6px;font-size:13px;font-weight:500;margin-top:3px}
 .bubble svg{margin-top:1px}
 .bubble:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:inherit;border:solid #aaa2ec7d;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
 @media(max-width:780px),(max-height:490px){#threat,#fireworkView{top:calc(var(--gap) + 57px);height:36px;font-size:13px}}
@@ -539,7 +540,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.10</footer>
+    <footer id="version">Glenmoss v1.58.11</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -578,11 +579,11 @@ const GlenmossCatalog=(()=>{
   const building={job:'build',reach:11,approach:worksite,sites:'houses',exclusive:true,project:true};
   const catalog={
     auto:{
-      job:'leisure',label:'Passive break only. Read a book or take a stroll.',
+      job:'leisure',shortLabel:'Leisure break',label:'Passive break only. Read a book or take a stroll.',
       estimateFor:'one reading break or stroll, with no village work'
     },
     guard:{
-      job:'patrol',label:'Guards patrol the village and use crossbows to kill monsters.',
+      job:'patrol',shortLabel:'Guard the village',label:'Guards patrol the village and use crossbows to kill monsters.',
       estimateFor:'one patrol leg'
     },
     harvest:{
@@ -648,15 +649,15 @@ const GlenmossCatalog=(()=>{
     },
     sleep:{
       job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
-      label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
+      shortLabel:'Sleep',label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
       depleted:'The fire has ended. No other fires remain.',
-      job:'douse',label:'Fight a cottage or tree fire',standby:'Watching for fires',
+      job:'douse',shortLabel:'Fight fire',label:'Fight a cottage or tree fire',standby:'Watching for fires',
       estimateFor:'one fire, including repeat bucket trips'
     },
     rescue:{
-      job:'rescue',exclusive:true,label:'Help a wounded or collapsed villager up',
+      job:'rescue',exclusive:true,shortLabel:'Rescue a villager',label:'Help a wounded or collapsed villager up',
       standby:'Standing by to help the fallen',estimateFor:'one villager rescued'
     },
     attend_funeral:{
@@ -5071,6 +5072,7 @@ if(typeof module!=='undefined')module.exports=Glenmoss;
 <script>
 // A viewer preference. The final slider stop follows every browser frame.
 const GlenmossFrames=(()=>{
+  const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
     if(limit===0)return ()=>true;
@@ -5084,12 +5086,15 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
-  // The two lines expire independently. Speech also reaches the viewer
-  // from a cottage or a visitor who is down.
+  // A new assignment can be queued while the visitor finishes a delivery.
+  // Keep its title separate from the activity the viewer can see right now.
   function visitorCaption(a){
     if(!a.agent)return;
-    const speech=a.speech,reason=a.inside||a.down?undefined:a.order?.reason;
-    if(speech||reason)return {speech,reason};
+    const visible=!a.inside&&!a.down;
+    const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
+    if(!a.speech&&(!visible||!rule))return;
+    return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
+      speech:a.speech,reason:visible?a.order?.reason:undefined};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
   // Make room before two labels touch and ease back down as they part.
@@ -9885,15 +9890,18 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         n={b:nameLayer.appendChild(document.createElement('div'))};
         tags.set(a.id,n);
       }
-      const b=n.b,action=labels?a.action:'';
-      if(n.label!==a.kind||n.action!==action||n.speech!==caption?.speech||n.reason!==caption?.reason){
-        n.label=a.kind;n.action=action;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
+      const b=n.b,action=caption?caption.activity:a.action;
+      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||n.reason!==caption?.reason){
+        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
-          b.replaceChildren(name);
-          if(action)b.append(' · '+action);
+          b.replaceChildren(name,' · '+n.duty);
+          if(action&&action!==n.duty){
+            const activity=document.createElement('small');
+            activity.textContent=action;b.append(activity);
+          }
           if(n.speech)b.append(captionLine('speech',n.speech));
           if(n.reason)b.append(captionLine('reason',n.reason));
         }else b.textContent=a.kind+' · '+action;
@@ -9918,7 +9926,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
       const {b,x,half,h,left,top}=n;
-      if(n.speech||n.reason)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      if(n.duty)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }

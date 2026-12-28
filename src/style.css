@@ -214,9 +214,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 .visitor :is(.speech,.reason) svg{width:15px;height:15px;color:var(--ink)}
 .row.visitor :is(.speech,.reason){color:var(--ink);font-weight:750}
 .row.visitor :is(.speech,.reason) svg{vertical-align:-3px;margin-right:5px}
-.name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:500;background:#242146f7;color:#d3ccf9;border:1px solid #aaa2ec7d;border-radius:10px}
+.name.bubble{max-width:min(232px,84vw);white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:left;box-shadow:0 3px 0 #10132936,0 4px 12px #0c102845;padding:6px 10px;font-weight:650;background:#242146f7;color:#fffdf8;border:1px solid #aaa2ec7d;border-radius:10px}
 .bubble strong{color:#74f8eb;font-weight:750}
-.bubble span{display:grid;grid-template-columns:15px minmax(0,1fr);gap:6px;color:#fffdf8;font-size:13px;margin-top:3px}
+.bubble small{display:block;color:#d3ccf9;font-size:12px;font-weight:500}
+.bubble span{display:grid;grid-template-columns:15px minmax(0,1fr);gap:6px;font-size:13px;font-weight:500;margin-top:3px}
 .bubble svg{margin-top:1px}
 .bubble:after{content:'';position:absolute;bottom:-6px;left:calc(50% + var(--tail));width:10px;height:10px;background:inherit;border:solid #aaa2ec7d;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
 @media(max-width:780px),(max-height:490px){#threat,#fireworkView{top:calc(var(--gap) + 57px);height:36px;font-size:13px}}

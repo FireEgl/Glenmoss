@@ -1,5 +1,6 @@
 // A viewer preference. The final slider stop follows every browser frame.
 const GlenmossFrames=(()=>{
+  const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
     if(limit===0)return ()=>true;
@@ -13,12 +14,15 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
-  // The two lines expire independently. Speech also reaches the viewer
-  // from a cottage or a visitor who is down.
+  // A new assignment can be queued while the visitor finishes a delivery.
+  // Keep its title separate from the activity the viewer can see right now.
   function visitorCaption(a){
     if(!a.agent)return;
-    const speech=a.speech,reason=a.inside||a.down?undefined:a.order?.reason;
-    if(speech||reason)return {speech,reason};
+    const visible=!a.inside&&!a.down;
+    const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
+    if(!a.speech&&(!visible||!rule))return;
+    return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
+      speech:a.speech,reason:visible?a.order?.reason:undefined};
   }
   // Coordinates are in screen pixels. Keep the horizontal anchor exact.
   // Make room before two labels touch and ease back down as they part.

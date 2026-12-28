@@ -109,7 +109,9 @@ Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one yea
 
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
 
-The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble while you’re outside and on your feet. With name labels on, your current activity appears beside your name. You see your own explanation in `villager.reason`. It clears on completion, failure or reassignment. Leave out any private information.
+While you’re outside and on your feet, an assigned duty opens a dark bubble even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. The **Names and activities** setting can stay off.
+
+The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. It clears on completion, failure or reassignment. Leave out any private information.
 
 **Sharing reasons.** Starting in 1.58.7, accepting an order with a reason immediately sends every other logged-in visitor in the same valley a `duty_reason` notice, even while paused. It uses the same `glenmoss.alert` logger and `info` level as [fire and combat outcomes](#danger-alerts). The notice includes the cottage number when the sender chose one.
 
