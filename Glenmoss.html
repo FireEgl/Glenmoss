@@ -532,7 +532,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.53.0</footer>
+    <footer id="version">Glenmoss v1.53.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1656,7 +1656,7 @@ const Glenmoss = (() => {
         climb(0,-1);
         if(a.depth===0){
           m.next=w.tick+265;
-          carry(w,a,'ore',a.cargo.amount);
+          carry(w,a,'ore',a.cargo.amount,0,'mine');
         }
         break;
       }
@@ -1955,6 +1955,12 @@ const Glenmoss = (() => {
     }
     if(a.group==='person')tally(w,a).hpLost+=Math.min(hit,a.life);
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
+    // A monster can strike after the visitor's turn, before the escape
+    // routine has had a chance to see it.
+    if(a.agent&&attacker.group==='monster'&&a.duty==='eat_supper'){
+      failDuty(a,'Cannot eat supper while under attack by a '+attacker.kind+'.');
+      a.action='Under attack';
+    }
     if(a.life>0){
       if(a.group==='person'&&attacker.group==='person'&&a!==attacker){
         // Clear the line of fire. Run away from the shot unless that would
@@ -2757,6 +2763,28 @@ const Glenmoss = (() => {
     delete a.order;delete a.conflict;delete a.ticket;
     delete a.rested;delete a.fireTarget;delete a.doused;
   }
+  function failDuty(a,reason){
+    a.failedDuty={requestedDuty:a.duty,reason};
+    // Bring existing goods home, but never credit a failed order. A
+    // different load or mine shift preceding this order still has its owner.
+    if(a.cargo?.duty===a.duty)delete a.cargo.duty;
+    if(a.task?.job===dutyJobs[a.duty]||a.task?.job==='watch')a.task=null;
+    idle(a);
+  }
+  function stopUnsafeDuty(w,a){
+    if(a.fear?.mode==='cower'&&dutyHold(a)){
+      failDuty(a,'Cowering from a '+a.fear.kind+'.');
+    }else if(a.duty==='eat_supper'){
+      if(a.task?.blockedBy){
+        failDuty(a,'Cannot reach supper. A '+a.task.blockedBy+' is blocking the mine entrance.');
+      }else if(a.fear&&!a.fear.friendly){
+        if(!a.inside||!w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))
+          failDuty(a,'Cannot reach supper while under attack by a '+a.fear.kind+'.');
+        else if(!mealAvailable(w))
+          failDuty(a,'Hiding from a '+a.fear.kind+'. No food is available for supper.');
+      }
+    }
+  }
   function completed(w,a,id){
     const row=tally(w,a);
     row.cycles++;
@@ -2988,7 +3016,8 @@ const Glenmoss = (() => {
   }
   function selectDuty(w,a,duty){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty))return false;
-    if(a.duty===duty)return true;
+    delete a.failedDuty;
+    if(a.duty===duty){stopUnsafeDuty(w,a);return !a.failedDuty}
     endBedWalk(a);
     if(a.bed)leaveBed(a);
     delete a.order;delete a.ticket;delete a.conflict;
@@ -2998,6 +3027,8 @@ const Glenmoss = (() => {
     if(duty!=='fight_fire'){delete a.fireTarget;delete a.doused}
     a.duty=duty;
     if(duty==='auto')a.style=5;
+    stopUnsafeDuty(w,a);
+    if(a.failedDuty)return false;
     if(dutyHold(a))return true;
     if(a.task&&a.task.job===dutyJobs[duty]&&['rescue','douse'].includes(a.task.job))return true;
     a.style=duty==='guard'?3:5;
@@ -3154,7 +3185,7 @@ const Glenmoss = (() => {
   const deliveryX=(w,x)=>nearestHome(w,x)?.x??220;
   function carry(w,a,load,amount,grain=0,duty=a.cargo?.duty){
     a.load=load;a.cargo={amount,grain};
-    if(a.agent)a.cargo.duty=load==='ore'?'mine':load==='wood'?'chop_wood':duty;
+    if(a.agent&&duty)a.cargo.duty=duty;
     a.task={job:'deliver',x:deliveryX(w,a.x),label:({ore:'Taking iron to the village',meat:'Bringing meat home',food:'Carrying produce',eggs:'Bringing eggs home',wood:'Carrying timber',fish:'Bringing trout home'})[load]};
     a.action=a.task.label;
   }
@@ -3919,7 +3950,7 @@ const Glenmoss = (() => {
         }
         break;
       case 'fell':
-        b.size=0;b.age=0;clearApples(b);carry(w,a,'wood',timberLoad);
+        b.size=0;b.age=0;clearApples(b);carry(w,a,'wood',timberLoad,0,'chop_wood');
         log(w,a.kind+' cut '+(b.type==='Oak'?'an ':'a ')+b.type.toLowerCase()+' and planted a sapling.','tree',b);
         effect(w,b,'leaf',32,'timber');break;
       case 'reap':
@@ -4176,6 +4207,7 @@ const Glenmoss = (() => {
         endBedWalk(a);
         const canPack=!a.ration&&!a.depth&&!a.move&&!a.down,from=a.x;
         worker(w,a);
+        if(a.agent&&(a.duty!=='sleep'||a.order))stopUnsafeDuty(w,a);
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);
       }

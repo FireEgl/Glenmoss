@@ -407,6 +407,19 @@ test('a guard order in shelter waits for recovery, then arms the visitor automat
   assert.equal(a.action,'Defending the village');
 });
 
+test('a direct hit before the visitor reacts stops supper even when it knocks them down',()=>{
+  const {w,a}=workshop(),foe=monster(w);
+  a.life=2;
+  foe.x=a.x-6;foe.cd=0;w.actors.unshift(foe);
+  v.selectDuty(w,a,'eat_supper');
+  v.tick(w);
+  assert.ok(a.down);
+  assert.match(a.failedDuty.reason,/attack.*Stone brute/);
+  assert.equal(a.failedDuty.requestedDuty,'eat_supper');
+  assert.equal(a.duty,'sleep');
+  assert.equal(a.completedCycles.eat_supper,undefined);
+});
+
 test('a visitor under siege leaves the last ration for a patient and flees an unsafe dining room',()=>{
   const {w,a}=workshop(),foe=monster(w);
   const patient=v.joinVillage(w,'Skye');
@@ -414,18 +427,44 @@ test('a visitor under siege leaves the last ration for a patient and flees an un
   a.x=w.houses[0].x;foe.x=a.x+24;
   w.actors.push(foe);w.food=1;
   v.selectDuty(w,a,'eat_supper');
-  run(w,20);
+  v.tick(w);
   assert.ok(a.inside&&a.fear);
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/No food/);
   assert.equal(w.food,1);
   assert.equal(duties(w,a,'eat_supper')[0].state,'waiting');
   w.food=2;
+  run(w,20);
+  assert.equal(w.food,2);
+  assert.ok(a.inside&&!a.completedCycles.eat_supper);
+  assert.ok(v.selectDuty(w,a,'eat_supper'));
   run(w,4);
   assert.ok(a.inside&&a.task?.job==='eat');
   w.houses[0].health=0;
   v.tick(w);
   assert.ok(!a.inside&&a.fear);
+  assert.equal(a.failedDuty.requestedDuty,'eat_supper');
+  assert.equal(a.duty,'sleep');
   assert.equal(w.food,2);
   assert.equal(a.completedCycles.eat_supper,undefined);
+});
+
+test('cowering ends a harvest without discarding its load or awarding a cycle later',()=>{
+  const {w,a}=workshop();
+  v.selectDuty(w,a,'harvest');
+  for(let i=0;i<100&&!a.cargo;i++)v.tick(w);
+  assert.equal(a.cargo.duty,'harvest');
+  for(const offset of [-32,32]){
+    const foe=monster(w);
+    foe.x=a.x+offset;w.actors.push(foe);
+  }
+  v.tick(w);
+  assert.equal(a.action,'Cowering');
+  assert.equal(a.failedDuty.requestedDuty,'harvest');
+  assert.equal(a.cargo.duty,undefined);
+  w.actors=[a];run(w,200);
+  assert.equal(a.delivered.food,1);
+  assert.equal(a.completedCycles.harvest,undefined);
 });
 
 test('a supper order consumes one portion, waits for an empty pantry and returns to sleep',()=>{

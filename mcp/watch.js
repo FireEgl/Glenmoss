@@ -29,6 +29,7 @@ function watchDuty(w,a,request,reply){
   function check(atTick=false){
     if(finished)return;
     if(signal?.aborted)return cancel();
+    if(a.failedDuty?.requestedDuty===requestedDuty)return finish('failed',a.failedDuty.reason);
     if(a.dead)return finish('dead','Died of '+a.deathCause+'.');
     const credited=a.completedCycles[requestedDuty]>before;
     const rested=requestedDuty==='sleep'&&a.rested&&a.inside&&a.rest===v.restMax;

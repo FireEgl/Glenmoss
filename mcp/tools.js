@@ -13,7 +13,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Death or logout ends your run. Logging back in starts a new life at zero, even under the same name. '+
   'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
-  'Check outcome and completedDuty. On interruption read reason and assignment. The visitor resumes when safe unless you change duties. '+
+  'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
@@ -21,7 +21,6 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
   'Hunger rises even asleep. A carried ration is eaten automatically once at zero time to starvation. Collapse requires another villager to rescue you. '+
-  'Under attack you can order eat_supper in a safe cottage or guard to fight back at 6 HP or more. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
   'Lantern lit is a village-wide count. Check lastLantern and get_events for changes. Read claims before competing for a site. '+
   'Use get_daily_summary for individual results. A short optional reason on select_duty is visible to viewers. '+
@@ -37,7 +36,7 @@ const tools={
   },
   select_duty:{
     description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
-      'An interruption returns immediately with reason. Check assignment. Outstanding orders resume automatically unless replaced. '+
+      'Cowering or a monster blocking supper ends the order with outcome failed and a reason. Other interruptions can resume. Check assignment. '+
       'Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
@@ -66,7 +65,7 @@ const tools={
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'villager.ration is true when carrying one emergency meal. At zero starvation time it is eaten automatically and resets the timer once. '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
-      'Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. Death ends the run.',
+      'lastFailure gives the stopped order and reason until the next selection. Use state to check for collapse. Sleep does not feed you. Incapacitated visitors need rescue. Death ends the run.',
     readOnly:true
   },
   logout:{description:'End this life and return final villager.survivedSeconds in simulation seconds. Your job is released and undelivered goods leave with you. Your next life starts at zero.'}
@@ -89,7 +88,7 @@ function serverFor(call){
 }
 
 function reply(data){
-  return {content:[{type:'text',text:JSON.stringify(data)}],...(data.error?{isError:true}:{})};
+  return {content:[{type:'text',text:JSON.stringify(data)}],...(data.error||data.outcome==='failed'?{isError:true}:{})};
 }
 function hhmm(hour){
   const m=Math.floor(hour*60+.00001);
@@ -132,17 +131,18 @@ function status(a,w){
 function villageSession(getWorld){
   let visitor,pending;
   // A client can have a delivery in flight and another duty queued. Report
-  // each explicit order once, only to its own session, after actual credit.
+  // each explicit order once, only to its own session, on completion or failure.
   const background=new Map();
   function notifyOnCompletion(w){
     const {duty}=visitor;
     if(duty==='sleep'&&visitor.rested&&visitor.inside&&visitor.rest===v.restMax)return;
-    const watch=watchDuty(w,visitor,null,({completedDuty})=>{
+    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason})=>{
       background.delete(duty);
-      if(!completedDuty)return;
-      const data={completedDuty,...needs(w,visitor)};
+      if(!completedDuty&&outcome!=='failed')return;
+      const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason};
+      const data={...result,...needs(w,visitor)};
       server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
-        .catch(err=>console.error('MCP completion message failed:',err.message));
+        .catch(err=>console.error('MCP duty message failed:',err.message));
     });
     background.set(duty,watch);
   }
@@ -178,7 +178,7 @@ function villageSession(getWorld){
     }
     if(name==='get_resources')return result({...v.resources(w),recentEvents:events(w,{category:'people',limit:3}).events});
     const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
-    if(name==='get_status')return result({assignment:assignment()});
+    if(name==='get_status')return result({assignment:assignment(),lastFailure:visitor?.failedDuty});
     if(name==='list_duties')return result({duties:duties(w,visitor)});
     if(name==='logout'){
       const last=visitor;
@@ -208,6 +208,7 @@ function villageSession(getWorld){
     // Stop replaced orders now, before an unrelated idle nap can earn credit.
     for(const watch of background.values())watch.check();
     const selected=assignment();
+    if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
     if(!visitor.rested||visitor.rest<v.restMax){
       visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
       visitor.order.reason=args.reason;

@@ -88,9 +88,12 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   const a=await connect(t,url),b=await connect(t,url,true);
   const expected=['get_daily_summary','get_events','get_resources','get_status','list_duties','login','logout','select_duty'];
   for(const {client} of [a,b]){
-    assert.deepEqual((await client.listTools()).tools.map(o=>o.name).sort(),expected);
+    const {tools}=await client.listTools();
+    assert.deepEqual(tools.map(o=>o.name).sort(),expected);
     assert.match(client.getInstructions(),/survive as long as possible in one life/);
     assert.match(client.getInstructions(),/logout ends your run/);
+    assert.doesNotMatch(client.getInstructions(),/\bguard\b|fight back|crossbow/i);
+    for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
   }
   await a.call('select_duty',{duty:'guard'},true);
   const guestList=await a.call('list_duties');
@@ -818,6 +821,119 @@ function completionMessages(client){
   client.setNotificationHandler(LoggingMessageNotificationSchema,({params})=>messages.push(params));
   return messages;
 }
+
+function failedDuty(reply,duty){
+  assert.equal(reply.isError,true);
+  assert.equal(reply.content.length,1);
+  const result=JSON.parse(reply.content[0].text);
+  assert.equal(result.outcome,'failed');
+  assert.equal(result.requestedDuty,duty);
+  assert.equal(result.completedDuty,undefined);
+  assert.equal(result.assignment.id,'sleep');
+  assert.doesNotMatch(result.reason,/\bguard\b|fight back|crossbow/i);
+  return result;
+}
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' fails supper under attack and stops work on the first cowering tick',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Pine',stdio),messages=completionMessages(client);
+  a.x=220;
+  const supper=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
+  await until(()=>a.duty==='eat_supper');
+  run(1);
+  const foe=monster(w);
+  foe.x=a.x-6;foe.cd=0;w.actors.push(foe);
+  const alarm=w.tick+1;
+  run(1);
+  w.actors=[a];run(300);
+  const missed=failedDuty(await supper,'eat_supper');
+  assert.equal(missed.clock.tick,alarm);
+  assert.match(missed.reason,/attack.*Stone brute/);
+  assert.equal(a.completedCycles.eat_supper,undefined);
+  assert.equal(a.order,undefined);
+
+  a.x=v.edge;a.inside=false;
+  const harvest=client.callTool({name:'select_duty',arguments:{duty:'harvest',reason:'Gather grain'}},undefined,
+    {onprogress:()=>assert.fail('Failure should precede the first progress update')});
+  await until(()=>a.duty==='harvest');
+  run(2);
+  foe.x=a.x-55;w.actors.push(foe);
+  run(1);
+  const stopped=failedDuty(await harvest,'harvest');
+  assert.equal(stopped.clock.tick,w.tick);
+  assert.equal(stopped.villager.activity,'Cowering');
+  assert.match(stopped.reason,/Cowering.*Stone brute/);
+  assert.equal(a.task,null);
+  assert.equal(a.order,undefined);
+  assert.deepEqual((await call('get_status')).lastFailure,{requestedDuty:'harvest',reason:stopped.reason});
+  const retry=failedDuty(await client.callTool({name:'select_duty',arguments:{duty:'sleep',wait:false}}),'sleep');
+  assert.match(retry.reason,/Cowering/);
+  w.actors=[a];run(650);
+  assert.equal(a.completedCycles.harvest,undefined);
+  assert.equal(messages.length,0);
+  await call('select_duty',{duty:'harvest',wait:false});
+  assert.equal((await call('get_status')).lastFailure,undefined);
+  run(500);
+  assert.equal(a.completedCycles.harvest,1);
+});
+
+test('a pending meal continues when a visitor reaches stocked shelter on the alarm tick',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Sedge');
+  a.x=w.houses[0].x;
+  const meal=call('select_duty',{duty:'eat_supper'});
+  await until(()=>a.duty==='eat_supper');
+  const foe=monster(w);
+  foe.x=a.x+18;w.actors.push(foe);
+  run(1);
+  assert.ok(a.inside&&a.fear);
+  run(v.workTicks.eat);
+  assert.equal((await meal).completedDuty,'eat_supper');
+  assert.equal(a.completedCycles.eat_supper,1);
+});
+
+test('a siege fails a waiting supper with no food but allows a fresh meal inside a stocked refuge',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Reed');
+  a.x=w.houses[0].x;w.food=0;
+  const order=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
+  await until(()=>a.duty==='eat_supper');
+  const foe=monster(w);
+  foe.x=a.x+20;w.actors.push(foe);
+  run(1);
+  assert.ok(a.inside&&a.fear);
+  assert.match(failedDuty(await order,'eat_supper').reason,/Stone brute.*No food/);
+  w.food=2;run(25);
+  assert.equal(w.food,2);
+  const retry=call('select_duty',{duty:'eat_supper'});
+  await until(()=>a.duty==='eat_supper');
+  run(v.workTicks.eat);
+  assert.equal((await retry).completedDuty,'eat_supper');
+  assert.equal(w.food,1);
+});
+
+test('cowering after an earlier flight sends one failure notification instead of resuming the order',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Fern'),messages=completionMessages(client);
+  a.x=0;
+  const order=call('select_duty',{duty:'harvest'});
+  await until(()=>a.duty==='harvest');
+  const foe=monster(w);
+  foe.x=-76;w.actors.push(foe);
+  run(1);
+  assert.equal((await order).outcome,'interrupted');
+  for(let i=0;i<25;i++){foe.x=-76;run(1)}
+  assert.equal(a.action,'Cowering');
+  w.actors=[a];run(400);
+  await until(()=>messages.length>0);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].logger,'glenmoss.duty');
+  const data=messages[0].data;
+  assert.equal(data.outcome,'failed');
+  assert.equal(data.requestedDuty,'harvest');
+  assert.match(data.reason,/Cowering/);
+  assert.equal(a.completedCycles.harvest,undefined);
+});
 
 for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' reports the first alarm tick, keeps the order and sends one completion',{timeout:7000},async t=>{
   const {w,join,run}=await manualValley(t);

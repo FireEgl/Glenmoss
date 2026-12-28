@@ -9,6 +9,12 @@ function monitorDuty(w,a,duty){
     const t=a.task;
     if(!w.paused)started=true;
     else if(started)return 'The simulation was paused.';
+    // The visitor may have reached a stocked cottage on this tick. The
+    // walk is over and the indoor meal starts on the next tick.
+    if(a.fear&&a.inside&&duty==='eat_supper'&&!v.dutyHold(a,duty)){
+      previous=undefined;
+      return;
+    }
     if(a.fear&&(v.dutyHold(a,duty)||previous&&!t)){
       if(a.fear.friendly)return 'Fleeing friendly fire'+(a.fear.shooter?' from '+a.fear.shooter:'')+'.';
       return 'Taking cover from a '+(a.fear.kind||'monster')+'.';

@@ -45,7 +45,9 @@ In a regular valley, each logged-in visitor lowers the limit for incoming settle
 
 `select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
-If a monster, friendly fire, a lost worksite or another interruption stops work, the pending call returns immediately. Read the top-level `reason` and check `assignment`. The visitor resumes an unfinished order when safe unless the client chooses another duty. The client's public explanation stays in `villager.reason`.
+If the visitor starts cowering or a monster blocks supper, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. The order ends and the visitor returns to idle behavior. A visitor in a safe cottage can still eat an available meal. Check `get_status.lastFailure` for the failed order and its cause until the next selection.
+
+Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. For either early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 

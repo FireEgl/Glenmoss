@@ -67,7 +67,7 @@ If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pas
 
 ## Tools
 
-Each successful tool call returns **one compact JSON string** in `content[0].text`. In v1.34.0 the duplicate `structuredContent` field was removed. Parse the text once. Check `isError` before parsing because the SDK can report invalid arguments as plain text.
+Each successful tool call returns **one compact JSON string** in `content[0].text`. In v1.34.0 the duplicate `structuredContent` field was removed. Failed duties also return JSON with `isError: true`. Handle plain text errors from the SDK for invalid arguments.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one yea
 
 New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
 
-The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. It clears on completion or reassignment. Leave out any private information.
+The optional `reason` is a public, single-line message of up to 120 characters. Viewers see it above a visible visitor and in **Journal → Village** during the order. It clears on completion, failure or reassignment. Leave out any private information.
 
 | Duty | One order covers |
 | --- | --- |
@@ -123,7 +123,7 @@ An unstarted order stays in effect between calls. A harvester can wait for a cro
 
 ### Waiting for a duty
 
-By default, `select_duty` waits until the simulation records one completed cycle or the order is interrupted. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
+By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
 
 | Client request | Behavior |
 | --- | --- |
@@ -133,9 +133,13 @@ By default, `select_duty` waits until the simulation records one completed cycle
 
 When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 
+**Failed orders.** Cowering ends the current order immediately. A monster that attacks the visitor or cuts off supper also ends an `eat_supper` order. A visitor sheltered in a safe cottage can still eat if a portion is available. Outside an alarm, an empty pantry alone lets supper wait for supplies.
+
+The tool returns `isError: true` and a JSON result with `outcome: "failed"`, `requestedDuty` and a factual `reason` such as `"Cowering from a Stone brute."` The visitor returns to the usual idle routine once safe. The failed order earns no credit and never resumes automatically. The idle assignment is `sleep`, even if the failed order was also `sleep`. Any goods already carried still reach stores on delivery. The next `get_status` includes `lastFailure` with the duty and reason until the client selects a new order.
+
 **Interruptions.** A pending call returns on the first interruption, even between progress updates. For example, a miner may receive `outcome: "interrupted"` with `reason: "A Stone brute is blocking the mine entrance."` A bolt, unsafe shelter, a worksite lost to winter, a new pause or running out of materials mid-project can also end the wait. Standing by for an incident, joining a queue and completing an earlier delivery are normal waits.
 
-Read the top-level `reason` for the cause. The client's own speech bubble remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor will resume when able. Leave the order alone to receive a background completion, repeat it to wait again, or choose a different duty. An incident that has already ended, such as a missed funeral, can leave the visitor idle. An interruption gives no completion credit.
+For `outcome: "interrupted"`, read the top-level `reason` for the cause. The client's own speech bubble remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor can resume when able. Leave the order alone to receive a background result, repeat it to wait again, or choose a different duty. An incident that has already ended, such as a missed funeral, can leave the visitor idle. An interruption gives no completion credit.
 
 The specific outcomes `wounded`, `incapacitated`, `dead`, `reassigned` and `logged_out` also include a reason. A new valid order ends the previous wait. Cancelling a request stops its updates and leaves the assignment in place. After a client timeout, check the visitor’s `completedCycles` before ordering another cycle.
 
@@ -147,9 +151,12 @@ const result = await client.callTool(
   undefined,
   { onprogress: update => console.log(update.message), resetTimeoutOnProgress: true }
 )
-if (result.isError) throw new Error(result.content[0].text)
-const { outcome, completedDuty, villager } = JSON.parse(result.content[0].text)
-if (outcome === "completed") {
+const text = result.content[0].text
+if (result.isError && !text.startsWith("{")) throw new Error(text)
+const { outcome, completedDuty, villager, reason, error } = JSON.parse(text)
+if (result.isError) {
+  console.error(reason || error)
+} else if (outcome === "completed") {
   console.log(completedDuty, villager.secondsUntilExhaustion, villager.secondsUntilStarvation)
 }
 ```
@@ -179,7 +186,7 @@ If you used `wait:false`, received `in_progress` or kept an interrupted order, t
 {"completedDuty":"harvest","secondsUntilExhaustion":148.8,"secondsUntilStarvation":177}
 ```
 
-A queued nap can finish later and produce its own update. An automatic idle nap sends none. A duty that finishes in the original tool result sends no duplicate message.
+If that order fails later, the same notification carries `outcome: "failed"`, `requestedDuty`, `reason` and both timers. For example, a fleeing visitor may start cowering after the call returned `interrupted`. A queued nap can finish later and produce its own update. An automatic idle nap sends none. A duty that finishes or fails in the original tool result sends no duplicate message.
 
 For the JavaScript SDK, register a handler once before sending orders.
 
@@ -267,7 +274,7 @@ Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper
 
 When `villager.ration` is true, reaching zero on the starvation timer automatically consumes that portion and resets the timer once, even while fleeing, underground or carrying a load. The timer shows time to the next meal and excludes the spare portion. Eating a ration appears in `get_events`. If supper was already ordered, that single meal completes it. Other duties and cargo stay in place.
 
-A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape. A visitor ordered to `guard` can turn and fight at 6 HP or more. Below that threshold, a visitor hiding in a cottage waits to recover before taking up the crossbow. Other work still waits for the danger to pass.
+A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape.
 
 Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk without a ration, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
 
