@@ -666,10 +666,11 @@ test('a guard order in shelter waits for recovery, then arms the visitor automat
   assert.ok(a.inside&&a.fear);
   assert.equal(duties(w,a,'guard')[0].state,'waiting');
   v.selectDuty(w,a,'guard');
-  run(w,10);
-  assert.ok(a.inside&&a.fear&&a.life<6);
+  // Recovering from 4 to 6 HP in cover takes just over 14 seconds.
+  run(w,139);
+  assert.ok(a.inside&&a.fear&&Math.abs(a.life-5.96)<1e-9);
   assert.equal(a.duty,'guard');
-  for(let i=0;i<30&&a.inside;i++)v.tick(w);
+  for(let i=0;i<10&&a.inside;i++)v.tick(w);
   assert.ok(a.life>=6&&!a.inside&&!a.fear);
   assert.equal(a.action,'Defending the village');
 });

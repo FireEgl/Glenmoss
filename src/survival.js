@@ -72,7 +72,6 @@ const GlenmossSurvival = (() => {
     // sleepers still check their refuge and evacuate a fire or breach.
     if(a.fear&&a.rest<=sleepReserve(a))a.napping=true;
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
-    a.life=Math.min(10,a.life+.085);
     if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
   function escapeDanger(w,a,threat,wasInside){
@@ -336,8 +335,14 @@ const GlenmossSurvival = (() => {
     knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
     return true;
   }
+  const healingPerSecond=.07,indoorMultiplier=2;
   function updateNeeds(w,a){
     if(a.down||a.dead)return;
+    // Apply one rate after movement so the bonus starts at the cottage door.
+    if(a.life<10&&a.hunger<95){
+      const rate=healingPerSecond*(a.inside?indoorMultiplier:1);
+      a.life=Math.min(10,a.life+rate*step);
+    }
     // A visitor's shelter nap ends with the interruption, leaving the
     // selected duty and its completion count untouched.
     if(a.agent&&a.napping&&!a.fear)delete a.napping;

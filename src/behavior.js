@@ -197,7 +197,6 @@ const GlenmossBehavior = (() => {
     if(!w.festival&&a.task?.job==='fireworks')a.task=null;
     const directed=a.agent;
     const shelter=!directed&&(w.weather==='Storm'||dark(w)&&!nightShift(w,a)&&!w.court?.pair.includes(a.id));
-    if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(onShift(a)){mineWork(w,a);return}
     const foe=nearbyFoe(w,a);

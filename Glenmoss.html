@@ -630,7 +630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.59.1</footer>
+    <footer id="version">Glenmoss v1.59.2</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1929,7 +1929,6 @@ const GlenmossSurvival = (() => {
     // sleepers still check their refuge and evacuate a fire or breach.
     if(a.fear&&a.rest<=sleepReserve(a))a.napping=true;
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
-    a.life=Math.min(10,a.life+.085);
     if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
   function escapeDanger(w,a,threat,wasInside){
@@ -2193,8 +2192,14 @@ const GlenmossSurvival = (() => {
     knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
     return true;
   }
+  const healingPerSecond=.07,indoorMultiplier=2;
   function updateNeeds(w,a){
     if(a.down||a.dead)return;
+    // Apply one rate after movement so the bonus starts at the cottage door.
+    if(a.life<10&&a.hunger<95){
+      const rate=healingPerSecond*(a.inside?indoorMultiplier:1);
+      a.life=Math.min(10,a.life+rate*step);
+    }
     // A visitor's shelter nap ends with the interruption, leaving the
     // selected duty and its completion count untouched.
     if(a.agent&&a.napping&&!a.fear)delete a.napping;
@@ -4990,7 +4995,6 @@ const GlenmossBehavior = (() => {
     if(!w.festival&&a.task?.job==='fireworks')a.task=null;
     const directed=a.agent;
     const shelter=!directed&&(w.weather==='Storm'||dark(w)&&!nightShift(w,a)&&!w.court?.pair.includes(a.id));
-    if(a.hunger<95&&a.life<10)a.life=Math.min(10,a.life+.007);
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(onShift(a)){mineWork(w,a);return}
     const foe=nearbyFoe(w,a);

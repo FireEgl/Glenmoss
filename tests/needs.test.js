@@ -15,6 +15,35 @@ function quiet(){
   return w;
 }
 
+for(const agent of [false,true]){
+  test((agent?'a visitor':'a resident')+' heals twice as fast inside a cottage as on the walk to bed',()=>{
+    const w=quiet(),p=agent?v.joinVillage(w,'Linden'):w.actors[0];
+    w.actors=[p];delete p.travel;
+    Object.assign(p,{x:270,rest:100,hunger:0,life:2});
+    run(w,100);
+    assert.ok(!p.inside&&p.move);
+    assert.ok(Math.abs(p.life-2.7)<1e-9);
+    p.x=w.houses[0].x;
+    run(w,100);
+    assert.ok(p.inside);
+    assert.ok(Math.abs(p.life-4.1)<1e-9);
+    run(w,422);
+    assert.equal(p.life,10);
+  });
+}
+
+test('a hungry visitor stops healing at 95% even in shelter and resumes after supper',()=>{
+  const w=quiet(),p=v.joinVillage(w,'Linden');
+  w.actors=[p];delete p.travel;
+  Object.assign(p,{x:w.houses[0].x,life:4,hunger:95});
+  run(w,10);
+  assert.ok(p.inside);
+  assert.equal(p.life,4);
+  v.selectDuty(w,p,'eat_supper');
+  run(w,30);
+  assert.ok(p.hunger<1&&p.life>4);
+});
+
 test('residents eat and nap independently in locked daylight, including retirement and childhood',()=>{
   for(const age of [8,29,73]){
     const w=quiet(),a=w.actors[0];

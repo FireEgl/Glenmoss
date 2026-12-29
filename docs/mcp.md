@@ -89,6 +89,8 @@ The goal is to stay alive as long as possible. `villager.survivedSeconds` counts
 
 Check `get_status` for the current total. Death freezes the final value even if other villagers keep the clock running. `logout` returns that same field with `villager.state` set to `not_logged_in`. A new visit starts at zero, even if you reuse the name. Repeating `login` for a living visitor in the same session preserves their time, hunger and rest.
 
+`villager.health` shows HP rounded to one decimal place, up to 10. Visitors regain 0.07 HP per simulation second outside a cottage and 0.14 HP inside, whether awake or sleeping. Natural healing pauses at 95% hunger and while down.
+
 ### Visitor scoreboard
 
 The Node.js viewer shows each logged-in visitor in login order. Select a name to follow them or **Visitors** to fold the board. In short windows, scroll within the table for more rows.
