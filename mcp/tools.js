@@ -86,7 +86,7 @@ const tools={
   },
   get_status:{
     description:'villager.survivedSeconds counts simulation seconds in this life, excluding pauses and stopping at death. Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
-      'Check alerts for monsters, cottage attacks, fires, downed villagers and personal hunger, exhaustion and ration_eaten warnings. recentAlerts includes ended incidents and public say and duty_reason messages from other visitors. '+
+      'Check alerts for tornadoes, monsters, cottage attacks, fires, downed villagers and personal hunger, exhaustion and ration_eaten warnings. recentAlerts includes ended incidents and public say and duty_reason messages from other visitors. '+
       'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
       'villager.ration is true when carrying one emergency portion. At zero starvation time it is eaten automatically and restores half the timer ('+mealSeconds/2+' seconds at 1×). '+
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
@@ -239,7 +239,7 @@ function createVisit(server,getWorld){
   function call(w,name,args,request,resumed){
     // Capture the clock and visitor together at reply time, including after a long wait.
     const result=(extra,life=visitor)=>{
-      const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:w.weather,
+      const clock={tick:w.tick,day:v.day(w),time:hhmm(v.time(w)),dark:v.dark(w),weather:v.weatherName(w),
         lastEventId:w.eventSerial??w.events.length,
         season:v.season(w),paused:w.paused,autoPaused:w.autoPaused||undefined,speed:w.speed,locked:!!w.timeLock};
       const villager=status(visitor,w);

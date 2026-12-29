@@ -945,8 +945,12 @@ function createGlenmossAudio(onFallback=()=>{}){
     const storm=w.weather==='Storm',wet=storm||w.weather==='Rain',breezy=w.weather==='Wind';
     const night=Glenmoss.dark(w);
     surroundings(w,cam,width,t,night);
-    const breeze=breezy?.36:storm?.32:.125,rustle=breezy?.058:night?.009:.022;
-    const rainfall=storm?.205:wet?.131:0;
+    // Keep the buffered loops running as the funnel approaches and recedes.
+    const distance=w.tornado?Math.abs(Glenmoss.tornadoAt(w.tornado,w.tick).x-cam):Infinity;
+    const gust=Math.max(0,1-distance/(width*.5+150));
+    const breeze=w.severe?.42+.21*gust:breezy?.36:storm?.32:.125;
+    const rustle=w.severe?.072+.052*gust:breezy?.058:night?.009:.022;
+    const rainfall=storm?(w.severe?.25:.205):wet?.131:0;
     if(media){
       media.weather(wind,breeze);media.weather(leaves,rustle);media.weather(rain,rainfall);
     }else{

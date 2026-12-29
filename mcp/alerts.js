@@ -83,6 +83,10 @@ function watchAlerts(w,visitor,onAlert){
       remember(key+'@'+w.tick,notice);
       resolved.push(notice);
     }
+    if(w.tornado){
+      const {x}=v.tornadoAt(w.tornado,w.tick);
+      add('tornado',{type:'tornado',x,direction:w.tornado.dir>0?'east':'west'});
+    }else if(active.has('tornado'))resolve('tornado',{type:'tornado_lifted'});
     for(const h of w.houses){
       const cottage=h.style+1;
       const location={cottage,x:h.x,intactPercent:v.cottagePercent(h),
@@ -196,6 +200,7 @@ function watchAlerts(w,visitor,onAlert){
       const alert=active.get(key);
       if(!alert||alert.helper)continue;
       const {type,monster,cottage,name,cause}=alert;
+      if(type==='tornado')return 'A tornado is moving '+alert.direction+' through the valley.';
       if(type==='villager_down'){
         if(duty==='rescue'&&(!afterDispatch||visitor.task?.job==='rescue'))continue;
         return name+' is down from '+cause+'. No helper is assigned.';

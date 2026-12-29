@@ -1,0 +1,104 @@
+/* A storm's path belongs to the world. The renderer, roof impacts and
+   visitor warnings can all sample it without making another random roll. */
+const GlenmossWeather=(()=>{
+  const {entry,clamp,season,ground,pick,rand,standing,cottagePercent}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+
+  // Keep the underlying rain/snow rules for crops, shelter and embers.
+  function weatherName(w){
+    if(w.tornado)return 'Tornado';
+    if(!w.severe)return w.weather;
+    return w.weather==='Snow'?'Blizzard':'Hailstorm';
+  }
+  const news={
+    Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',
+    Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',
+    Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.',
+    Hailstorm:'Hail is rattling against the rooftops.',Blizzard:'A blizzard is sweeping across the valley.'
+  };
+  function lift(w){
+    const {x}=tornadoAt(w.tornado,w.tick);
+    log(w,'The tornado lifted back into the clouds.','sky',{x});
+    delete w.tornado;
+  }
+  function changeWeather(w,weather,duration,severe=false){
+    if(w.tornado)lift(w);
+    if(severe)w.severe=true;
+    else delete w.severe;
+    w.weather=weather;w.changed=w.tick;w.forecast=w.tick+duration;
+  }
+  function forecast(w){
+    const next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
+    let weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
+    const winter=season(w)==='Winter';
+    const severe=weather==='Storm'&&(winter||rand(w)<2/3);
+    if(winter&&(weather==='Rain'||weather==='Storm'))weather='Snow';
+    changeWeather(w,weather,Math.floor(180+rand(w)*370),severe);
+    log(w,news[weatherName(w)],'sky');
+    if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
+      const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
+      w.tornado={id:w.next++,start:w.tick,dir,duration,peak:76+Math.floor(rand(w)*43)};
+      w.nextTornado=w.tick+1800;
+      w.forecast=Math.max(w.forecast,w.tick+duration+25);
+      log(w,'A tornado is sweeping in from the '+(dir>0?'west.':'east.'),'sky',{x:-dir*entry});
+    }
+  }
+
+  const stride=5; // world pixels per simulation tick
+  function tornadoAt(storm,tick){
+    const age=clamp(tick-storm.start,0,storm.duration);
+    const edge=Math.min(age,storm.duration-age);
+    const reach=clamp(edge/20,0,1);
+    const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
+    return {x:storm.dir*(age*stride-entry),reach,power};
+  }
+  // A minute between direct weather hits on the same roof. Fires and
+  // monster attacks continue independently during this grace period.
+  const vulnerable=(w,h)=>standing(h)&&w.tick>=(h.nextWeatherHit||0);
+  function sweep(w){
+    const storm=w.tornado;
+    if(w.tick>=storm.start+storm.duration||w.weather!=='Storm')return lift(w);
+    const {x,reach,power}=tornadoAt(storm,w.tick);
+    if(reach<.75)return;
+    for(const h of w.houses){
+      // Test the segment travelled this tick, even at 10x or off camera.
+      const past=(x-h.x)*storm.dir;
+      if(past<0||past>=stride||!vulnerable(w,h))continue;
+      const damage=Math.round(power);
+      h.health=Math.max(0,h.health-(h.armor?damage/2:damage));
+      if(h.armor)h.armor--;
+      h.tiles=true;h.nextWeatherHit=w.tick+600;
+      w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2,dir:storm.dir});
+      if(!h.health)collapse(w,h,'A tornado');
+      else log(w,'The tornado tore shingles off cottage '+(h.style+1)+' · '+cottagePercent(h)+'% intact.','sky',h);
+    }
+  }
+  function lightning(w){
+    w.lightning=w.tick;
+    const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(h=>vulnerable(w,h)):[];
+    const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
+    if(!h){
+      w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
+      w.strikeY=ground(w.strikeX)-36;
+      return;
+    }
+    w.nextRoofStrike=w.tick+300;h.nextWeatherHit=w.tick+600;
+    w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
+    h.scorch=true;h.health=Math.max(0,h.health-9);
+    if(!h.health)collapse(w,h,'Lightning');
+    else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
+      ignite(w,h);w.nextFire=w.tick+600;
+      log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
+    }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
+  }
+  function weatherTick(w){
+    if(w.tornado)sweep(w);
+    if(w.tick%10)return;
+    if(w.tick>=w.forecast)forecast(w);
+    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
+    burn(w);
+  }
+  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossWeather;

@@ -301,6 +301,19 @@ test('the wildlife and weather sliders mute independently',()=>{
   assert.equal(times.length,3);
 });
 
+test('tornado wind rises nearby and recedes on the existing weather loops',()=>{
+  const {audio,ctx,sources}=recorder();
+  const wind=sources[1].output.output.gain.targets;
+  const w={weather:'Storm',severe:true,tornado:{dir:1,start:0,duration:245,peak:92}};
+  for(const tick of [1,136,240]){
+    ctx.currentTime+=2;
+    audio.scene({...w,tick},0,548);
+  }
+  assert.ok(wind[1]>wind[0]&&wind[2]===wind[0]);
+  assert.equal(sources.length,4);
+  assert.ok(sources.every(s=>s.started&&!s.stopped));
+});
+
 test('steady weather never schedules repeating gain changes',()=>{
   const {audio,ctx,sources}=recorder();
   const targets=sources.slice(1).map(s=>s.output.output.gain.targets);

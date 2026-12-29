@@ -4,12 +4,12 @@ const GlenmossEnvironment = (() => {
   const {failDuty,releaseTask}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,edge,clamp,daySeconds,secondsPerTick,cycleSeconds,clockSeconds,day,dark,nightHours,
-    extended,daylightLeft,wet,seasons,season,clearApples,pick,rand,nearest,ground,effect,
-    standing,safeHome,cottagePressure,population,game,species,animals,monsters,settler,enter,
+    extended,daylightLeft,wet,seasons,season,clearApples,pick,rand,nearest,effect,
+    safeHome,cottagePressure,population,game,species,animals,monsters,settler,enter,
     walk,scorched,dayTicks}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,rollDay,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {monsterPressure,wickTick,lanterns,burnWicks}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
-  const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+  const {forecast,changeWeather}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {nextName,initLife,vacantTrade,archiveGraves,pauseFuneral,funeralIssue,generations,immigrant}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {scheduleRaid,raid}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
 
@@ -164,7 +164,7 @@ const GlenmossEnvironment = (() => {
     seasonalHarvest(w);
     log(w,current+' came to the valley.','tree');
     if(current==='Winter'){
-      w.weather='Snow';w.forecast=w.tick+420;w.changed=w.tick;
+      changeWeather(w,'Snow',420);
     }else if(w.weather==='Snow'){
       // Calendar changes can happen while paused. Regular midnight changes
       // keep the forecast in its usual place in the simulation tick.
@@ -254,57 +254,8 @@ const GlenmossEnvironment = (() => {
     return true;
   }
 
-  function weatherDamage(w){
-    const storm=w.weather==='Storm';
-    // Give each roof a minute between direct weather hits. Existing fires,
-    // embers and monster attacks keep doing damage during that interval.
-    const vulnerable=h=>standing(h)&&w.tick>=(h.nextWeatherHit||0);
-    if(storm&&rand(w)<.055){
-      w.lightning=w.tick;
-      const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(vulnerable):[];
-      const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
-      if(h){
-        // Follow-up flashes can still hit open ground while the village
-        // responds. Iron braces also reduce the chance of roof ignition.
-        w.nextRoofStrike=w.tick+300;h.nextWeatherHit=w.tick+600;
-        w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
-        h.scorch=true;h.health=Math.max(0,h.health-9);
-        if(!h.health)collapse(w,h,'Lightning');
-        else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
-          ignite(w,h);w.nextFire=w.tick+600;
-          log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
-        }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
-      }else{
-        w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
-        w.strikeY=ground(w.strikeX)-36;
-      }
-    }
-    if((storm||w.weather==='Wind')&&w.tick>=(w.nextGust||0)&&rand(w)<(storm?.04:.018)){
-      const roofs=w.houses.filter(vulnerable);
-      if(roofs.length){
-        const h=pick(w,roofs),force=storm?24:16;
-        h.health=Math.max(0,h.health-(h.armor?force/2:force));
-        if(h.armor)h.armor--;
-        h.tiles=true;w.nextGust=w.tick+300;h.nextWeatherHit=w.tick+600;
-        w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2});
-        if(!h.health)collapse(w,h,'Strong winds');
-        else log(w,'A gust tore shingles off cottage '+(h.style+1)+'.','sky',h);
-      }
-    }
-    burn(w);
-  }
-
-  function forecast(w){
-    const next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
-    w.weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
-    if(season(w)==='Winter'&&['Rain','Storm'].includes(w.weather))w.weather='Snow';
-    w.changed=w.tick;w.forecast=w.tick+Math.floor(180+rand(w)*370);
-    log(w,{Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.'}[w.weather],'sky');
-  }
   function nature(w){
     const seasonNow=season(w),winter=seasonNow==='Winter';
-    if(w.tick>=w.forecast)forecast(w);
-    weatherDamage(w);
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
       w.grain--;w.milled++;w.food+=2;
       effect(w,{x:220},'pollen',21,'grain');

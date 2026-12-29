@@ -108,15 +108,19 @@ test('fractional cottage strength survives reporting, repair work and reload',()
   assert.equal(a.action,'Repairing cottage 1 · 85%');
 });
 
-test('gusts and lightning can destroy an unsafe cottage without igniting it',()=>{
-  for(const [weather,seed,ticks] of [['Wind',20,10],['Storm',61,60]]){
+test('a tornado and lightning can destroy an unsafe cottage without igniting it',()=>{
+  for(const [cause,seed,ticks] of [['tornado',20,108],['lightning',28,60]]){
     const w=v.create(seed),h=w.houses[0];
-    w.weather=weather;w.nextAttack=10000;
+    w.weather='Storm';w.nextAttack=10000;
+    if(cause==='tornado'){
+      w.tornado={id:w.next++,start:0,dir:1,duration:216,peak:85};
+      w.nextRoofStrike=1000;
+    }
     w.actors=w.actors.filter(a=>a.role);
     w.actors.forEach((a,i)=>{a.x=-144+i;a.inside=true});
     h.health=5;w.wood=0;
     for(let i=0;i<ticks;i++)v.tick(w);
-    assert.equal(h.health,0,weather);
+    assert.equal(h.health,0,cause);
     assert.equal(h.build,0);
     assert.ok(h.collapsed&&!h.fire);
   }

@@ -20,6 +20,7 @@ const Glenmoss = (() => {
   const {boltDamage,monsterMaxLife,feedMonster,monsterHeights,boltPose,actorY,villagerSignal,
     boltFrame,arrows,endRetreat,menace,newRoute}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
+  const {weatherName,weatherTick,tornadoAt}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
     seasonalHarvest,transitionSeason,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {dutyTasks,workClaim,claimText,reviewVisitorOrders,selectDuty,resources}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
@@ -134,6 +135,7 @@ const Glenmoss = (() => {
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
+    delete w.nextGust; // Older saves rolled remote wind damage.
     for(const p of w.actors)if(p.agent)restoreVisitor(p);
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
@@ -229,6 +231,7 @@ const Glenmoss = (() => {
     burnWicks(w);
     transitionLight(w,night);
     advanceWounds(w);
+    weatherTick(w);
     if(w.tick%10===0)nature(w);
     fireworks(w);
     arrows(w);
@@ -279,7 +282,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
+    aiming,weatherName,tornadoAt,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();

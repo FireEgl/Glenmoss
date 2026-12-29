@@ -139,7 +139,7 @@ The file stays on your device. These controls are available in the standalone an
 | Select a person or creature | Follow them and see their current activity |
 | Hover over a cottage or tap it | See its condition and each occupant’s name and current activity |
 | Hover over a tree, crop or nest | Inspect its condition or count the eggs |
-| Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
+| Alert below the clock | Follow a wounded villager or tornado, find a fire, visit a funeral or watch an attack |
 | Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
 | Journal → Village → Daily report | Compare deliveries, duty cycles, health lost, midnights survived and visitor timing estimates for today or the previous day |
 | J | Open the journal. Select an event to revisit the location, or a resident or species to follow it |
@@ -299,7 +299,13 @@ The nearest available adult runs to help once the route is safe. Rescuers can cl
 
 Residents finish their trip to supper before starting a lantern round. A villager who collapses from hunger needs one portion of food as well as help. The pantry holds that portion for the patient until treatment finishes. If the pantry is empty, workers can gather food while the clock runs down. Wounds and exhaustion can still be treated without food.
 
-Strong winds can rip off shingles. Lightning can scorch a cottage or set its roof on fire. Iron braces reduce the chance of ignition. After either kind of direct weather damage, the same roof gets at least a minute at 1× before the next direct hit. Fires, flying embers and monster attacks can still damage it. Wind carries embers farther. Rain, storms and snow slow the damage, but villagers still need to put the fire out.
+**Severe weather.** Thunderstorms can bring hail and more frequent lightning. In winter, blizzards drive snow across the valley and residents seek shelter. Regular wind still turns the mill and carries embers. Only a tornado deals direct wind damage to cottages.
+
+**Tornadoes** enter from the east or west during some hailstorms. Select the alert below the clock to follow the funnel, or let the roaming camera track it. Watch for the cloud to lower, debris to start circling and the wind to grow louder as it approaches. The Weather slider controls the wind. A tornado lasts 16–27 seconds at 1× and can lift before reaching the far side of the valley. The sky clock can be locked while storms keep moving.
+
+Each standing roof the tornado crosses can take one hit. The funnel is strongest near the middle of its journey. It can tear off shingles or flatten a cottage completely. An iron brace absorbs half the impact and is spent. Villagers can repair damaged roofs and rebuild ruins.
+
+Lightning can scorch a cottage or set its roof on fire. Iron braces reduce the chance of ignition. After a lightning or tornado strike, the same roof gets at least a minute at 1× before the next direct hit. Fires, flying embers and monster attacks can still damage it. Rain, storms and snow slow fire damage, but villagers still need to put the fire out.
 
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
 
@@ -307,7 +313,7 @@ Every new cottage, full rebuild or repair job requires **one iron** from the vil
 
 For a surviving cottage, one timber covers the whole repair. Each hammer strike restores 1% of the cottage’s health and takes one second of work at normal speed. If the worker flees or heads indoors, another villager can resume the job without spending more timber. Follow the worker or open **Journal → Village** to watch the percentage change.
 
-Monsters attacking the same cottage deal a combined 1% damage per second of contact. The first three hits on an iron-braced cottage do 0.5% each. Displayed percentages round up, so a cottage with 83.5% strength shows 84% intact. Damage and repairs keep the exact value. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Wind, lightning and fire can also bring it down.
+Monsters attacking the same cottage deal a combined 1% damage per second of contact. Each of the three iron braces halves one monster hit or tornado strike. Displayed percentages round up, so a cottage with 83.5% strength shows 84% intact. Damage and repairs keep the exact value. A breach at 5% forces villagers out and can cost them food. Monsters keep attacking the unsafe cottage. Tornadoes, lightning and fire can also bring it down.
 
 At zero health a cottage collapses, loses its iron braces and leaves a ruin. A full rebuild now takes the same time as building from scratch. At 1×, ten sections take 25 seconds of work plus 2.7 seconds of breaks, for **27.7 seconds on site** with all materials ready. Each section costs one timber, with one iron for the whole project. A partly rebuilt section keeps its progress and timber if work stops. Travel, waiting for a safe site and gathering supplies add time. Repairs to standing cottages still restore one point per second. The cottage provides shelter again only when complete. If every home collapses, workers can deliver timber to the mill. Trees that burn down leave charred stumps and start regrowing after 35 seconds.
 

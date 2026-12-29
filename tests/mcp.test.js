@@ -2673,6 +2673,38 @@ function collectNotices(client){
 const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
 const warnings=messages=>notices(messages,'warning');
 
+test('a moving tornado warns a working visitor, reports a lost cottage and wakes a wait when it lifts',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {client,call,a}=await join('Linden');
+  const messages=collectNotices(client);
+  const order=call('select_duty',{duty:'mine'});
+  await until(()=>a.order?.clientWaiting);
+  w.weather='Storm';w.severe=true;w.nextRoofStrike=1000;
+  w.tornado={id:w.next++,start:w.tick,dir:1,duration:216,peak:110};
+  run(1);
+  const warned=await order;
+  assert.equal(warned.outcome,'in_progress');
+  assert.equal(warned.assignment.id,'mine');
+  assert.equal(warned.clock.weather,'Tornado');
+  assert.match(warned.reason,/tornado.*east/);
+  assert.deepEqual(warned.alerts,[{type:'tornado',tick:1,x:-675,direction:'east'}]);
+  run(107);
+  const impact=await call('get_status');
+  assert.ok(impact.alerts.some(alert=>alert.type==='cottage_destroyed'&&alert.cottage===1));
+  assert.equal(impact.alerts.find(alert=>alert.type==='tornado').x,-140);
+  run(100);
+  const last=await call('get_status');
+  const waiting=call('get_status',{waitForAlertSeconds:30,afterTick:last.clock.tick});
+  await delay(40);
+  run(8);
+  const clear=await waiting;
+  assert.equal(clear.clock.weather,'Hailstorm');
+  assert.deepEqual(clear.recentAlerts,[{type:'tornado_lifted',tick:216}]);
+  assert.equal((await call('get_status')).recentAlerts,undefined);
+  await until(()=>notices(messages,'info').some(e=>e.type==='tornado_lifted'));
+  assert.deepEqual(warnings(messages).filter(e=>e.type==='tornado').map(e=>e.tick),[1,101,201]);
+});
+
 test('say requires a living visitor and accepts only a public line from its own session',async t=>{
   const {w,url,run}=await manualValley(t);
   const {call}=await connect(t,url);

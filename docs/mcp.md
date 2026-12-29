@@ -202,6 +202,8 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 {"type":"cottage_attack","cottage":2,"monster":"Dire wolf","monsterId":85,"x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
 ```
 
+**Severe weather.** The `clock.weather` field can report `Hailstorm`, `Blizzard` or `Tornado`. A `tornado` alert includes the funnel’s current `x` and its direction of travel, `east` or `west`. A warning can return a duty wait early while the visitor continues the order. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes an idle status wait.
+
 Ongoing warnings repeat every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
 
 **Help underway.** Everyone gets the first warning. Reminders pause while a resident or visitor is helping a patient, fetching or applying water to a fire, or pursuing or shooting at a monster. Check `helper` in the live `alerts` entry. It names one responder. The `fight_fire` entry in `list_duties` lists all assigned bucket carriers. If the last helper stops and the danger remains, everyone gets an immediate warning and the ten-second reminders restart.

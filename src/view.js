@@ -67,14 +67,18 @@
   const favicon=document.createElement('link');favicon.rel='icon';favicon.href=$('#logo').toDataURL();document.head.append(favicon);
   let skyKey='';
   function weatherIcon(){
-    const night=Glenmoss.dark(w),key=w.weather+night+Glenmoss.season(w);
+    const night=Glenmoss.dark(w),weather=Glenmoss.weatherName(w),key=weather+night+Glenmoss.season(w);
     if(key===skyKey)return;
     skyKey=key;const c=$('#skyIcon').getContext('2d');
-    $('#weather').title=Glenmoss.season(w)+' · '+w.weather;
+    $('#weather').title=Glenmoss.season(w)+' · '+weather;
     $('#weather').setAttribute('aria-label',$('#weather').title);
     c.clearRect(0,0,20,20);
     const dot=(x,y,col,u=1,v=1)=>{c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y),u,v)};
     const circle=(x,y,r,col)=>{for(let j=-r;j<=r;j++){const dx=Math.round(Math.sqrt((r+.27)**2-j*j));dot(x-dx,y+j,col,dx*2+1)}};
+    if(w.tornado){
+      Paint.portrait(c.canvas,{group:'tornado'});
+      return;
+    }
     if(night){
       circle(9,10,7,'#ffdd78');circle(10,8,6,'#fff4bf');
       c.globalCompositeOperation='destination-out';circle(13,6,6,'#000');c.globalCompositeOperation='source-over';
@@ -111,7 +115,7 @@
   }else w=Glenmoss.create();
   const viewSettings=saved('settings',{});
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
-  let cam=0,target=0,roamClock=0,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
+  let cam=0,target=0,roamClock=0,trackingStorm=null,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let syncTimer,visitorPlayback=false,syncInterval=4000;
   const drawnX=a=>Paint.actorX(a,pos.get(a.id));
@@ -574,6 +578,7 @@
     };
   }
   function manual(){
+    trackingStorm=null;
     if($('#roam').checked){$('#roam').checked=false;$('#roam').onchange()}
   }
   function cameraResolution(){
@@ -621,7 +626,7 @@
   }
   function stopFollowing(stopRoam=true){
     if(stopRoam)manual();
-    following=null;target=cam;$('#focus').hidden=true;dirty=true;
+    trackingStorm=null;following=null;target=cam;$('#focus').hidden=true;dirty=true;
   }
   function home(){
     stopFollowing();mineMode(false);chooseZoom(1);target=0;
@@ -895,22 +900,38 @@
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
     const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
-    const target=patient||fire||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
+    const target=patient||fire||w.tornado||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
-    if(+b.dataset.target!==target.id){
-      Paint.portrait($('#raider'),target===fire?{group:'fire'}:target===w.funeral?{group:'grave'}:target);
-      b.dataset.target=target.id;
-      b.title=patient?'Follow the fallen villager':fire?'Show the fire':w.funeral?'Visit the graveside':'Follow the attacking monster';
+    let face=target,title,label;
+    if(target===fire){
+      face={group:'fire'};title='Show the fire';
+      label=fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire';
+      if(fires.length>1)label+=' · '+fires.length+' fires';
+      else if(!fire.type)label+=' · '+Glenmoss.cottagePercent(fire)+'% intact';
+    }else if(target===w.tornado){
+      face={group:'tornado'};title='Follow the tornado';
+      label='Tornado moving '+(target.dir>0?'east':'west');
+    }else if(target===w.funeral){
+      face={group:'grave'};title='Visit the graveside';
+      label=(target.quiet?'Mourning ':'Gathering for ')+target.name;
+    }else{
+      title=patient?'Follow the fallen villager':'Follow the attacking monster';
+      label=target.kind+' · '+target.action;
     }
-    const label=target===w.funeral?(target.quiet?'Mourning ':'Gathering for ')+target.name:target===fire?
-      (fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire')+
-      (fires.length>1?' · '+fires.length+' fires':fire.type?'':' · '+Glenmoss.cottagePercent(fire)+'% intact'):
-      target.kind+' · '+target.action;
+    if(+b.dataset.target!==target.id){
+      Paint.portrait($('#raider'),face);
+      b.dataset.target=target.id;b.title=title;
+    }
     if($('#danger').textContent!==label)$('#danger').textContent=label;
   }
   $('#threat').onclick=()=>{
     const id=+$('#threat').dataset.target;
+    if(w.tornado?.id===id){
+      pointAt(Glenmoss.tornadoAt(w.tornado,w.tick).x);
+      trackingStorm=id;
+      return;
+    }
     if(w.funeral?.id===id){pointAt(w.funeral.x);return}
     const h=w.houses.find(h=>h.id===id)||w.trees.find(t=>t.id===id);
     if(h){pointAt(h.x);return}
@@ -930,7 +951,7 @@
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
-    const stamp=current+' '+Glenmoss.day(w)+w.weather+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
+    const stamp=current+' '+Glenmoss.day(w)+Glenmoss.weatherName(w)+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
@@ -1066,7 +1087,7 @@
     if(tab==='History'){
       historyPage(list,row,title);
     }else if(tab==='Events'){
-      title(Glenmoss.season(w)+' · Day '+Glenmoss.day(w)+' · '+w.weather);
+      title(Glenmoss.season(w)+' · Day '+Glenmoss.day(w)+' · '+Glenmoss.weatherName(w));
       for(const e of w.events)row(e.msg,eventTime(e),e.icon,e.x===null?null:e.icon==='mine'?viewMine:()=>pointAt(e.x));
     }else if(tab==='Village'&&reportDay){
       reportPage(list,row,title);
@@ -1415,6 +1436,7 @@
     const dt=clamp((now-lastDraw)/1000,0,.3);lastDraw=now;
     t=w.tick*.1+(w.paused?0:fraction);
     if(following&&observe())target=bounds(drawnX(observe()));
+    else if(w.tornado&&w.tornado.id===trackingStorm)target=bounds(Glenmoss.tornadoAt(w.tornado,t/Glenmoss.step).x);
     else if(atMine){
       let left=Glenmoss.pitX,right=left;
       for(const a of w.actors)if(a.depth){left=Math.min(left,a.x);right=Math.max(right,a.x)}
@@ -1426,6 +1448,8 @@
       const raid=w.actors.find(a=>a.raid&&!a.retreat),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
       if(w.festival){
         target=bounds(w.festival.x);roamClock=0;
+      }else if(w.tornado){
+        target=bounds(Glenmoss.tornadoAt(w.tornado,t/Glenmoss.step).x);roamClock=0;
       }else if(fire){
         target=bounds(fire.x);roamClock=0;
       }else if(w.funeral){
@@ -1439,7 +1463,7 @@
     }
     if($('#roam').checked&&!following&&!atMine){
       if(ready&&!w.paused&&!drag){
-        const next=glideCamera(cam,roamVelocity,target,viewWidth,dt,!!w.festival);
+        const next=glideCamera(cam,roamVelocity,target,viewWidth,dt,!!(w.festival||w.tornado));
         cam=bounds(next.x);
         roamVelocity=cam===next.x?next.velocity:0;
       }

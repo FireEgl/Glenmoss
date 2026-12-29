@@ -56,7 +56,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley still sees an injury before the first founder reaches
   // old age with archers checking for bystanders before release.
-  const w=v.create(29), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(1), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -172,8 +172,8 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.ok(w.mine.delivered>0);
   assert.ok(w.houses[0].health<100);
   assert.equal(w.houses[0].attackedAt,w.tick);
-  // Include interruptions from later raids, weather and nights indoors.
-  for(let i=0;i<6*24*v.hour/v.step&&w.houses[0].health<100;i++)v.tick(w);
+  // A lightning fire can require a full rebuild before the first repair.
+  for(let i=0;i<6*24*v.hour/v.step&&(!w.stats.repairs||w.houses[0].health<100);i++)v.tick(w);
   assert.ok(w.stats.repairs>0);
   assert.equal(w.houses[0].health,100);
   // Include meal and sleep breaks as well as further interruptions.
@@ -181,13 +181,14 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.equal(w.houses[1].build,10);
 });
 
-test('after a gust the village finishes its nearly complete house first, then rebuilds the ruin',()=>{
-  // Start at the last damaging gust. Repeated storm hits no longer guarantee
-  // that an undamaged roof will fall during the first two days.
-  const w=cottageWeather(20,'Wind'),home=w.houses[0];
+test('after a tornado the village finishes its nearly complete house first, then rebuilds the ruin',()=>{
+  const w=cottageWeather(20,'Storm'),home=w.houses[0];
+  // The funnel passes the west cottage on tick 108 and then lifts.
+  w.tick=107;w.tornado={id:w.next++,start:0,dir:1,duration:132,peak:96};
+  w.nextRoofStrike=1000;
   home.health=14;w.food=31;
   Object.assign(w.houses[1],{build:8,ironPaid:true});
-  run(w,10);
+  run(w,1);
   assert.equal(home.health,0);
   assert.equal(home.build,0);
   const lost=home.burnedAt;
@@ -499,7 +500,7 @@ test('a storm and reload preserve partial work above the normal repair threshold
 });
 
 test('lightning hits the roof, occupants evacuate, fetch water and repair the fire damage',()=>{
-  const w=cottageWeather(61,'Storm'),h=w.houses[0];
+  const w=cottageWeather(28,'Storm'),h=w.houses[0];
   run(w,60);
   assert.equal(w.lightning,w.tick);
   assert.equal(w.strikeX,h.x-14);
@@ -530,35 +531,6 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
   run(w,(100-h.health)*10);
   assert.equal(h.health,100);
   assert.ok(!h.scorch&&w.stats.repairs>0);
-});
-
-test('gusts tear off shingles and use one brace to halve damage',()=>{
-  for(const armor of [0,3]){
-    // This valley gets a gust on the first weather update, before wildlife arrives.
-    const w=cottageWeather(20,'Wind'),h=w.houses[0];
-    h.armor=armor;
-    run(w,10);
-    assert.ok(h.tiles);
-    assert.equal(h.health,armor?92:84);
-    assert.equal(h.armor,armor?2:0);
-    assert.ok(w.fx.some(f=>f.type==='shingles'));
-    assert.ok(w.houses.slice(1).every(h=>h.health===100));
-  }
-});
-
-test('successive gusts give each damaged roof a minute of respite, including after a save',()=>{
-  const w=cottageWeather(20,'Wind'),initial=w.seed;
-  w.actors=[];w.food=0;w.forecast=1000;
-  run(w,10);
-  assert.equal(w.houses[0].health,84);
-  const copy=v.restore(JSON.parse(JSON.stringify(w)));
-  for(const world of [w,copy]){
-    // Replay the exact wind roll at the global and individual cooldowns.
-    world.tick=309;world.seed=initial;v.tick(world);
-    assert.equal(world.houses[0].health,84);
-    world.tick=609;world.seed=initial;v.tick(world);
-    assert.equal(world.houses[0].health,68);
-  }
 });
 
 function unattended(weather){
