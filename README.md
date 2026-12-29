@@ -37,7 +37,9 @@ Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. 
 
 The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Reconnecting preserves that time. Death, explicit `logout`, HTTP session deletion, expiry or a Node.js server restart ends the visit. The next login starts a new life at zero.
 
-Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
+Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation.
+
+Idle visitors read a book where they are. Below **50% rest** (240 seconds left at 1×), they head to a safe cottage, sleep until fully rested, then resume reading. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 

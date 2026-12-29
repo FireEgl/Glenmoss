@@ -133,6 +133,7 @@ test('personal speed and stride are stable and affect the visitor’s actual tri
 for(const job of ['harvest','mine','fight_fire','rescue','light_lantern','build','sleep']){
   test('the unpadded '+job+' forecast tracks each leg of an uninterrupted trip',()=>{
     const {w,a}=valley(0,job==='fight_fire'?25:79);
+    if(job==='sleep')a.rest=sim.restMax/2;
     if(job==='light_lantern')w.lighting.posts[0].lit=false;
     if(job==='fight_fire'){w.houses[0].fire=30;a.x=100}
     if(job==='rescue')Object.assign(sim.joinVillage(w,'Birch'),{x:-410,travel:undefined,down:sim.woundTicks,life:0});

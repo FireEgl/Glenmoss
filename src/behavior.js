@@ -1,6 +1,6 @@
 /* Villager priorities. Residents choose their own work and visitors follow orders. */
 const GlenmossBehavior = (() => {
-  const {onShift}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {edge,dark,extended,nearest,safeHome,game,winterPatrol,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
@@ -17,12 +17,13 @@ const GlenmossBehavior = (() => {
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
-  function sleepVisitor(w,a,home){
-    // Recheck shelter every tick. A reading spot never reserves a job,
-    // earns sleep credit or delays the walk back to a safe cottage.
+  function idleVisitor(w,a,home,bedtime){
     a.wait=0;
-    if(!home){
+    if(!bedtime||!home){
       a.task=null;
+      // Reuse the reading pose and fire checks without walking to a tree.
+      // A tired visitor without shelter still seeks a safe reading spot.
+      if(!bedtime)a.bed??={x:a.x,alt:0,label:'Reading a book'};
       if(!settle(w,a,speed.leisure,0)){a.action='Watching the sky';a.move=false}
       return;
     }
@@ -203,8 +204,9 @@ const GlenmossBehavior = (() => {
     const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
     // A visitor can eat or sleep in the cottage reached while fleeing.
     // A pending pickup still takes precedence over a queued order.
+    const bedtime=a.agent&&a.duty==='sleep'&&wantsBed(a);
     const indoorOrder=wasInside&&a.agent&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3&&
-      (a.duty==='sleep'||a.duty==='eat_supper'&&mealAvailable(w));
+      (bedtime||a.duty==='eat_supper'&&mealAvailable(w));
     if(retreat&&!indoorOrder){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
@@ -221,7 +223,7 @@ const GlenmossBehavior = (() => {
       if(a.fireTarget){a.move=false;a.action='Watching the fire';return}
       if(!directed&&residentRoutine(w,a,home,wasInside))return;
     }
-    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return sleepVisitor(w,a,home);
+    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return idleVisitor(w,a,home,bedtime);
     if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
       if(a.agent)a.guardRest=true;
       a.action='Heading indoors';

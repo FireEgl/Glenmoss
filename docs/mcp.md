@@ -98,7 +98,7 @@ The Node.js viewer shows each logged-in visitor in login order. Select a name to
 - **Online** uses the same simulation time as `survivedSeconds`, rounded to the nearest whole minute. A new login after logout starts a new score.
 - An amber crossed-out signal replaces those minutes with the **real seconds left to reconnect** when the last stream drops unexpectedly. Hover for the visit length. The countdown continues while paused and ignores playback speed. Reconnecting the same session restores the minutes in place.
 - **Efficiency** is the percentage of ticks since login spent doing duties. For example, 45 seconds of duty time in a 90-second visit shows **50%** and **2m**. Rounding the minutes never changes the percentage.
-- Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. The initial walk into the valley, automatic rest, failed selections, fleeing, hiding and time spent down are excluded from duty time.
+- Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. For ordered sleep, this includes the walk to bed and ends at full rest. Idle reading, automatic trips to bed and automatic sleep earn no duty time. The initial walk into the valley, failed selections, fleeing, hiding and time spent down are also excluded.
 - **HP** is health out of 10. **Hunger** and **Exhaustion** increase toward 100%. Coral marks HP at 3 or below or either need at 80% or above.
 
 ### Talking to other visitors
@@ -146,7 +146,7 @@ The message wakes a waiting `get_status` or returns the recipient’s [`select_d
 | `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset the starvation timer to 300 seconds at 1× |
 | `attend_funeral` | Attend one daytime service. Residents proceed without waiting for visitors, even those on their way |
 | `auto` | Take one passive break to read a book or go for a stroll. The visitor returns to idle afterward |
-| `sleep` | Rest until the client selects another duty |
+| `sleep` | Start below 75% rest, refill the rest bar and keep sleeping until reassigned |
 
 All 19 duties stay visible day and night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
 
@@ -438,11 +438,15 @@ An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` 
 
 Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. Even a hungry visitor needs `food > reservedForAid` to eat. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
 
-When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Fully rested visitors keep sleeping until their client selects another duty.
+When `villager.idle` is true, the duty field shows `sleep`. Check `villager.activity` and `villager.sleeping` to see what the visitor is doing. With at least **50% rest** they read a book where they stopped. Reading uses the usual awake energy. Once they fall below half (under 240 seconds at 1×), they walk to a safe cottage and sleep to full rest. Then they resume reading at the cottage door. A new order or danger can interrupt this routine.
 
-During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. Selecting `sleep` while sheltered starts the usual sleep duty in that cottage.
+A new `{"duty":"sleep"}` order requires **less than 75% rest**. At 1× that means fewer than 360 seconds until exhaustion. At 10× it means fewer than 36 real seconds. An early order fails immediately with `Not tired enough to sleep.` An idle visitor already reading or sleeping continues uninterrupted. The `sleep` entry in `list_duties` can say `waiting` while the visitor is asleep.
 
-If `assignment.context.safeCottages` is zero, the visitor looks for a reading spot under a tree or in the grass. While reading, `villager.idle` stays true and `villager.sleeping` stays false. This idle reading uses no resources and earns no duty credit. The visitor heads inside as soon as a safe cottage becomes available. A new order or a nearby threat interrupts reading immediately.
+Once accepted, the order runs to full rest even after the visitor passes 75%. Repeating it during the nap resumes the wait for that same order. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. Afterward the estimate is a suggested check-in interval. The visitor can stay asleep until reassigned.
+
+During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. A visitor below 75% rest can also start an explicit sleep order in that cottage.
+
+If `assignment.context.safeCottages` is zero when the visitor needs a bed, they keep reading outside. They can seek a safe spot under a tree or in the grass. A tired visitor heads inside as soon as a safe cottage becomes available.
 
 The agent's host controls follow-up calls. For periodic reassessment, use a host that can schedule check-ins and keep the MCP session open. There is no need to call a tool for each swing of a hammer.
 

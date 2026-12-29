@@ -1,6 +1,6 @@
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {dutyHold,finishing,taskFor,condition,orderedSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {step,dutyJobs,restMax}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
@@ -57,11 +57,14 @@ const GlenmossOrders = (() => {
   }
   const responds=(a,duty)=>!a.agent||a.duty===duty;
   const minNap=hour/step;
-  function idle(a){
-    a.duty='sleep';a.style=5;a.wait=0;
+  function clearOrder(a){
     delete a.order;delete a.conflict;delete a.ticket;
     delete a.dutyCottage;delete a.projectId;delete a.rescueFor;delete a.workSince;
     delete a.rested;delete a.fireTarget;delete a.doused;
+  }
+  function idle(a){
+    clearOrder(a);
+    a.duty='sleep';a.style=5;a.wait=0;
   }
   function failDuty(a,reason){
     a.failedDuty={requestedDuty:a.duty,reason};
@@ -103,7 +106,13 @@ const GlenmossOrders = (() => {
       delete a.order;
     }
     a.completedCycles[id]=(a.completedCycles[id]||0)+1;
-    if(id==='sleep'){delete a.workSince;return}
+    if(id==='sleep'){
+      // A requested nap holds the bed until reassignment. An automatic
+      // nap ends at full rest and the visitor goes back to their book.
+      if(orderedSleep(a))a.rested=true;
+      delete a.workSince;
+      return;
+    }
     a.lastCompletedDuty=id;
     // A delivery can finish after the client has queued a different order.
     if(a.duty===id)idle(a);
@@ -147,7 +156,7 @@ const GlenmossOrders = (() => {
     a.cargo=null;a.load='';
   }
 
-  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,idle,failDuty,stopUnsafeDuty,
+  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,clearOrder,idle,failDuty,stopUnsafeDuty,
     completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;

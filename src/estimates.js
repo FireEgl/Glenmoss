@@ -138,9 +138,10 @@ function plans(w,visitor,only){
     // A claim can delay the start. Estimate the trip to the selected site
     // even when the task cannot be assigned yet.
     const site=cottage===undefined?undefined:cottageByNumber(w,cottage);
-    const resting=active&&id==='sleep'&&a.inside&&a.rested&&a.rest===restMax;
+    const inBed=task&&id==='sleep'&&a.inside;
+    const resting=inBed&&a.rested&&a.rest===restMax;
     const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!target&&!hold&&a.travel===undefined;
-    const showActivity=combat||outdoorBreak||active&&(a.vigil||id==='sleep'&&a.inside);
+    const showActivity=combat||outdoorBreak||inBed||active&&a.vigil;
     const ticks=resting?60/step:active?duration(w,a,id,target,task?.job==='deliver'):
       next.delay+duration(w,next.a,id,target||site,false,next.delay);
     return {a,id,cottage,site,target,active,state,ticks,resting,showActivity};

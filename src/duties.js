@@ -2,10 +2,11 @@
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {orderedSleep,canOrderSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,needsPass,failDuty,stopUnsafeDuty,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,needsPass,clearOrder,failDuty,stopUnsafeDuty,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {tunnelIndex,mineTunnels,miningTask}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -116,7 +117,7 @@ const GlenmossDuties = (() => {
     // visitor also has duty sleep, but has no outstanding request for a bed.
     if(a.failedDuty||a.cargo?.duty===id)return;
     if(id==='sleep'){
-      if(a.workSince!==undefined&&!w.houses.some(safeHome))
+      if(orderedSleep(a)&&!w.houses.some(safeHome))
         unavailable(a,'No safe cottage is available for sleep.',waitingLabel('sleep'));
       return;
     }
@@ -189,7 +190,7 @@ const GlenmossDuties = (() => {
         jobs.attend_funeral={x:grave.x,label:'Mourn '+(w.funeral?.name||grave.name)};
     }
     const home=nearestHome(w,a.x);
-    if(home)jobs.sleep=sleepTask(home);
+    if(home&&(preview||canOrderSleep(a)))jobs.sleep=sleepTask(home);
     if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
@@ -258,33 +259,47 @@ const GlenmossDuties = (() => {
     // before a pending MCP call observes a dropped task as an interruption.
     for(const a of w.actors)if(a.agent&&!a.dead)checkVisitorWork(w,a);
   }
+  function changeDuty(a,duty,cottage,reported){
+    clearOrder(a);
+    delete a.activityCode;
+    delete a.vigil;
+    endBedWalk(a);
+    if(a.bed)leaveBed(a);
+    if(duty==='rescue'&&reported.patient)a.rescueFor=reported.patient;
+    if(duty!=='sleep'&&reported.since!==undefined)a.workSince=reported.since;
+    if(a.task?.job==='douse')a.task=null;
+    if(cottage!==undefined)a.dutyCottage=cottage;
+    a.duty=duty;
+    if(duty==='auto')a.style=5;
+  }
+  function requestSleep(w,a,wasIdle){
+    if(orderedSleep(a))return;
+    // Leave a reader or automatic sleeper undisturbed on refusal. A missing
+    // cottage has its own failure, shared with losing a bed mid-order.
+    if(!canOrderSleep(a)&&w.houses.some(safeHome)){
+      const reason='Not tired enough to sleep.';
+      if(wasIdle)a.failedDuty={requestedDuty:'sleep',reason};
+      else{
+        if(!dutyHold(a))a.task=null;
+        unavailable(a,reason);
+      }
+      return;
+    }
+    if(a.bed)leaveBed(a);
+    delete a.rested;
+    a.workSince=w.tick;
+  }
   function selectDuty(w,a,duty,cottage,reported={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||cottageIssue(w,duty,cottage))return false;
     delete a.failedDuty;
-    if(a.duty===duty&&a.dutyCottage===cottage){
-      if(duty==='sleep'&&(!a.rested||!a.inside||!w.houses.some(safeHome)))a.workSince??=w.tick;
-      stopUnsafeDuty(w,a);
-      checkVisitorWork(w,a);
-      return !a.failedDuty;
-    }
-    delete a.activityCode;
-    endBedWalk(a);
-    if(a.bed)leaveBed(a);
-    delete a.order;delete a.ticket;delete a.conflict;
-    delete a.rested;
-    delete a.vigil;
-    delete a.fireTarget;delete a.doused;delete a.projectId;delete a.rescueFor;
-    delete a.workSince;
-    if(duty==='rescue'&&reported.patient)a.rescueFor=reported.patient;
-    if(duty==='sleep'||reported.since!==undefined)a.workSince=reported.since??w.tick;
-    if(a.task?.job==='douse')a.task=null;
-    if(cottage===undefined)delete a.dutyCottage;
-    else a.dutyCottage=cottage;
-    a.duty=duty;
-    if(duty==='auto')a.style=5;
+    const same=a.duty===duty&&a.dutyCottage===cottage;
+    if(!same)changeDuty(a,duty,cottage,reported);
     stopUnsafeDuty(w,a);
+    if(!a.failedDuty&&duty==='sleep')requestSleep(w,a,same);
     if(a.failedDuty)return false;
-    if(dutyHold(a)){
+    // A reader shares the sleep duty id but has no trip to resume.
+    const continuing=same&&(duty!=='sleep'||a.task?.job==='sleep');
+    if(continuing||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;
     }

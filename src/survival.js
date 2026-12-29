@@ -350,11 +350,8 @@ const GlenmossSurvival = (() => {
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(collapseFromNeeds(w,a))return;
-    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.rested&&a.task.work>=minNap&&a.rest===restMax){
-      // Record full rest once per order. Only the client ends this duty.
-      a.rested=true;
+    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.rested&&a.task.work>=minNap&&a.rest===restMax)
       completed(w,a,'sleep');
-    }
   }
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,

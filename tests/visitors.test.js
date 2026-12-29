@@ -21,6 +21,7 @@ function workshop(){
 
 test('duty time includes the trip and final handoff but excludes idle rest and failed requests',()=>{
   const {w,a}=workshop();
+  a.rest=v.restMax/3;
   run(w,50);
   assert.ok(a.inside);
   assert.equal(a.dutyTicks,0);
@@ -343,11 +344,13 @@ test('duty queries are read-only, competing workers recheck claims, and supplies
   assert.equal(a.delivered.grain,1);
   assert.equal(w.food,food+1);
   assert.equal(a.duty,'sleep');
-  assert.equal(a.task.job,'sleep');
+  assert.equal(a.task,null);
+  const drop=a.x;
   w.crops[0].growth=1;
   run(w,100);
   assert.equal(w.stats.harvests,1);
-  assert.ok(a.inside);
+  assert.ok(a.resting&&!a.inside);
+  assert.equal(a.x,drop);
   v.selectDuty(w,a,'harvest');
   run(w,100);
   assert.equal(w.stats.harvests,2);
@@ -561,7 +564,7 @@ test('all duties stay listed at night but only real work starts, even with a ful
   }
   assert.equal(v.selectDuty(w,a,'plant'),false);
   run(w,15);
-  assert.equal(a.task.job,'sleep');
+  assert.ok(a.resting&&!a.task);
   w.crops[0].growth=0;
   assert.ok(v.selectDuty(w,a,'plant'));
   run(w,60);
@@ -576,6 +579,7 @@ for(const age of [25,80])test('all duty estimates allow for travel and work at a
     const {w,a}=workshop();
     Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610,hunger:id==='guard'?80:22});
     if(id==='eat_supper')a.hunger=60;
+    if(id==='sleep')a.rest=v.restMax/2;
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.drives[0].loads=1;
     if(id==='plant')w.crops[0].growth=0;
@@ -756,15 +760,88 @@ test('a supper order fails with an empty pantry and a fresh order can consume on
   run(w,30);
   assert.equal(w.food,1);
   assert.equal(a.completedCycles.eat_supper,1);
-  assert.ok(a.inside&&a.duty==='sleep');
+  assert.ok(a.resting&&!a.inside&&a.duty==='sleep');
 });
 
-test('an idle visitor walks to one safe door and stays asleep through full rest',()=>{
+test('idle readers stay where they are through exactly half rest, then finish a nap and read again',()=>{
+  const {w,a}=workshop();
+  const x=a.x=w.houses[0].x+40;
+  run(w,60);
+  assert.ok(a.resting&&!a.move&&!a.inside);
+  assert.equal(a.action,'Reading a book');
+  assert.equal(a.x,x);
+  assert.equal(a.task,null);
+  assert.equal(v.dutyTasks(w,a).sleep,undefined);
+  assert.equal(v.selectDuty(w,a,'sleep'),false);
+  assert.equal(a.action,'Reading a book');
+  a.rest=v.restMax/2;
+  v.tick(w);
+  assert.equal(a.x,x);
+  assert.ok(a.resting&&a.rest<v.restMax/2);
+  v.tick(w);
+  assert.ok(a.move&&!a.resting&&!a.bed&&a.x<x);
+  const walk=a.task;
+  run(w,40);
+  assert.ok(a.inside&&!a.order&&a.rest>v.restMax/2);
+  assert.equal(a.task,walk);
+  run(w,190);
+  assert.ok(a.inside&&a.rest>v.restMax*.75);
+  assert.equal(v.selectDuty(w,a,'sleep'),false);
+  assert.ok(a.inside&&a.task===walk);
+  const door=a.x;
+  run(w,200);
+  assert.deepEqual(a.completedCycles,{sleep:1});
+  assert.equal(a.x,door);
+  assert.ok(a.resting&&!a.inside&&!a.task);
+  assert.equal(a.dutyTicks,0);
+});
+
+test('visitors can order sleep while reading above half rest or partway through an idle nap',()=>{
+  for(const start of [.6,.45]){
+    const {w,a}=workshop();
+    a.x=w.houses[0].x+40;
+    a.rest=v.restMax*start;
+    run(w,30);
+    if(start>.5)assert.ok(a.resting&&!a.inside);
+    else assert.ok(a.inside&&!a.order);
+    const nap=a.task;
+    assert.equal(duties(w,a,'sleep')[0].state,'ready');
+    assert.ok(v.selectDuty(w,a,'sleep'));
+    assert.ok(!a.resting&&!a.bed);
+    if(nap)assert.equal(a.task,nap);
+    assert.equal(duties(w,a,'sleep')[0].state,'active');
+    run(w,500);
+    assert.equal(a.completedCycles.sleep,1);
+    assert.ok(a.inside&&a.rested);
+    assert.equal(duties(w,a,'sleep')[0].state,'waiting');
+  }
+});
+
+test('an idle reader takes shelter and stays there until danger passes',()=>{
+  const {w,a}=workshop(),foe=monster(w);
+  a.x=w.houses[0].x+15;
+  run(w,2);
+  assert.ok(a.resting);
+  foe.x=a.x+45;w.actors.push(foe);
+  v.tick(w);
+  assert.ok(!a.resting&&!a.bed&&a.fear&&a.move);
+  run(w,10);
+  for(let i=0;i<50;i++){
+    v.tick(w);
+    assert.ok(a.fear&&a.inside&&!a.resting&&!a.task);
+  }
+  w.actors=[a];run(w,45);
+  assert.ok(!a.fear&&!a.inside&&a.resting);
+  assert.equal(a.dutyTicks,0);
+});
+
+test('a tired idle visitor commits to a safe door even if another opens during the walk',()=>{
   const w=v.create(12);
   w.actors=[];w.forecast=w.nextAttack=1e5;
   v.setTimeLock(w,true);
   const a=v.joinVillage(w,'Nim'),[home,,nearer]=w.houses;
-  for(let i=0;i<1200;i++){
+  a.rest=500;
+  for(let i=0;i<1200&&!a.completedCycles.sleep;i++){
     const x=a.x;
     if(i===80)nearer.build=10;
     v.tick(w);
@@ -775,11 +852,11 @@ test('an idle visitor walks to one safe door and stays asleep through full rest'
     assert.equal(a.task.x,home.x);
     assert.equal(a.action,a.inside?'Sleeping in cottage 1':'Heading to cottage 1 to sleep');
   }
-  assert.ok(a.inside&&a.rested);
+  assert.ok(a.inside&&a.rest===v.restMax);
   assert.deepEqual(a.completedCycles,{sleep:1});
 });
 
-test('idle visitors read outside only while no cottage is safe and return as soon as one opens',()=>{
+test('tired idle visitors read outside while no cottage is safe and return as soon as one opens',()=>{
   const {w,a}=workshop(),[home,other]=w.houses;
   home.build=0;a.x=home.x;a.rest=120;
   assert.ok(v.selectDuty(w,a,'guard'));
@@ -817,7 +894,7 @@ test('idle visitors read outside only while no cottage is safe and return as soo
 test('a reader leaves a burning tree, avoids danger and puts the book away for a new order',()=>{
   const {w,a}=workshop();
   const home=w.houses[0];
-  home.health=5;a.x=home.x;
+  home.health=5;a.x=home.x;a.rest=500;
   run(w,60);
   assert.equal(a.action,'Reading under a tree');
   const tree=w.trees.find(t=>t.id===a.bed.tree);
@@ -851,6 +928,7 @@ test('a funeral ends on the same tick with absent, present or late visitors',()=
     w.family.graves.push(grave);
     const a=v.joinVillage(w,'Nova');
     a.x=position;delete a.travel;
+    if(duty==='sleep')a.rest=v.restMax/2;
     v.selectDuty(w,a,duty);
     v.tick(w);
     assert.equal(w.funeral.spots.includes(a.id),duty==='attend_funeral');
@@ -949,9 +1027,11 @@ test('auto alternates a single passive reading break and stroll with no chores o
   assert.ok(actions.has('Taking a stroll'));
   assert.deepEqual(v.resources(w).stores,start.stores);
   assert.equal(w.houses[1].build,5);
+  const x=a.x;
   run(w,240);
-  assert.equal(a.task.job,'sleep');
-  assert.ok(a.inside);
+  assert.equal(a.task,null);
+  assert.ok(!a.inside&&a.resting);
+  assert.equal(a.x,x);
 });
 
 test('auto ignores fires, patients and unlit lanterns, but flees monsters and accepts explicit orders',()=>{

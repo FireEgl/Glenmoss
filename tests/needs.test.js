@@ -35,7 +35,7 @@ for(const agent of [false,true]){
 test('a hungry visitor stops healing at 95% even in shelter and resumes after supper',()=>{
   const w=quiet(),p=v.joinVillage(w,'Linden');
   w.actors=[p];delete p.travel;
-  Object.assign(p,{x:w.houses[0].x,life:4,hunger:95});
+  Object.assign(p,{x:w.houses[0].x,life:4,hunger:95,rest:500});
   run(w,10);
   assert.ok(p.inside);
   assert.equal(p.life,4);
@@ -296,11 +296,12 @@ test('a visitor cannot bank extra stamina by changing duties or lose existing en
   for(const initial of [v.restMax,30]){
     const before=a.x;
     a.rest=initial;
-    v.selectDuty(w,a,'sleep');
+    assert.equal(v.selectDuty(w,a,'sleep'),initial!==v.restMax);
     v.tick(w);
-    assert.ok(a.x<before);
-    if(initial===v.restMax)assert.equal(a.rest,initial-v.restLoss);
-    else assert.ok(a.rest>initial);
+    if(initial===v.restMax){
+      assert.equal(a.x,before);
+      assert.equal(a.rest,initial-v.restLoss);
+    }else assert.ok(a.x<before&&a.rest>initial);
     v.selectDuty(w,a,'guard');
     assert.equal(a.rest,initial-v.restLoss);
   }
@@ -446,7 +447,7 @@ test('an idle visitor needs supper even indoors and cannot revive themselves by 
   const w=quiet();
   w.actors=[];
   const a=v.joinVillage(w,'Nim');
-  delete a.travel;a.x=w.houses[0].x;a.hunger=99;
+  delete a.travel;a.x=w.houses[0].x;a.hunger=99;a.rest=500;
   run(w,5);
   assert.ok(a.inside&&a.hunger>99&&w.food===10);
   run(w,50);
@@ -525,7 +526,8 @@ test('a full meal lasts exactly 300 seconds outdoors or asleep in a cottage',()=
   for(const inside of [false,true]){
     const w=quiet(),a=v.joinVillage(w,'Maple');
     w.actors=[a];delete a.travel;a.x=w.houses[0].x;a.inside=inside;
-    if(!inside){v.selectDuty(w,a,'harvest');a.wait=400}
+    if(inside){a.rest=v.restMax/2;assert.ok(v.selectDuty(w,a,'sleep'))}
+    else{v.selectDuty(w,a,'harvest');a.wait=400}
     run(w,1500);
     assert.equal(a.hunger,50);
     assert.equal(!!a.inside,inside);

@@ -1,6 +1,6 @@
 {
   "name": "glenmoss",
-  "version": "1.59.3",
+  "version": "1.59.4",
   "private": true,
   "description": "An autonomous pixel-art valley for Node.js and the browser",
   "scripts": {

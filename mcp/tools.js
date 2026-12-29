@@ -34,7 +34,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
   'Estimates use real seconds at current speed and exclude pauses, unpredictable waits and emergencies. '+
   'Visitors join at '+visitorAge+', age one year per '+yearTicks*v.step+' simulation seconds and can die of old age. '+
-  'Idle visitors sleep in a safe cottage or read outdoors. You control meals with eat_supper and rest with sleep. '+
+  'Idle visitors read in place until below half rest, then sleep in a safe cottage. You control meals with eat_supper and can order sleep below 75% rest. '+
   'The auto duty is a passive reading break or stroll. Choose productive duties and emergency responses explicitly. '+
   'Hunger rises even asleep. At zero time to starvation a carried ration is eaten automatically, reducing hunger to 50%. Wounds and starvation require rescue. Exhausted sleepers can wake unaided but are vulnerable to monsters. '+
   'Choose light_lantern for one unlit lantern or attend_funeral to join a daytime service. '+
