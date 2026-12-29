@@ -11,6 +11,7 @@ const needs=require('./needs');
 const watchDuty=require('./watch');
 const {watchAlerts,shareMessage,warningSeconds,reminderSeconds}=require('./alerts');
 
+const displayName=name=>name.normalize('NFC').replace(/ +/g,' ');
 const publicText=z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u);
 const speechSeconds=30;
 // These waits have no in-world event to supply a reason. Keep viewer
@@ -66,7 +67,7 @@ const tools={
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
       reason:publicText
-        .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Leave out private information.')}
+        .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
   get_resources:{
     description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
@@ -147,7 +148,7 @@ function villageSession(getWorld,departures){
     const w=getWorld();
     let resumed=false;
     if(name==='login'){
-      const display=args.name.normalize('NFC').replace(/ +/g,' ');
+      const display=displayName(args.name);
       args={name:display};
       if(!visit.visitor||visit.visitor.dead){
         const key=display.toLowerCase();
@@ -255,7 +256,10 @@ function createVisit(server,getWorld){
     if(name==='get_daily_summary'){
       const report=v.dailySummary(w,args.day==='previous');
       if(!report)return reply({day:null,villagers:[]});
-      if(args.name)report.villagers=report.villagers.filter(p=>p.name.toLowerCase()===args.name.normalize('NFC').toLowerCase());
+      if(args.name){
+        const name=displayName(args.name).toLowerCase();
+        report.villagers=report.villagers.filter(p=>p.name.toLowerCase()===name);
+      }
       return reply(report);
     }
     const resources=name==='get_resources'?v.resources(w):undefined;
@@ -331,10 +335,10 @@ function createVisit(server,getWorld){
     order.progressRequested=wait&&!!request.notify;
     order.clientWaiting=wait;
     order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
-    const changed=order.reason!==args.reason;
-    order.reason=args.reason;
-    if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,
-      cottage:order.cottage,reason:args.reason});
+    if(args.reason!==undefined&&args.reason!==order.reason){
+      order.reason=args.reason;
+      shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,cottage:order.cottage,reason:order.reason});
+    }
     if(!wait){
       notifyOnCompletion(w);
       return result({assignment:selected});

@@ -502,6 +502,23 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
+test('invalid optional tool arguments leave the current order intact',{timeout:5000},async t=>{
+  const {join}=await manualValley(t);
+  const {a,call}=await join('Cedar');
+  await call('select_duty',{duty:'mine',wait:false,reason:'Gather iron'});
+  const order=a.order;
+  for(const args of [{wait:'false'},{cottage:0},{reason:'  '},{reason:'x'.repeat(121)}])
+    await call('select_duty',{duty:'build',wait:false,...args},true);
+  for(const args of [{after:-1},{limit:0},{limit:21},{category:'other'}])
+    await call('get_events',args,true);
+  for(const args of [{day:'tomorrow'},{name:' '},{name:'x'.repeat(21)}])
+    await call('get_daily_summary',args,true);
+  for(const args of [{waitForAlertSeconds:-1},{waitForAlertSeconds:46},{afterTick:1.5}])
+    await call('get_status',args,true);
+  assert.equal(a.order,order);
+  assert.equal((await call('get_status')).villager.reason,'Gather iron');
+});
+
 test('background miners earn duty time and rejected requests earn none',async t=>{
   const {join,run}=await manualValley(t);
   const first=await join('Birch'),second=await join('Ash'),queued=await join('Oak');
@@ -2397,6 +2414,22 @@ test('MCP records a collapse and outdoor death before discovery or a funeral and
   assert.equal(villagers[0].outcome,'died');
 });
 
+test('daily reports accept the original login spelling on either day',async t=>{
+  const {w,url,join}=await manualValley(t);
+  const visitor=await connect(t,url,true),observer=await join('Fern');
+  const name='  Rene\u0301   Moss  ';
+  const login=await visitor.call('login',{name});
+  assert.equal(login.villager.name,'René Moss');
+  v.setTimeLock(w,false);
+  v.setClockMode(w,'local',new Date('2026-03-01T23:59:59Z'),'UTC');
+  v.refreshClock(w,new Date('2026-03-02T00:00:00Z'));
+  for(const day of ['today','previous']){
+    const report=await observer.call('get_daily_summary',{day,name});
+    assert.deepEqual(report.villagers.map(p=>p.name),['René Moss']);
+    assert.deepEqual(await visitor.call('get_daily_summary',{day,name:'RENÉ MOSS'}),report);
+  }
+});
+
 test('midnight closes the daily report, keeps departed visitors and resets work without losing survival counts',async t=>{
   const {w,join,run}=await manualValley(t);
   const {call}=await join('Mica'),guest=await join('Thorn');
@@ -2446,6 +2479,9 @@ test('a delayed MCP reader can detect journal rollover without replaying entries
   const {call}=await join('Moss');
   const old=(await call('get_events')).nextAfter;
   for(let i=0;i<50;i++)v.leaveVillage(w,v.joinVillage(w,'Guest '+i));
+  const latest=await call('get_events',{category:'all',limit:20});
+  assert.equal(latest.events.length,20);
+  assert.deepEqual((await call('get_events')).events,latest.events.slice(-6));
   const {events,truncated,nextAfter}=await call('get_events',{after:old,limit:3});
   assert.ok(truncated);
   assert.equal(events.length,3);
@@ -2879,6 +2915,25 @@ test('visitor reasons stay in the same valley and never displace a missed danger
   assert.equal(recentAlerts[0].monsterId,foe.id);
   assert.deepEqual(recentAlerts.slice(1).map(b=>b.reason??b.message),[3,4,5,6,7,8,9].map(n=>'Trip '+n));
   assert.equal((await elsewhere.call('get_status')).recentAlerts,undefined);
+});
+
+test('retrying the same cottage order keeps its reason without announcing it twice',{timeout:5000},async t=>{
+  const {join}=await manualValley(t);
+  const worker=await join('Reed'),peer=await join('Fern');
+  const site={duty:'build',cottage:3},reason='Make room for the twins.';
+  await worker.call('select_duty',{...site,reason,wait:false});
+  assert.equal((await peer.call('get_status')).recentAlerts[0].reason,reason);
+  const retry=worker.call('select_duty',{...site,wait:true});
+  await until(()=>worker.a.order?.clientWaiting);
+  await peer.call('say',{message:'How is it going?'});
+  const reply=await retry;
+  assert.equal(reply.outcome,'in_progress');
+  assert.equal(reply.villager.reason,reason);
+  assert.equal((await worker.call('select_duty',{...site,wait:false})).villager.reason,reason);
+  await worker.call('select_duty',{...site,reason,wait:false});
+  assert.equal((await peer.call('get_status')).recentAlerts,undefined);
+  const changed=await worker.call('select_duty',{duty:'build',cottage:2,wait:false});
+  assert.equal(changed.villager.reason,undefined);
 });
 
 test('duty reasons announce new orders and edits once, without echo, rejected orders or replay',async t=>{

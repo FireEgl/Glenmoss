@@ -81,7 +81,7 @@ The stopwatch beside a duty is **green** while the client is waiting on `select_
 
 Hover over an **amber stopwatch** above a visitor or in **Journal → Village** to see why the call returned. The explanation stays with that order until the client waits again, changes the order or finishes the job.
 
-Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted.
+Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. When retrying the same order, omit `reason` to keep the explanation without sending another notice.
 
 To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. The latest message stays beside a teal chat icon for **30 real seconds**, below any visible duty reason. **Journal → Village** also shows the message last.
 

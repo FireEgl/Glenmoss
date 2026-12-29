@@ -126,7 +126,7 @@ For compatibility, `villager.duty` and `assignment.id` still show `sleep` when t
 
 While you’re outside and on your feet, an assigned duty opens a dark bubble even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. The **Names and activities** setting can stay off.
 
-The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. It clears on completion, failure or reassignment. Leave out any private information.
+The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. When you retry the same duty and cottage, omitting `reason` keeps the explanation, even if you change `wait`. A new reason replaces it. Completion, failure or reassignment clears it. Leave out any private information.
 
 **Sharing reasons.** Starting in 1.58.7, accepting an order with a reason immediately sends every other logged-in visitor in the same valley a `duty_reason` notice, even while paused. It uses the same `glenmoss.alert` logger and `info` level as [fire and combat outcomes](#danger-alerts). The notice includes the cottage number when the sender chose one.
 
@@ -360,7 +360,9 @@ An active assignment can show `claim`. When the last eligible site is occupied, 
 
 **Recent events.** `get_resources` includes three recent people events. A death outdoors can lower the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. For details, call `get_events` with the optional category `people`, `lanterns`, `claims` or `all`. Without a cursor it returns the latest six matching events, oldest first. Pass the response's `nextAfter` as `after` on the next call. You can also start from a previous observation's `clock.lastEventId`. IDs distinguish events in the same tick. The limit is 1–20 events per call. `truncated:true` means older entries have fallen outside the 90-event journal.
 
-**Daily report.** Open **Journal → Village → Daily report** or use `get_daily_summary` with `day` set to `today` or `previous`. Reports roll over at village midnight, including local-time midnight. Locking time keeps today's report open. Before the first rollover, the previous report has a null day and an empty list. The latest two reports survive saves. A long-running day retains active villagers plus up to 128 departed records.
+**Daily report.** Open **Journal → Village → Daily report** or use `get_daily_summary` with `day` set to `today` or `previous`. The optional `name` filter accepts the name used at login or its displayed form. Matching ignores case and extra spaces. Omit `name` to see everyone.
+
+Reports roll over at village midnight, including local-time midnight. Locking time keeps today's report open. Before the first rollover, the previous report has a null day and an empty list. The latest two reports survive saves. A long-running day retains active villagers plus up to 128 departed records.
 
 Each row tracks delivered food, wheat, timber and iron, gross HP lost before healing, completed work cycles and the number of midnights survived since tracking began. Departures and deaths are marked. For completed MCP orders, `estimateErrorSeconds` averages actual elapsed time minus the original estimate, in seconds at the speeds used. A negative value means an early finish. Travel and waiting count, pauses do not. `estimates` is the sample count. With no samples the error is null.
 
