@@ -56,6 +56,11 @@ const GlenmossVillagers=(()=>{
     if(a.down)return a.downCause==='exhaustion'&&a.tendedAt===undefined;
     return !!(a.camping||a.inside&&sleepingIndoors(w,a));
   }
+  // Entry stops within three pixels of the door. A visitor can shelter
+  // in any cottage, and people outside can stand at the same position.
+  function cottageOccupants(w,h){
+    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&Math.abs(a.x-h.x)<=3);
+  }
   function assignmentState(w,a,id,preview,joined){
     const task=taskFor(a,id);
     // Fighting suspends the patrol task but is still active guard work.
@@ -69,7 +74,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,
+  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,cottageOccupants,
     canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

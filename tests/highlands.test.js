@@ -109,6 +109,53 @@ test('collapse shows its cause, treatment replaces the broken heart and naps kee
   assert.ok(signs(w).hunger);
 });
 
+test('each cottage counts residents and visitors inside, including sleepers, but nobody on the doorstep',()=>{
+  const w=Glenmoss.create(9),[first,second]=w.houses;
+  second.build=10;
+  const [resident,neighbor,outside]=w.actors,guest=Glenmoss.joinVillage(w,'Birch');
+  Object.assign(resident,{inside:true,x:first.x-3,napping:true});
+  Object.assign(guest,{inside:true,x:first.x+3,resting:true,action:'Reading a book'});
+  Object.assign(neighbor,{inside:true,x:second.x,home:first.id});
+  outside.x=first.x;
+  assert.deepEqual(Glenmoss.cottageOccupants(w,first),[resident,guest]);
+  assert.deepEqual(Glenmoss.cottageOccupants(w,second),[neighbor]);
+  assert.ok(Glenmoss.sleeping(w,resident)&&!Glenmoss.sleeping(w,guest));
+  guest.inside=false;
+  assert.deepEqual(Glenmoss.cottageOccupants(w,first),[resident]);
+});
+
+test('cottage glass, night glow and daylight all follow the current occupants without redrawing the walls',()=>{
+  const w=Glenmoss.create(9),h=w.houses[0],resident=w.actors[0];
+  const reader=Glenmoss.joinVillage(w,'Birch');
+  Object.assign(reader,{inside:true,x:h.x,resting:true,action:'Reading a book'});
+  Object.assign(resident,{inside:true,x:h.x,napping:true});
+  w.houses=[h];
+  Glenmoss.setTimeLock(w,true);
+  const walls=render(w).houses[0].image;
+  assert.ok(walls.colors.has('#22404b')&&!walls.colors.has('#ff9137'));
+  for(const hour of [12,0]){
+    w.timeLock.seconds=hour*3600;
+    function windows(actors){
+      w.actors=actors;
+      const {houses,layers}=render(w);
+      assert.equal(houses[0].image,walls);
+      // The daylight panes are drawn before the night shading. At night
+      // the same panes also receive a warm overlay above the shading.
+      return layers.filter(({image})=>image.width===11&&image.colors.has('#ff9137'))
+        .map(({image})=>image.height);
+    }
+    const both=hour?[11,10]:[11,10,11,10],lower=hour?[11]:[11,11];
+    h.lantern.lit=true;
+    assert.deepEqual(windows([]),[]);
+    assert.deepEqual(windows([reader]),both);
+    assert.deepEqual(windows([reader,resident]),lower);
+    h.lantern.lit=false;
+    assert.deepEqual(windows([resident]),lower);
+    assert.deepEqual(windows([reader]),both);
+    assert.deepEqual(windows([]),[]);
+  }
+});
+
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
   const w=Glenmoss.create(234);
   w.houses[1].build=10;

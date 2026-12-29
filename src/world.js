@@ -1,6 +1,6 @@
 /* Glenmoss — world creation, save compatibility, the fixed-step loop and public API. */
 const Glenmoss = (() => {
-  const {aiming,doingDuty}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {aiming,doingDuty,sleeping,cottageOccupants}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {finishMove,footLength}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,visitorAge,walkingPace,workTicks,dutyJobs,restMax,restLoss}=Work;
@@ -279,7 +279,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
+    aiming,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();

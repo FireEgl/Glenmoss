@@ -189,7 +189,7 @@
   const toWorld=x=>cam+(x/innerWidth-.5)*viewWidth;
   function note(msg,delay=2450){
     if($('#hud').hidden)return;
-    $('#notice').textContent=msg;$('#notice').hidden=false;
+    $('#notice').replaceChildren(msg);$('#notice').hidden=false;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,delay);
   }
   function persist(){
@@ -717,8 +717,7 @@
     }
     for(const h of w.houses){
       if((!h.build&&h.burnedAt===undefined)||Math.abs(wx-h.x)>30||dy<0||dy>(h.build?62:25))continue;
-      const n=people().filter(p=>p.inside&&Math.abs(p.x-h.x)<6);
-      return {title:'Cottage '+(h.style+1),text:condition(h)+(n.length?' · '+n.map(p=>p.kind).join(', '):'')};
+      return {title:'Cottage '+(h.style+1),text:condition(h),house:h,occupants:Glenmoss.cottageOccupants(w,h)};
     }
     for(const g of w.family.graves)if(Math.abs(wx-g.x)<7&&dy>=0&&dy<15)
       return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g),grave:g.id};
@@ -729,6 +728,20 @@
       b.fruit+(b.fruit===1?' apple':' apples')+(b.windfall?' · 1 fallen':''):'Fully grown'};
     if(Math.abs(wx-220)<21&&dy>0&&dy<78)return {title:'East windmill',text:w.grain?'Grinding grain':'Waiting for wheat'};
     return null;
+  }
+  function cottageDetails({title,text,occupants}){
+    const card=document.createElement('div'),heading=document.createElement('span'),list=document.createElement('dl');
+    card.className='cottageDetails';
+    heading.textContent=title;
+    card.append(heading,' · '+text,list);
+    for(const a of occupants){
+      const name=document.createElement('dt'),activity=document.createElement('dd');
+      name.textContent=a.kind;
+      if(a.agent)name.className='visitor';
+      activity.textContent=a.action;
+      list.append(name,activity);
+    }
+    return card;
   }
   let hover=null;
   function tooltip(){
@@ -741,13 +754,28 @@
     world.style.cursor=item?.a||item?.mine||item?.grave?'pointer':'';
     if(!item){hint.hidden=true;return}
     hint.classList.toggle('waitReason',!!mark);
-    const heading=document.createElement('span');
-    heading.textContent=item.title;
-    hint.replaceChildren(heading,document.createElement('br'),String(item.text));
+    if(item.occupants?.length)hint.replaceChildren(cottageDetails(item));
+    else{
+      const heading=document.createElement('span');
+      heading.textContent=item.title;
+      hint.replaceChildren(heading,document.createElement('br'),String(item.text));
+    }
     hint.hidden=false;
     const d=hint.offsetWidth/2,h=hint.offsetHeight;
-    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';
-    hint.style.top=(mark&&y<h+30?y+h+22:Math.max(74,y-22))+'px';
+    let center=x,bottom=y-22;
+    if(item.house){
+      // Keep both windows visible. A long list can sit beside the cottage.
+      const door=item.house.x,ground=Glenmoss.ground(door);
+      center=sx(door);
+      bottom=sy(ground-76)-8;
+      if(bottom<h+9){
+        const side=center<innerWidth/2?1:-1;
+        center=sx(door+side*40)+side*(d+8);
+        bottom=sy(ground-32)+h/2;
+      }
+    }else if(bottom<h+9&&y+h+22<=innerHeight-9)bottom=y+h+22;
+    hint.style.left=clamp(center,d+9,innerWidth-d-9)+'px';
+    hint.style.top=clamp(bottom,h+9,innerHeight-9)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
   function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
@@ -1074,7 +1102,7 @@
         'Each hen lays once a day · 1 food per egg delivered','egg',()=>pointAt(focus.x));
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
-        const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;
+        const n=Glenmoss.cottageOccupants(w,h).length;
         row('Cottage '+(h.style+1),condition(h)+(h.build===10?' · '+n+' inside':'')+(h.armor?' · Reinforced':''),h.fire?'fire':'home',()=>pointAt(h.x));
       }
       for(const tree of w.trees.filter(t=>t.fire)){
@@ -1212,7 +1240,10 @@
         if(item?.a)follow(item.a);
         else if(item?.grave)showStory(item.grave);
         else if(item?.mine)viewMine();
-        else if(item&&e.pointerType!=='mouse')note(item.title+' · '+item.text);
+        else if(item&&e.pointerType!=='mouse'){
+          if(item.occupants?.length)note(cottageDetails(item),5000);
+          else note(item.title+' · '+item.text);
+        }
         else if(following)stopFollowing();
       }
     }

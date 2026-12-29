@@ -137,7 +137,8 @@ The file stays on your device. These controls are available in the standalone an
 | B | Watch the shaft and tunnels. Press again to return |
 | Click the zoom percentage or press 0 | Return to the village |
 | Select a person or creature | Follow them and see their current activity |
-| Hover over a house, tree, crop or nest | Inspect its condition or count the eggs |
+| Hover over a cottage or tap it | See its condition and each occupant’s name and current activity |
+| Hover over a tree, crop or nest | Inspect its condition or count the eggs |
 | Alert below the clock | Follow a wounded villager, find a fire, visit a funeral or watch an attack |
 | Life story or Journal → History | Read a villager’s memories or open the valley chronicle |
 | Journal → Village → Daily report | Compare deliveries, duty cycles, health lost, midnights survived and visitor timing estimates for today or the previous day |
@@ -322,7 +323,9 @@ When you open an older save, Glenmoss uses the most recent lighting or cottage c
 
 Residents start lantern rounds at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Storms, fires and monsters can interrupt the rounds. An MCP visitor can take a direct order to light one lantern at any hour, even from indoors. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 
-At dusk, windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The lighting fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
+Day or night, an empty cottage has two dark windows. Both light up when everyone inside is awake. If anyone is asleep, only the downstairs window stays lit. Porch lanterns keep their own fuel timers.
+
+At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
 Animals killed by hunters or predators are replaced by migrants, including juveniles.
 

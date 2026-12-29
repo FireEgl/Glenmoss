@@ -147,6 +147,14 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #hint span{color:var(--gold)}
 #hint.waitReason{z-index:5;width:max-content;max-width:min(320px,100vw - 18px);white-space:normal;overflow-wrap:anywhere;background:#141c31fa;box-shadow:0 3px 12px #0c102850}
 #hint.waitReason span{color:#ffb45e;font-weight:700}
+#hint:has(.cottageDetails){z-index:5;width:max-content;max-width:min(380px,100vw - 18px)}
+.cottageDetails{white-space:normal;overflow-wrap:anywhere;text-align:left;color:#d5e1f4;font-size:13px}
+.cottageDetails span{color:var(--gold);font-size:14px;font-weight:700}
+.cottageDetails dl{display:grid;grid-template-columns:fit-content(42%) minmax(0,1fr);gap:3px 14px;border-top:1px solid #d5e3ff33;margin:5px 0 0;padding:5px 0 0}
+.cottageDetails dt{font-weight:700;color:#fffdf3}
+.cottageDetails dt.visitor{color:#74f8eb}
+.cottageDetails dd{margin:0}
+@media(max-height:480px){.cottageDetails{font-size:12px;line-height:1.3}.cottageDetails dl{row-gap:1px}}
 .name{left:0;top:0;width:max-content;font-size:12px;padding:2px 6px;background:#121d32bd;border-radius:6px}
 #notice{left:50%;top:max(14%,90px);z-index:6;font-size:14px;width:max-content;max-width:92vw}
 /* Keyboard users can tab to the restore button without a persistent overlay. */
@@ -274,6 +282,7 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scores .urgent{color:#ff9d88;font-weight:800}
 #hud.visiting #notice{top:auto;bottom:calc(var(--gap) + var(--h) + 14px);transform:translateX(-50%)}
 #hud.visiting #focus:not([hidden]) ~ #notice{margin-bottom:84px}
+#hud #notice:has(.cottageDetails){top:50%;bottom:auto;transform:translate(-50%,-50%)}
 #world ~ #hud.visiting #focus{top:auto;bottom:calc(var(--gap) + var(--h) + 14px)}
 @media(min-width:880px){
   #world.fitted ~ #hud.visiting #focus{top:calc(var(--gap) + 69px);bottom:auto;right:var(--gap);left:auto;transform:none;max-width:min(380px,50vw - 252px)}
@@ -634,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.60.2</footer>
+    <footer id="version">Glenmoss v1.60.3</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1251,6 +1260,11 @@ const GlenmossVillagers=(()=>{
     if(a.down)return a.downCause==='exhaustion'&&a.tendedAt===undefined;
     return !!(a.camping||a.inside&&sleepingIndoors(w,a));
   }
+  // Entry stops within three pixels of the door. A visitor can shelter
+  // in any cottage, and people outside can stand at the same position.
+  function cottageOccupants(w,h){
+    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&Math.abs(a.x-h.x)<=3);
+  }
   function assignmentState(w,a,id,preview,joined){
     const task=taskFor(a,id);
     // Fighting suspends the patrol task but is still active guard work.
@@ -1264,7 +1278,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,
+  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,cottageOccupants,
     canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
@@ -5110,7 +5124,7 @@ if(typeof module!=='undefined')module.exports=GlenmossBehavior;
 <script>
 /* Glenmoss — world creation, save compatibility, the fixed-step loop and public API. */
 const Glenmoss = (() => {
-  const {aiming,doingDuty}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {aiming,doingDuty,sleeping,cottageOccupants}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {finishMove,footLength}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,visitorAge,walkingPace,workTicks,dutyJobs,restMax,restLoss}=Work;
@@ -5389,7 +5403,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
+    aiming,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
@@ -6858,10 +6872,12 @@ const Paint=(()=>{
   const profile=h=>cottages[h.style%2]||cottages[0];
   const downstairs={x:-22,y:-24,height:11};
   for(const p of cottages)p.loft={x:p.gable-5,y:-50,height:10};
-  function windowLight(x,y,pane){
+  // The cached walls always have dark glass. Reuse the same two lit
+  // panes by day and for the brighter overlay after night shading.
+  function windowLight(x,y,pane,halo=false){
     const {height}=pane;
     const u=x+pane.x,v=y+pane.y;
-    glow(u+5,v+5,27,'#ff9e326b');glow(u+5,v+5,11,'#ffc239c0');
+    if(halo){glow(u+5,v+5,27,'#ff9e326b');glow(u+5,v+5,11,'#ffc239c0')}
     blit(get('pane'+height,11,height,()=>panes(0,0,11,height,true)),u,v);
   }
   const shakes=[
@@ -6929,7 +6945,7 @@ const Paint=(()=>{
       line(x+side*19,-36,x+side*27,-36,wood[1],3);
     }
     oak(x-19,-35,x+19,-35,3);
-    glass(p.loft.x,p.loft.y,11,p.loft.height,b>=9);
+    glass(p.loft.x,p.loft.y,11,p.loft.height,false);
   }
   function moss(p){
     const {gable:x,peak,radius}=p;
@@ -6962,7 +6978,7 @@ const Paint=(()=>{
       fieldstone(-32,-6,65,8);
       if(b===1)return;
       if(b>=4){
-        glass(downstairs.x,downstairs.y,11,downstairs.height,b>=9);
+        glass(downstairs.x,downstairs.y,11,downstairs.height,false);
         rect(-25,-11,17,4,wood[0]);rect(-24,-10,15,2,wood[3]);
         door();
       }
@@ -8100,8 +8116,8 @@ const Paint=(()=>{
     ctx.drawImage(spot,R(x)-rx,R(y)-ry,rx*2,ry*2);
   }
   const warmLight='#ff962a',wispLight='#34f4ff';
-  function litHouse(h){return h.build===10&&h.health>5&&!h.fire}
-  function nightShade(w,t,positions,left,Y,W,H,night,torches,flash){
+  function nightShade(w,t,positions,left,Y,W,H,night,homes,flash){
+    const torches=new Map();
     // The smallest pool of light is 18 pixels tall. Half resolution keeps
     // its falloff smooth while cutting the shading work in the overview.
     const width=Math.ceil(W/2),height=Math.ceil(H/2);
@@ -8117,17 +8133,17 @@ const Paint=(()=>{
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;
     if(w.funeral)spill(w.funeral.x,G(w.funeral.x)-6,53,30,warmLight,.64);
-    for(const h of w.houses){
-      if(!litHouse(h)||!visible(h.x))continue;
+    for(const {h,lower,upper} of homes){
       const x=h.x,y=G(x),warm=.91+.035*S(t*2.1+x)+.025*S(t*4.3-x);
-      // Downstairs window, porch lantern and the two pools on the doorstep.
-      spill(x-17,y-15,37,28,warmLight,.34*warm);
+      if(lower){
+        spill(x-17,y-15,37,28,warmLight,.34*warm);
+        spill(x-18,y,39,10,warmLight,.34*warm);
+      }
+      if(upper)spill(x+profile(h).gable,y-46,26,23,warmLight,.22*warm);
       if(h.lantern?.lit){
         spill(x+20,y-16,39,30,warmLight,.31*warm);
         spill(x+22,y,44,11,warmLight,.39*warm);
       }
-      spill(x-18,y,39,10,warmLight,.34*warm);
-      spill(x+profile(h).gable,y-46,26,23,warmLight,.22*warm);
     }
     for(const l of w.lighting.posts)if(l.lit&&visible(l.x)){
       spill(l.x,l.y+8,29,24,warmLight,.23);
@@ -8174,6 +8190,7 @@ const Paint=(()=>{
     ctx.imageSmoothingEnabled=true;
     ctx.drawImage(shade,0,0,width*2,height*2);
     ctx.restore();
+    return torches;
   }
 
   function heldTorch(a,t,night,steps){
@@ -8338,8 +8355,9 @@ const Paint=(()=>{
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);
+    const homes=[];
     for(const h of w.houses){
-      if(h.x<left-64||h.x>right+64)continue;
+      if(h.x<left-85||h.x>right+85)continue;
       if(!h.build){
         if(h.burnedAt!==undefined){
           ruins(h,t);
@@ -8351,13 +8369,21 @@ const Paint=(()=>{
         }
         continue;
       }
-      const y=G(h.x);
+      const y=G(h.x),safe=Glenmoss.safeHome(h);
       blit(cottage(h),h.x-60,y-104);
+      if(safe){
+        const occupants=Glenmoss.cottageOccupants(w,h);
+        const lower=occupants.length>0;
+        const upper=lower&&!occupants.some(a=>Glenmoss.sleeping(w,a));
+        if(lower)windowLight(h.x,y,downstairs);
+        if(upper)windowLight(h.x,y,profile(h).loft);
+        if(light<1)homes.push({h,lower,upper});
+      }
       if(h.build===10&&season!=='Winter')blit(windowFlowers(season,h.style),h.x-26,y-18);
       if(snow&&h.build>=7&&!h.fire){
         ctx.globalAlpha=snow;blit(snowyRoof(h),h.x-60,y-104);ctx.globalAlpha=1;
       }
-      if(h.lantern)lamp(h.lantern.x,h.lantern.y,h.lantern.lit&&litHouse(h));
+      if(h.lantern)lamp(h.lantern.x,h.lantern.y,h.lantern.lit&&safe);
       if(h.armor){
         for(const side of [-1,1]){
           const u=h.x+(side===1?26:-29);
@@ -8394,7 +8420,7 @@ const Paint=(()=>{
           for(let j=0;j<6;j++)rect(h.x-7+j*4,y-4-j%2*2,6,5,wood[1+j%3]);
         }
       }
-      if(litHouse(h))for(let j=0;j<8;j++){
+      if(safe)for(let j=0;j<8;j++){
         const d=(t*6+j*4)%32,p=profile(h);
         ctx.globalAlpha=.65*(1-d/33);
         oval(h.x+p.chimney+5+d*.48+S(d*.4+t)*2,y+p.top-2-d,1+d*.14,1+d*.11,'#fff9e1');
@@ -8436,23 +8462,22 @@ const Paint=(()=>{
       line(x-3,y-wing,x,y,'#345a7c');line(x,y,x+3,y-wing,'#345a7c');
     }
     ctx.restore();
-    const torches=new Map();
-    if(light<1)nightShade(w,t,positions,left,Y,W,H,1-light,torches,flash);
+    const torches=light<1?nightShade(w,t,positions,left,Y,W,H,1-light,homes,flash):null;
     // Keep sunrise color in the sky without washing out the foreground.
     if(dusk)rect(0,0,W,H,'#ff6936'+R((h<12?9:44)*dusk).toString(16).padStart(2,'0'));
     ctx.save();ctx.translate(origin,Y);
     if(light<.96){
       ctx.globalAlpha=1-light;
       for(const l of w.lighting.posts)if(l.lit&&l.x>left-24&&l.x<right+24){lamp(l.x,l.y,true);glow(l.x,l.y,23,'#ff993172')}
-      for(const h of w.houses){
-        if(!litHouse(h)||h.x<left-56||h.x>right+56)continue;
+      for(const {h,lower,upper} of homes){
         const x=h.x,y=G(x);
-        windowLight(x,y,downstairs);windowLight(x,y,profile(h).loft);
+        if(lower)windowLight(x,y,downstairs,true);
+        if(upper)windowLight(x,y,profile(h).loft,true);
         if(h.lantern?.lit){
           const {x:u,y:v}=h.lantern;
           glow(u,v,27,'#ff9e326b');glow(u,v,11,'#ffc239c0');lamp(u,v,true);
         }
-        if(w.actors.some(a=>a.inside&&Math.abs(x-a.x)<5))glow(x+8,y-14,14,'#ffb52d9a');
+        if(lower)glow(x+8,y-14,14,'#ffb52d9a');
       }
       const warm=get('mineNight',32,32,()=>glow(16,16,16,'#ff9e4695'));
       mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
@@ -8488,7 +8513,7 @@ const Paint=(()=>{
       for(const a of w.actors){
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
-        actor(a,t,positions?.get(a.id),torches.get(a.id),w.speed);
+        actor(a,t,positions?.get(a.id),torches?.get(a.id),w.speed);
       }
     }
     ctx.globalAlpha=1;
@@ -9763,7 +9788,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   const toWorld=x=>cam+(x/innerWidth-.5)*viewWidth;
   function note(msg,delay=2450){
     if($('#hud').hidden)return;
-    $('#notice').textContent=msg;$('#notice').hidden=false;
+    $('#notice').replaceChildren(msg);$('#notice').hidden=false;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,delay);
   }
   function persist(){
@@ -10291,8 +10316,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     for(const h of w.houses){
       if((!h.build&&h.burnedAt===undefined)||Math.abs(wx-h.x)>30||dy<0||dy>(h.build?62:25))continue;
-      const n=people().filter(p=>p.inside&&Math.abs(p.x-h.x)<6);
-      return {title:'Cottage '+(h.style+1),text:condition(h)+(n.length?' · '+n.map(p=>p.kind).join(', '):'')};
+      return {title:'Cottage '+(h.style+1),text:condition(h),house:h,occupants:Glenmoss.cottageOccupants(w,h)};
     }
     for(const g of w.family.graves)if(Math.abs(wx-g.x)<7&&dy>=0&&dy<15)
       return {title:'In memory of '+g.name,text:g.role+' · '+graveDetail(g),grave:g.id};
@@ -10303,6 +10327,20 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       b.fruit+(b.fruit===1?' apple':' apples')+(b.windfall?' · 1 fallen':''):'Fully grown'};
     if(Math.abs(wx-220)<21&&dy>0&&dy<78)return {title:'East windmill',text:w.grain?'Grinding grain':'Waiting for wheat'};
     return null;
+  }
+  function cottageDetails({title,text,occupants}){
+    const card=document.createElement('div'),heading=document.createElement('span'),list=document.createElement('dl');
+    card.className='cottageDetails';
+    heading.textContent=title;
+    card.append(heading,' · '+text,list);
+    for(const a of occupants){
+      const name=document.createElement('dt'),activity=document.createElement('dd');
+      name.textContent=a.kind;
+      if(a.agent)name.className='visitor';
+      activity.textContent=a.action;
+      list.append(name,activity);
+    }
+    return card;
   }
   let hover=null;
   function tooltip(){
@@ -10315,13 +10353,28 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     world.style.cursor=item?.a||item?.mine||item?.grave?'pointer':'';
     if(!item){hint.hidden=true;return}
     hint.classList.toggle('waitReason',!!mark);
-    const heading=document.createElement('span');
-    heading.textContent=item.title;
-    hint.replaceChildren(heading,document.createElement('br'),String(item.text));
+    if(item.occupants?.length)hint.replaceChildren(cottageDetails(item));
+    else{
+      const heading=document.createElement('span');
+      heading.textContent=item.title;
+      hint.replaceChildren(heading,document.createElement('br'),String(item.text));
+    }
     hint.hidden=false;
     const d=hint.offsetWidth/2,h=hint.offsetHeight;
-    hint.style.left=clamp(x,d+9,innerWidth-d-9)+'px';
-    hint.style.top=(mark&&y<h+30?y+h+22:Math.max(74,y-22))+'px';
+    let center=x,bottom=y-22;
+    if(item.house){
+      // Keep both windows visible. A long list can sit beside the cottage.
+      const door=item.house.x,ground=Glenmoss.ground(door);
+      center=sx(door);
+      bottom=sy(ground-76)-8;
+      if(bottom<h+9){
+        const side=center<innerWidth/2?1:-1;
+        center=sx(door+side*40)+side*(d+8);
+        bottom=sy(ground-32)+h/2;
+      }
+    }else if(bottom<h+9&&y+h+22<=innerHeight-9)bottom=y+h+22;
+    hint.style.left=clamp(center,d+9,innerWidth-d-9)+'px';
+    hint.style.top=clamp(bottom,h+9,innerHeight-9)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
   function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
@@ -10648,7 +10701,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         'Each hen lays once a day · 1 food per egg delivered','egg',()=>pointAt(focus.x));
       if(w.funeral)row('Funeral for '+w.funeral.name,'Visit the graveside','memorial',()=>pointAt(w.funeral.x));
       for(const h of w.houses.filter(h=>h.build>0||h.burnedAt!==undefined)){
-        const n=people().filter(a=>a.inside&&Math.abs(a.x-h.x)<6).length;
+        const n=Glenmoss.cottageOccupants(w,h).length;
         row('Cottage '+(h.style+1),condition(h)+(h.build===10?' · '+n+' inside':'')+(h.armor?' · Reinforced':''),h.fire?'fire':'home',()=>pointAt(h.x));
       }
       for(const tree of w.trees.filter(t=>t.fire)){
@@ -10786,7 +10839,10 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         if(item?.a)follow(item.a);
         else if(item?.grave)showStory(item.grave);
         else if(item?.mine)viewMine();
-        else if(item&&e.pointerType!=='mouse')note(item.title+' · '+item.text);
+        else if(item&&e.pointerType!=='mouse'){
+          if(item.occupants?.length)note(cottageDetails(item),5000);
+          else note(item.title+' · '+item.text);
+        }
         else if(following)stopFollowing();
       }
     }

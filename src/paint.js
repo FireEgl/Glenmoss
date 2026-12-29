@@ -867,10 +867,12 @@ const Paint=(()=>{
   const profile=h=>cottages[h.style%2]||cottages[0];
   const downstairs={x:-22,y:-24,height:11};
   for(const p of cottages)p.loft={x:p.gable-5,y:-50,height:10};
-  function windowLight(x,y,pane){
+  // The cached walls always have dark glass. Reuse the same two lit
+  // panes by day and for the brighter overlay after night shading.
+  function windowLight(x,y,pane,halo=false){
     const {height}=pane;
     const u=x+pane.x,v=y+pane.y;
-    glow(u+5,v+5,27,'#ff9e326b');glow(u+5,v+5,11,'#ffc239c0');
+    if(halo){glow(u+5,v+5,27,'#ff9e326b');glow(u+5,v+5,11,'#ffc239c0')}
     blit(get('pane'+height,11,height,()=>panes(0,0,11,height,true)),u,v);
   }
   const shakes=[
@@ -938,7 +940,7 @@ const Paint=(()=>{
       line(x+side*19,-36,x+side*27,-36,wood[1],3);
     }
     oak(x-19,-35,x+19,-35,3);
-    glass(p.loft.x,p.loft.y,11,p.loft.height,b>=9);
+    glass(p.loft.x,p.loft.y,11,p.loft.height,false);
   }
   function moss(p){
     const {gable:x,peak,radius}=p;
@@ -971,7 +973,7 @@ const Paint=(()=>{
       fieldstone(-32,-6,65,8);
       if(b===1)return;
       if(b>=4){
-        glass(downstairs.x,downstairs.y,11,downstairs.height,b>=9);
+        glass(downstairs.x,downstairs.y,11,downstairs.height,false);
         rect(-25,-11,17,4,wood[0]);rect(-24,-10,15,2,wood[3]);
         door();
       }
@@ -2109,8 +2111,8 @@ const Paint=(()=>{
     ctx.drawImage(spot,R(x)-rx,R(y)-ry,rx*2,ry*2);
   }
   const warmLight='#ff962a',wispLight='#34f4ff';
-  function litHouse(h){return h.build===10&&h.health>5&&!h.fire}
-  function nightShade(w,t,positions,left,Y,W,H,night,torches,flash){
+  function nightShade(w,t,positions,left,Y,W,H,night,homes,flash){
+    const torches=new Map();
     // The smallest pool of light is 18 pixels tall. Half resolution keeps
     // its falloff smooth while cutting the shading work in the overview.
     const width=Math.ceil(W/2),height=Math.ceil(H/2);
@@ -2126,17 +2128,17 @@ const Paint=(()=>{
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;
     if(w.funeral)spill(w.funeral.x,G(w.funeral.x)-6,53,30,warmLight,.64);
-    for(const h of w.houses){
-      if(!litHouse(h)||!visible(h.x))continue;
+    for(const {h,lower,upper} of homes){
       const x=h.x,y=G(x),warm=.91+.035*S(t*2.1+x)+.025*S(t*4.3-x);
-      // Downstairs window, porch lantern and the two pools on the doorstep.
-      spill(x-17,y-15,37,28,warmLight,.34*warm);
+      if(lower){
+        spill(x-17,y-15,37,28,warmLight,.34*warm);
+        spill(x-18,y,39,10,warmLight,.34*warm);
+      }
+      if(upper)spill(x+profile(h).gable,y-46,26,23,warmLight,.22*warm);
       if(h.lantern?.lit){
         spill(x+20,y-16,39,30,warmLight,.31*warm);
         spill(x+22,y,44,11,warmLight,.39*warm);
       }
-      spill(x-18,y,39,10,warmLight,.34*warm);
-      spill(x+profile(h).gable,y-46,26,23,warmLight,.22*warm);
     }
     for(const l of w.lighting.posts)if(l.lit&&visible(l.x)){
       spill(l.x,l.y+8,29,24,warmLight,.23);
@@ -2183,6 +2185,7 @@ const Paint=(()=>{
     ctx.imageSmoothingEnabled=true;
     ctx.drawImage(shade,0,0,width*2,height*2);
     ctx.restore();
+    return torches;
   }
 
   function heldTorch(a,t,night,steps){
@@ -2347,8 +2350,9 @@ const Paint=(()=>{
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);
+    const homes=[];
     for(const h of w.houses){
-      if(h.x<left-64||h.x>right+64)continue;
+      if(h.x<left-85||h.x>right+85)continue;
       if(!h.build){
         if(h.burnedAt!==undefined){
           ruins(h,t);
@@ -2360,13 +2364,21 @@ const Paint=(()=>{
         }
         continue;
       }
-      const y=G(h.x);
+      const y=G(h.x),safe=Glenmoss.safeHome(h);
       blit(cottage(h),h.x-60,y-104);
+      if(safe){
+        const occupants=Glenmoss.cottageOccupants(w,h);
+        const lower=occupants.length>0;
+        const upper=lower&&!occupants.some(a=>Glenmoss.sleeping(w,a));
+        if(lower)windowLight(h.x,y,downstairs);
+        if(upper)windowLight(h.x,y,profile(h).loft);
+        if(light<1)homes.push({h,lower,upper});
+      }
       if(h.build===10&&season!=='Winter')blit(windowFlowers(season,h.style),h.x-26,y-18);
       if(snow&&h.build>=7&&!h.fire){
         ctx.globalAlpha=snow;blit(snowyRoof(h),h.x-60,y-104);ctx.globalAlpha=1;
       }
-      if(h.lantern)lamp(h.lantern.x,h.lantern.y,h.lantern.lit&&litHouse(h));
+      if(h.lantern)lamp(h.lantern.x,h.lantern.y,h.lantern.lit&&safe);
       if(h.armor){
         for(const side of [-1,1]){
           const u=h.x+(side===1?26:-29);
@@ -2403,7 +2415,7 @@ const Paint=(()=>{
           for(let j=0;j<6;j++)rect(h.x-7+j*4,y-4-j%2*2,6,5,wood[1+j%3]);
         }
       }
-      if(litHouse(h))for(let j=0;j<8;j++){
+      if(safe)for(let j=0;j<8;j++){
         const d=(t*6+j*4)%32,p=profile(h);
         ctx.globalAlpha=.65*(1-d/33);
         oval(h.x+p.chimney+5+d*.48+S(d*.4+t)*2,y+p.top-2-d,1+d*.14,1+d*.11,'#fff9e1');
@@ -2445,23 +2457,22 @@ const Paint=(()=>{
       line(x-3,y-wing,x,y,'#345a7c');line(x,y,x+3,y-wing,'#345a7c');
     }
     ctx.restore();
-    const torches=new Map();
-    if(light<1)nightShade(w,t,positions,left,Y,W,H,1-light,torches,flash);
+    const torches=light<1?nightShade(w,t,positions,left,Y,W,H,1-light,homes,flash):null;
     // Keep sunrise color in the sky without washing out the foreground.
     if(dusk)rect(0,0,W,H,'#ff6936'+R((h<12?9:44)*dusk).toString(16).padStart(2,'0'));
     ctx.save();ctx.translate(origin,Y);
     if(light<.96){
       ctx.globalAlpha=1-light;
       for(const l of w.lighting.posts)if(l.lit&&l.x>left-24&&l.x<right+24){lamp(l.x,l.y,true);glow(l.x,l.y,23,'#ff993172')}
-      for(const h of w.houses){
-        if(!litHouse(h)||h.x<left-56||h.x>right+56)continue;
+      for(const {h,lower,upper} of homes){
         const x=h.x,y=G(x);
-        windowLight(x,y,downstairs);windowLight(x,y,profile(h).loft);
+        if(lower)windowLight(x,y,downstairs,true);
+        if(upper)windowLight(x,y,profile(h).loft,true);
         if(h.lantern?.lit){
           const {x:u,y:v}=h.lantern;
           glow(u,v,27,'#ff9e326b');glow(u,v,11,'#ffc239c0');lamp(u,v,true);
         }
-        if(w.actors.some(a=>a.inside&&Math.abs(x-a.x)<5))glow(x+8,y-14,14,'#ffb52d9a');
+        if(lower)glow(x+8,y-14,14,'#ffb52d9a');
       }
       const warm=get('mineNight',32,32,()=>glow(16,16,16,'#ff9e4695'));
       mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
@@ -2497,7 +2508,7 @@ const Paint=(()=>{
       for(const a of w.actors){
         if(a.group!==group||a.x<left-32||a.x>right+32)continue;
         ctx.globalAlpha=.83+.17*light;
-        actor(a,t,positions?.get(a.id),torches.get(a.id),w.speed);
+        actor(a,t,positions?.get(a.id),torches?.get(a.id),w.speed);
       }
     }
     ctx.globalAlpha=1;
