@@ -390,7 +390,7 @@ test('a full pantry leaves the ranger on patrol and the villagers free for other
 
 test('every new arrival starts beyond the widest camera and moves continuously',()=>{
   // Leave room and provisions for a migrant before a newborn fills the spot.
-  const w=v.create(10),sides=new Set(),groups=new Set(),raiders=new Set();
+  const w=v.create(1),sides=new Set(),groups=new Set(),raiders=new Set();
   w.houses[1].build=10;
   w.food=18;
   assert.ok(v.entry>v.valleyWidth/2+32);

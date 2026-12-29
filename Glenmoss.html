@@ -643,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.65.0</footer>
+    <footer id="version">Glenmoss v1.65.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -4596,13 +4596,18 @@ const GlenmossEnvironment = (() => {
       else if(c.growth)c.growth=Math.min(1,c.growth+(dark(w)?.001:.008)*(.25+c.water)*(seasonNow==='Summer'?1.3:1));
     }
     for(const t of w.trees){
+      // Keep just the two endpoints of the current second of growth.
+      if(t.grewFrom!==undefined&&(t.fire||t.size>=1))delete t.grewFrom;
       if(t.fire)continue;
       if(t.burnedAt!==undefined){
         if(w.tick-t.burnedAt<350)continue;
         delete t.burnedAt;
       }
       t.age++;
-      if(t.size<1)t.size=Math.min(1,t.size+treeGrowth);
+      if(t.size<1){
+        t.grewFrom=t.size;
+        t.size=Math.min(1,t.size+treeGrowth);
+      }
       if(t.type!=='Apple'||t.size<.8||winter)continue;
       // A single autumn harvest, even with a frozen clock. Stagger drops
       // by tree, leaving time to gather each apple before it spoils.
@@ -4678,10 +4683,27 @@ const GlenmossEnvironment = (() => {
     // Unpreserved food spoils in a full pantry.
     if(w.food>38&&w.tick%30===0)w.food--;
   }
+  function startMorning(w){
+    // Rotate the early riser each day. Leave more than one door animation
+    // between departures, even if everybody slept in the same cottage.
+    const residents=w.actors.filter(a=>a.group==='person'&&a.inside&&!a.agent&&
+      !a.dead&&!a.down&&a.age>=2);
+    const today=day(w);
+    let delay=0;
+    for(let i=0;i<residents.length;i++){
+      const a=residents[(i+today)%residents.length];
+      if(delay)a.morningDelay=delay;
+      delay+=11+(a.id+today)%8;
+    }
+  }
   function transitionLight(w,night){
     if((w.localClock||w.timeLock)&&night!==dark(w))w.phaseStart=w.tick;
-    if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
+    if(night&&!dark(w)){
+      startMorning(w);
+      log(w,'Dawn broke over Glenmoss.','sky');
+    }
     if(!night&&dark(w)){
+      for(const a of w.actors)delete a.morningDelay;
       pauseFuneral(w);
       // A clock sync can end daylight before the next simulation tick.
       for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral'){
@@ -5056,7 +5078,7 @@ if(typeof module!=='undefined')module.exports=GlenmossDuties;
 const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {edge,dark,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
+  const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -5224,6 +5246,16 @@ const GlenmossBehavior = (() => {
     const phase=(w.tick-w.phaseStart+900*(a.style%2)+300*Math.floor(a.style/2))%1800;
     return phase<1100||!!a.cargo||['reap','pick','gather','sow','fell','eat'].includes(a.task?.job);
   }
+  // A storm can keep everyone indoors past dawn. Resume the countdown
+  // when it clears, leaving emergencies and ongoing tasks to the usual rules.
+  function gettingReady(w,a,home,shelter){
+    if(a.task||a.napping||shelter||a.age<18&&wet(w))return false;
+    if(w.houses.some(h=>h.fire)||w.trees.some(t=>t.fire))return false;
+    if(--a.morningDelay<=0)delete a.morningDelay;
+    enterCottage(w,a,home,speed.home,false);
+    a.action='Getting ready for the day';
+    return true;
+  }
   function worker(w,a){
     if(a.activityCode)delete a.activityCode;
     delete a.vigil;
@@ -5268,6 +5300,7 @@ const GlenmossBehavior = (() => {
     // A pending pickup still takes precedence over a queued order.
     const bedtime=a.agent&&wantsBed(a);
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
+    if(a.morningDelay&&!inCottage)delete a.morningDelay;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(!indoorOrder&&(funnel||retreat)){
@@ -5277,6 +5310,7 @@ const GlenmossBehavior = (() => {
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.
     if(a.order?.duty==='auto'&&!dutyHold(a))return takeBreak(w,a,inCottage);
+    if(a.morningDelay&&!foe&&gettingReady(w,a,home,shelter))return;
     if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
     if(a.age<18)return residentSleep(w,a,home)||childhood(w,a,home);
     if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
@@ -5825,8 +5859,9 @@ const GlenmossBackup=(()=>{
     }
     if(!bounded(w.mine.depth,0,512)||w.mine.drives.some(d=>!bounded(d.dug,0,512))||
        w.houses.length!==6||w.houses.some(h=>!bounded(h.build,0,10)||!bounded(h.health,0,100))||
-       w.trees.some(t=>!bounded(t.size,0,2)))invalid();
+       w.trees.some(t=>!bounded(t.size,0,2)||t.grewFrom!==undefined&&!bounded(t.grewFrom,0,1)))invalid();
     for(const a of w.actors){
+      if(a.morningDelay!==undefined&&!bounded(a.morningDelay,0,180))invalid();
       if(!bounded(a.x,-2048,2048)||typeof a.kind!=='string'||!['person','animal','monster'].includes(a.group))invalid();
       if(a.group!=='person'&&!Object.hasOwn(simulation.species,a.kind))invalid();
       if(a.ration!==undefined&&typeof a.ration!=='boolean')invalid();
@@ -6686,11 +6721,16 @@ const Paint=(()=>{
   function treeArt(tree,season){
     const {x,type}=tree;
     const id='tree'+x+season,colors=landscape[season];
-    return get(id,168,178,()=>{
+    if(cache[id])return cache[id];
+    // Fit the existing artwork to its crown. Leave a transparent border for
+    // filtering and three pixels below the root, including at full size.
+    const h=treeHeight(tree),pine=type==='Pine';
+    const radius=pine?28:Math.min(84,Math.ceil(h*.75)+5);
+    const top=pine?h+6:Math.ceil(h*1.2)+4;
+    return get(id,radius*2,top+3,()=>{
       seed=x*x+1;
-      ctx.translate(84,175);
-      const h=treeHeight(tree);
-      if(type==='Pine'){
+      ctx.translate(radius,top);
+      if(pine){
         rect(-3,-h,7,h,ink);rect(-2,-h,3,h,'#9b6841');
         for(let j=10;j>=0;j--){
           const y=-h+j*h*.073,r=R((j+3)*2);
@@ -6764,11 +6804,12 @@ const Paint=(()=>{
     oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
     dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
   }
-  function trees(w,left,right,season){
+  function trees(w,t,left,right,season){
+    const progress=clamp(t-F(w.tick*Glenmoss.step),0,1);
     for(const tree of w.trees){
-      const {x,size,fruit}=tree;
+      const {x,fruit,grewFrom}=tree;
       if(x<left-100||x>right+100)continue;
-      let y=G(x);
+      const y=G(x);
       if(tree.burnedAt!==undefined){
         oval(x,y-1,11,2,'#423338');
         for(let i=-4;i<=4;i++){
@@ -6779,13 +6820,27 @@ const Paint=(()=>{
         line(x-2,y-5,x-9,y-11,ink,2);line(x+2,y-4,x+7,y-9,'#40272a',2);
         continue;
       }
+      // Only interpolate increases. Felling a tree must reveal the stump immediately.
+      const size=grewFrom<tree.size?grewFrom+(tree.size-grewFrom)*progress:tree.size;
       if(size<.3){
+        const canopy=ease((size-.27)/.03);
+        ctx.globalAlpha=1-canopy;
         rect(x-4,y-5,9,6,'#4a2a2c');rect(x-3,y-5,6,4,'#905237');rect(x-4,y-6,9,2,'#ffbd65');
         line(x+3,y-5,x+5,y-6-size*38,'#6e9037',1);
         oval(x+7,y-7-size*38,2,1,'#b4e242');
-        continue;
+        if(!canopy)continue;
+        ctx.globalAlpha=canopy;
       }
-      ctx.drawImage(treeArt(tree,season),R(x-84*size),R(y-175*size),R(168*size),R(178*size));
+      const art=treeArt(tree,season),rootX=art.width/2,rootY=art.height-3;
+      if(size===1)blit(art,x-rootX,y-rootY);
+      else{
+        // Scale around the root in the cached image. Rounding the four edges
+        // independently made the trunk wander and the leaves jump back and forth.
+        ctx.imageSmoothingEnabled=true;
+        ctx.drawImage(art,x-rootX*size,y-rootY*size,art.width*size,art.height*size);
+        ctx.imageSmoothingEnabled=false;
+        ctx.globalAlpha=1;
+      }
       if(Glenmoss.soundTree(tree)){
         const b=y-Glenmoss.roostHeight(tree);
         blit(get('perch'+season,40,12,()=>{
@@ -8916,7 +8971,7 @@ const Paint=(()=>{
     const snow=clamp((w.snow||0)*2,season==='Winter' ? .45 : 0,1);
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
-    trees(w,left,right,season);
+    trees(w,t,left,right,season);
     if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);

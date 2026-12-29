@@ -222,3 +222,70 @@ test('a hundredth day starts one show at local midnight or after resuming the sh
     assert.equal(shows(w).length,1);
   }
 });
+
+function atDawn(){
+  const w=v.create(2);
+  w.tick=1943; // one tick before 05:36 on day two
+  w.actors=w.actors.filter(p=>p.group==='person');
+  w.forecast=w.nextAttack=10000;
+  for(const a of w.actors)Object.assign(a,{inside:true,x:w.houses[0].x,hunger:0,task:null,wait:0});
+  return w;
+}
+
+test('residents sharing a cottage emerge one at a time, even across a saved morning',()=>{
+  const w=atDawn(),h=w.houses[0];
+  v.tick(w);
+  const inside=v.cottageOccupants(w,h);
+  assert.equal(inside.length,2);
+  assert.ok(inside.every(a=>a.action==='Getting ready for the day'&&!a.move&&!v.sleeping(w,a)));
+  const copy=reload(w);
+  const departures=world=>{
+    const ticks=[];
+    for(let i=0;i<45;i++){
+      const inside=world.actors.filter(p=>p.inside);
+      v.tick(world);
+      for(const p of inside)if(!p.inside)ticks.push(i+1);
+    }
+    return ticks;
+  };
+  const times=departures(w);
+  assert.equal(times.length,2);
+  assert.ok(times[0]>=11&&times[0]<=18);
+  assert.ok(times[1]-times[0]>=11&&times[1]-times[0]<=18);
+  assert.deepEqual(departures(copy),times);
+});
+
+test('a storm at synced sunrise preserves spaced departures on a locked morning',()=>{
+  const w=atDawn();
+  w.actors=w.actors.slice(0,2);w.weather='Storm';
+  w.houses[1].build=10;w.actors[1].x=w.houses[1].x;
+  const sunrise=local(5,36);
+  v.setClockMode(w,'local',local(5,35,59));
+  v.refreshClock(w,sunrise);v.setTimeLock(w,true,sunrise);
+  run(w,55);
+  assert.ok(w.actors.every(a=>a.inside));
+  w.weather='Clear';v.tick(w);
+  assert.equal(w.actors.filter(a=>a.inside).length,1);
+  run(w,20);
+  assert.ok(w.actors.every(a=>!a.inside));
+  assert.equal(v.time(w),5.6);
+});
+
+test('rescue, an unsafe home and a visitor order bypass morning preparations',()=>{
+  const w=atDawn();
+  const a=v.joinVillage(w,'Mallow');
+  delete a.travel;Object.assign(a,{x:w.houses[0].x,inside:true});
+  v.selectDuty(w,a,'guard');
+  v.tick(w);
+  assert.ok(!a.inside&&!a.morningDelay);
+  const [helper,other,patient]=w.actors;
+  assert.ok(helper.inside&&helper.morningDelay);
+  Object.assign(patient,{x:helper.x+35,life:0,down:w.tick+990,inside:false,task:null});
+  v.tick(w);
+  assert.equal(helper.task?.job,'rescue');
+  assert.ok(!helper.inside);
+  assert.ok(other.inside);
+  w.houses[0].build=0;
+  v.tick(w);
+  assert.ok(!other.inside&&!other.morningDelay);
+});

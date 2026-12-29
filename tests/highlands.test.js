@@ -9,8 +9,12 @@ const Glenmoss=require('../src/world');
 function canvas(){
   const layers=[],colors=new Set(),rotations=[],tops={roof:Infinity,chimney:Infinity};
   const gradient=()=>({addColorStop(){}});
+  const stack=[];
   const ctx={
-    save(){},restore(){},scale(){},rotate(angle){rotations.push(angle)},translate(){},setTransform(){},clearRect(){},
+    globalAlpha:1,imageSmoothingEnabled:true,
+    save(){stack.push([this.globalAlpha,this.imageSmoothingEnabled])},
+    restore(){[this.globalAlpha,this.imageSmoothingEnabled]=stack.pop()},
+    scale(){},rotate(angle){rotations.push(angle)},translate(){},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,createRadialGradient:gradient,
     fills:0,
     fillRect(x,y){
@@ -21,7 +25,7 @@ function canvas(){
       const side=x<10?'roof':'chimney';
       if(y<tops[side])tops[side]=y;
     },
-    drawImage(image,...args){layers.push({image,args})}
+    drawImage(image,...args){layers.push({image,args,smooth:this.imageSmoothingEnabled,alpha:this.globalAlpha})}
   };
   return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
@@ -32,8 +36,7 @@ function render(w,t=1){
   paint.render(screen,w,t,0);
   // Each cottage and its snow overlay share a canvas size and an origin.
   const houses=screen.layers.filter(({image})=>image.width===124&&image.height===106);
-  const trees=screen.layers.filter(({image})=>image.width===168&&image.height===178);
-  return {houses,trees,layers:screen.layers};
+  return {houses,layers:screen.layers};
 }
 
 // Recognize the cached signs by their highlight colors. Count just the
@@ -156,6 +159,15 @@ test('cottage glass, night glow and daylight all follow the current occupants wi
   }
 });
 
+// Recognize a cached tree at any scale by the root at its ground coordinate.
+function treeAt(scene,root){
+  return scene.layers.find(({args:[x,y,width,height],image})=>{
+    const scale=(width??image.width)/image.width;
+    return Math.abs(x+(width??image.width)/2-root)<1e-9&&
+      Math.abs(y+(height??image.height)-3*scale-Glenmoss.ground(root))<1e-9;
+  });
+}
+
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
   const w=Glenmoss.create(234);
   w.houses[1].build=10;
@@ -164,7 +176,7 @@ test('the four seasons repaint foliage while the same cottages stay put',()=>{
   assert.equal(JSON.stringify(w),before);
   assert.equal(spring.houses.length,2);
   assert.notEqual(spring.houses[0].image,spring.houses[1].image);
-  const apple=layers=>layers.trees.find(({args})=>args[0]===-56-84).image;
+  const apple=scene=>treeAt(scene,-56).image;
   const palettes=new Set([JSON.stringify([...apple(spring).colors])]);
   for(const month of [5,8,11]){
     Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
@@ -181,6 +193,50 @@ test('the four seasons repaint foliage while the same cottages stay put',()=>{
   assert.equal(palettes.size,4);
   Glenmoss.setSeasonMode(w,'cycle');
   assert.equal(apple(render(w)),apple(spring));
+});
+
+test('growth moves continuously around a fixed root and reuses a single tree image',()=>{
+  const w=Glenmoss.create(3),tree=w.trees.find(t=>t.x===-56);
+  w.trees=[tree];w.actors=[];tree.size=.827;tree.fruit=0;
+  w.tick=9;w.weather='Rain';w.forecast=2000;
+  const treeLayer=(t,world=w)=>treeAt(render(world,t),tree.x);
+  const art=treeLayer(.99).image;
+  Glenmoss.tick(w);
+  const snapshot=JSON.stringify(w);
+  let previous=0;
+  for(const t of [1,1.02,1.1,1.55,1.99]){
+    const {image,smooth,args:[x,y,width,height]}=treeLayer(t);
+    const scale=width/image.width;
+    assert.equal(image,art);
+    assert.equal(smooth,true);
+    assert.ok(scale>previous&&Math.abs(scale-(.827+.0015*(t-1)))<1e-9);
+    assert.ok(Math.abs(x+width/2-tree.x)<1e-9);
+    assert.ok(Math.abs(y+height-3*scale-Glenmoss.ground(tree.x))<1e-9);
+    previous=scale;
+  }
+  assert.equal(JSON.stringify(w),snapshot);
+  assert.deepEqual(treeLayer(1.55,Glenmoss.restore(JSON.parse(snapshot))).args,treeLayer(1.55).args);
+  w.tick=19;w.weather='Clear';Glenmoss.tick(w);
+  assert.equal(treeLayer(2).args[2],art.width*(.827+.0015));
+  tree.size=0;
+  assert.equal(treeLayer(2.01),undefined,'felling must never interpolate backwards');
+});
+
+test('the canopy fades in over a sprout and a full-grown tree stays pixel sharp',()=>{
+  const w=Glenmoss.create(4),tree=w.trees.find(t=>t.x===-56);
+  w.trees=[tree];w.actors=[];tree.fruit=0;
+  const at=size=>{
+    tree.size=size;
+    return treeAt(render(w),tree.x);
+  };
+  assert.equal(at(.25),undefined);
+  const sapling=at(.285);
+  assert.ok(Math.abs(sapling.alpha-.5)<1e-9);
+  assert.equal(at(.30).alpha,1);
+  const full=at(1);
+  assert.equal(full.image,sapling.image);
+  assert.equal(full.smooth,false);
+  assert.equal(full.args.length,2);
 });
 
 test('snow follows construction and disappears from burning or destroyed roofs',()=>{

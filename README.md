@@ -199,7 +199,7 @@ With the time zone set to **Automatic**, seasons use your device’s local date 
 
 The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Both timber and stone cottages keep the same low roof pitch year-round, with their chimneys above the gables.
 
-A new tree takes about **22 minutes** to reach full size in dry weather at 1×. Rain, storms and snow double the growth rate. Burned trees spend another 35 seconds as charred stumps first. The clock lock leaves growth running.
+A new tree takes about **22 minutes** to reach full size in dry weather at 1×. Rain, storms and snow double the growth rate. Burned trees spend another 35 seconds as charred stumps first. The clock lock leaves growth running. The viewer keeps the roots in place and smoothly fills in the growth between updates.
 
 Apple trees ripen their last fruit early in autumn. After 36 seconds at 1×, the trees start dropping apples one by one at different times. Each fallen apple lasts 30 seconds unless a villager gathers it or an animal eats it first. A locked autumn still has just one harvest.
 
@@ -350,6 +350,8 @@ When you open an older save, Glenmoss uses the most recent lighting or cottage c
 Residents start lantern rounds at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Storms, fires and monsters can interrupt the rounds. An MCP visitor can take a direct order to light one lantern at any hour, even from indoors. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 
 The front door swings open as a resident or visitor fades through the doorway and closes behind them. People taking cover are safe as soon as they enter, even while the door is closing. Day or night, an empty cottage has two dark windows. Both light up when everyone inside is awake. If anyone is asleep, only the downstairs window stays lit. Porch lanterns keep their own fuel timers.
+
+At dawn, residents take turns being the first one out. When everyone is ready together, they leave about **1.1–1.8 seconds apart** at 1×, even when they share a cottage. Hover over a cottage to see who's getting ready. Emergencies take priority, and MCP visitors follow their own orders.
 
 At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 

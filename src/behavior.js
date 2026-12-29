@@ -2,7 +2,7 @@
 const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {edge,dark,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
+  const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -170,6 +170,16 @@ const GlenmossBehavior = (() => {
     const phase=(w.tick-w.phaseStart+900*(a.style%2)+300*Math.floor(a.style/2))%1800;
     return phase<1100||!!a.cargo||['reap','pick','gather','sow','fell','eat'].includes(a.task?.job);
   }
+  // A storm can keep everyone indoors past dawn. Resume the countdown
+  // when it clears, leaving emergencies and ongoing tasks to the usual rules.
+  function gettingReady(w,a,home,shelter){
+    if(a.task||a.napping||shelter||a.age<18&&wet(w))return false;
+    if(w.houses.some(h=>h.fire)||w.trees.some(t=>t.fire))return false;
+    if(--a.morningDelay<=0)delete a.morningDelay;
+    enterCottage(w,a,home,speed.home,false);
+    a.action='Getting ready for the day';
+    return true;
+  }
   function worker(w,a){
     if(a.activityCode)delete a.activityCode;
     delete a.vigil;
@@ -214,6 +224,7 @@ const GlenmossBehavior = (() => {
     // A pending pickup still takes precedence over a queued order.
     const bedtime=a.agent&&wantsBed(a);
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
+    if(a.morningDelay&&!inCottage)delete a.morningDelay;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(!indoorOrder&&(funnel||retreat)){
@@ -223,6 +234,7 @@ const GlenmossBehavior = (() => {
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.
     if(a.order?.duty==='auto'&&!dutyHold(a))return takeBreak(w,a,inCottage);
+    if(a.morningDelay&&!foe&&gettingReady(w,a,home,shelter))return;
     if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
     if(a.age<18)return residentSleep(w,a,home)||childhood(w,a,home);
     if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;

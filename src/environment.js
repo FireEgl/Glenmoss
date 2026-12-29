@@ -269,13 +269,18 @@ const GlenmossEnvironment = (() => {
       else if(c.growth)c.growth=Math.min(1,c.growth+(dark(w)?.001:.008)*(.25+c.water)*(seasonNow==='Summer'?1.3:1));
     }
     for(const t of w.trees){
+      // Keep just the two endpoints of the current second of growth.
+      if(t.grewFrom!==undefined&&(t.fire||t.size>=1))delete t.grewFrom;
       if(t.fire)continue;
       if(t.burnedAt!==undefined){
         if(w.tick-t.burnedAt<350)continue;
         delete t.burnedAt;
       }
       t.age++;
-      if(t.size<1)t.size=Math.min(1,t.size+treeGrowth);
+      if(t.size<1){
+        t.grewFrom=t.size;
+        t.size=Math.min(1,t.size+treeGrowth);
+      }
       if(t.type!=='Apple'||t.size<.8||winter)continue;
       // A single autumn harvest, even with a frozen clock. Stagger drops
       // by tree, leaving time to gather each apple before it spoils.
@@ -351,10 +356,27 @@ const GlenmossEnvironment = (() => {
     // Unpreserved food spoils in a full pantry.
     if(w.food>38&&w.tick%30===0)w.food--;
   }
+  function startMorning(w){
+    // Rotate the early riser each day. Leave more than one door animation
+    // between departures, even if everybody slept in the same cottage.
+    const residents=w.actors.filter(a=>a.group==='person'&&a.inside&&!a.agent&&
+      !a.dead&&!a.down&&a.age>=2);
+    const today=day(w);
+    let delay=0;
+    for(let i=0;i<residents.length;i++){
+      const a=residents[(i+today)%residents.length];
+      if(delay)a.morningDelay=delay;
+      delay+=11+(a.id+today)%8;
+    }
+  }
   function transitionLight(w,night){
     if((w.localClock||w.timeLock)&&night!==dark(w))w.phaseStart=w.tick;
-    if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
+    if(night&&!dark(w)){
+      startMorning(w);
+      log(w,'Dawn broke over Glenmoss.','sky');
+    }
     if(!night&&dark(w)){
+      for(const a of w.actors)delete a.morningDelay;
       pauseFuneral(w);
       // A clock sync can end daylight before the next simulation tick.
       for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral'){

@@ -434,11 +434,16 @@ const Paint=(()=>{
   function treeArt(tree,season){
     const {x,type}=tree;
     const id='tree'+x+season,colors=landscape[season];
-    return get(id,168,178,()=>{
+    if(cache[id])return cache[id];
+    // Fit the existing artwork to its crown. Leave a transparent border for
+    // filtering and three pixels below the root, including at full size.
+    const h=treeHeight(tree),pine=type==='Pine';
+    const radius=pine?28:Math.min(84,Math.ceil(h*.75)+5);
+    const top=pine?h+6:Math.ceil(h*1.2)+4;
+    return get(id,radius*2,top+3,()=>{
       seed=x*x+1;
-      ctx.translate(84,175);
-      const h=treeHeight(tree);
-      if(type==='Pine'){
+      ctx.translate(radius,top);
+      if(pine){
         rect(-3,-h,7,h,ink);rect(-2,-h,3,h,'#9b6841');
         for(let j=10;j>=0;j--){
           const y=-h+j*h*.073,r=R((j+3)*2);
@@ -512,11 +517,12 @@ const Paint=(()=>{
     oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
     dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
   }
-  function trees(w,left,right,season){
+  function trees(w,t,left,right,season){
+    const progress=clamp(t-F(w.tick*Glenmoss.step),0,1);
     for(const tree of w.trees){
-      const {x,size,fruit}=tree;
+      const {x,fruit,grewFrom}=tree;
       if(x<left-100||x>right+100)continue;
-      let y=G(x);
+      const y=G(x);
       if(tree.burnedAt!==undefined){
         oval(x,y-1,11,2,'#423338');
         for(let i=-4;i<=4;i++){
@@ -527,13 +533,27 @@ const Paint=(()=>{
         line(x-2,y-5,x-9,y-11,ink,2);line(x+2,y-4,x+7,y-9,'#40272a',2);
         continue;
       }
+      // Only interpolate increases. Felling a tree must reveal the stump immediately.
+      const size=grewFrom<tree.size?grewFrom+(tree.size-grewFrom)*progress:tree.size;
       if(size<.3){
+        const canopy=ease((size-.27)/.03);
+        ctx.globalAlpha=1-canopy;
         rect(x-4,y-5,9,6,'#4a2a2c');rect(x-3,y-5,6,4,'#905237');rect(x-4,y-6,9,2,'#ffbd65');
         line(x+3,y-5,x+5,y-6-size*38,'#6e9037',1);
         oval(x+7,y-7-size*38,2,1,'#b4e242');
-        continue;
+        if(!canopy)continue;
+        ctx.globalAlpha=canopy;
       }
-      ctx.drawImage(treeArt(tree,season),R(x-84*size),R(y-175*size),R(168*size),R(178*size));
+      const art=treeArt(tree,season),rootX=art.width/2,rootY=art.height-3;
+      if(size===1)blit(art,x-rootX,y-rootY);
+      else{
+        // Scale around the root in the cached image. Rounding the four edges
+        // independently made the trunk wander and the leaves jump back and forth.
+        ctx.imageSmoothingEnabled=true;
+        ctx.drawImage(art,x-rootX*size,y-rootY*size,art.width*size,art.height*size);
+        ctx.imageSmoothingEnabled=false;
+        ctx.globalAlpha=1;
+      }
       if(Glenmoss.soundTree(tree)){
         const b=y-Glenmoss.roostHeight(tree);
         blit(get('perch'+season,40,12,()=>{
@@ -2664,7 +2684,7 @@ const Paint=(()=>{
     const snow=clamp((w.snow||0)*2,season==='Winter' ? .45 : 0,1);
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
-    trees(w,left,right,season);
+    trees(w,t,left,right,season);
     if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
