@@ -1,0 +1,121 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const sim=require('../src/world');
+const {sleepTask}=require('../src/survival');
+const {observeOrder}=require('../src/orders');
+const {status,viewerActor}=require('../mcp/visitor');
+const {visitorCaption}=require('../src/frames');
+
+function village(){
+  const w=sim.create(11,{visitorsOnly:true});
+  sim.setTimeLock(w,true);
+  w.actors=[];w.forecast=w.nextAttack=1e6;
+  const a=sim.joinVillage(w,'Briar');
+  delete a.travel;
+  a.x=w.houses[0].x;
+  return {w,a};
+}
+
+test('an idle reader has no assignment even when clients display the legacy sleep duty',()=>{
+  const {w,a}=village();
+  sim.tick(w);
+  const before=structuredClone(a);
+  assert.equal(status(a,w).duty,'sleep');
+  assert.equal(status(a,w).sleeping,false);
+  assert.equal(viewerActor(a).duty,'sleep');
+  assert.equal(visitorCaption(a),undefined);
+  assert.deepEqual(a,before);
+  assert.equal(a.action,'Reading a book');
+  assert.equal(a.task,null);
+  assert.equal(a.order,undefined);
+  assert.ok(!('duty' in a));
+});
+
+test('a nap can start before its order and continue after the order ends',()=>{
+  const {w,a}=village();
+  a.rest=600;
+  sim.tick(w);
+  const nap=a.task;
+  assert.equal(nap.job,'sleep');
+  assert.equal(a.order,undefined);
+  assert.equal(a.dutyTicks,0);
+  assert.ok(sim.selectDuty(w,a,'sleep'));
+  const order=a.order,watch=observeOrder(w,a);
+  assert.equal(order.duty,'sleep');
+  assert.equal(a.task,nap);
+  for(let i=0;i<500&&a.order;i++)sim.tick(w);
+  assert.deepEqual(watch(),{outcome:'completed'});
+  assert.equal(a.order,undefined);
+  assert.equal(a.task,nap);
+  assert.ok(a.inside&&a.stayAsleep);
+  const worked=a.dutyTicks;
+  assert.ok(worked>0);
+  sim.tick(w);
+  assert.equal(a.dutyTicks,worked);
+  assert.deepEqual(a.completedCycles,{sleep:1});
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  assert.equal(a.order.duty,'guard');
+  assert.ok(!a.stayAsleep);
+});
+
+test('a queued assignment survives the completion of a previous delivery',()=>{
+  const {w,a}=village();
+  a.x=w.crops[0].x;
+  assert.ok(sim.selectDuty(w,a,'harvest'));
+  const harvest=observeOrder(w,a,true);
+  for(let i=0;i<100&&!a.cargo;i++)sim.tick(w);
+  const trip=a.task;
+  assert.equal(trip.job,'deliver');
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  const guard=a.order,patrol=observeOrder(w,a);
+  assert.equal(guard.duty,'guard');
+  assert.equal(a.task,trip);
+  assert.equal(a.cargo.duty,'harvest');
+  assert.equal(harvest(),undefined);
+  for(let i=0;i<200&&a.cargo;i++)sim.tick(w);
+  assert.deepEqual(harvest(),{outcome:'completed'});
+  assert.equal(patrol(),undefined);
+  assert.equal(a.order,guard);
+  assert.deepEqual(a.completedCycles,{harvest:1});
+});
+
+test('older snapshots distinguish an automatic nap, an ordered nap and sleeping after completion',()=>{
+  for(const state of ['automatic','ordered','finished']){
+    const {w,a}=village();
+    Object.assign(a,{duty:'sleep',inside:true,rest:sim.restMax-2,
+      task:{...sleepTask(w.houses[0]),work:200}});
+    if(state==='ordered')a.workSince=0;
+    if(state==='finished'){a.rested=true;a.completedCycles.sleep=1}
+    const copy=sim.restore(JSON.parse(JSON.stringify(w)));
+    const [p]=copy.actors;
+    assert.equal(p.order?.duty,state==='ordered'?'sleep':undefined);
+    assert.ok(!('duty' in p)&&!('workSince' in p)&&!('rested' in p));
+    sim.tick(copy);
+    sim.tick(copy);
+    assert.equal(p.order,undefined);
+    assert.equal(p.completedCycles.sleep,1);
+    assert.equal(p.inside,state!=='automatic');
+    assert.equal(p.dutyTicks,state==='ordered'?1:0);
+  }
+});
+
+test('a numbered repair keeps its target and client details across legacy and current restores',()=>{
+  const {w,a}=village();
+  const home=w.houses[0];
+  home.health=92;
+  Object.assign(a,{duty:'repair',dutyCottage:1,projectId:home.id,workSince:0,
+    order:{estimate:12,elapsedMs:100,reason:'Protect the pantry'}});
+  const restored=sim.restore(w);
+  assert.deepEqual(a.order,{duty:'repair',cottage:1,projectId:home.id,since:0,
+    estimate:12,elapsedMs:100,reason:'Protect the pantry'});
+  const view=viewerActor(a);
+  assert.equal(view.dutyCottage,1);
+  assert.equal(view.order.reason,'Protect the pantry');
+  const copy=sim.restore(JSON.parse(JSON.stringify(restored)));
+  assert.deepEqual(copy.actors[0].order,a.order);
+  for(let i=0;i<120&&copy.actors[0].order;i++)sim.tick(copy);
+  assert.equal(copy.houses[0].health,100);
+  assert.equal(copy.actors[0].order,undefined);
+  assert.equal(copy.actors[0].completedCycles.repair,1);
+});

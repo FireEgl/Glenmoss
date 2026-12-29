@@ -145,8 +145,9 @@ const GlenmossEnvironment = (() => {
     // Calendar changes can happen between ticks, even while paused. Stop
     // outdoor work immediately, but a picked basket still belongs to its trip.
     for(const a of w.actors){
-      const reason=a.agent&&winterIssue(a.duty);
-      if(reason&&a.cargo?.duty!==a.duty){
+      const duty=a.order?.duty;
+      const reason=duty&&winterIssue(duty);
+      if(reason&&a.cargo?.duty!==duty){
         failDuty(a,reason);
         if(!a.task&&!a.fear&&!a.down){a.move=false;a.action='Leaving the frozen fields'}
       }
@@ -403,7 +404,7 @@ const GlenmossEnvironment = (() => {
     if(!night&&dark(w)){
       pauseFuneral(w);
       // A clock sync can end daylight before the next simulation tick.
-      for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral'){
+      for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral'){
         failDuty(p,funeralIssue(w,p,w.family.graves.findLast(g=>g.pending)));
       }
       // Consolidate a daytime backlog when night falls. Reloading at night

@@ -98,7 +98,7 @@ const GlenmossLanterns = (() => {
   }
   function lampRound(w,a,wasInside,home){
     let t=a.task?.job==='relight'?a.task:null;
-    const ordered=a.agent&&a.duty==='light_lantern';
+    const ordered=a.order?.duty==='light_lantern';
     if(!ordered&&(wasInside||!lampTime(w)||w.weather==='Storm'||a.life<3)){
       if(t)a.task=null;
       return false;

@@ -133,14 +133,17 @@ function plans(w,visitor,only){
   const next=afterTrip(w,a);
   const jobs=dutyTasks(w,next.a,true);
   return (only?[only]:Object.keys(catalog)).map(id=>{
-    const {target,task,combat,active,hold,state}=assignmentState(w,a,id,jobs[id],joined);
-    const cottage=a.duty===id?a.dutyCottage:undefined;
+    // A new sleep order can continue an automatic nap from the same bed.
+    // Use its progress for the forecast without marking the order active.
+    const nap=id==='sleep'&&a.task?.job==='sleep'?a.task:undefined;
+    const {target,task,combat,active,hold,state}=assignmentState(w,a,id,nap||jobs[id],joined);
+    const cottage=a.order?.duty===id?a.order.cottage:undefined;
     // A claim can delay the start. Estimate the trip to the selected site
     // even when the task cannot be assigned yet.
     const site=cottage===undefined?undefined:cottageByNumber(w,cottage);
-    const inBed=task&&id==='sleep'&&a.inside;
-    const resting=inBed&&a.rested&&a.rest===restMax;
-    const outdoorBreak=id==='sleep'&&a.duty==='sleep'&&!target&&!hold&&a.travel===undefined;
+    const inBed=nap&&a.inside;
+    const resting=inBed&&a.stayAsleep&&a.rest===restMax;
+    const outdoorBreak=id==='sleep'&&!a.order&&!target&&!hold&&a.travel===undefined;
     const showActivity=combat||outdoorBreak||inBed||active&&a.vigil;
     const ticks=resting?60/step:active?duration(w,a,id,target,task?.job==='deliver'):
       next.delay+duration(w,next.a,id,target||site,false,next.delay);

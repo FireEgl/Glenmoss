@@ -36,7 +36,7 @@ test('duty time includes the trip and final handoff but excludes idle rest and f
   run(w,100);
   assert.equal(v.selectDuty(w,a,'rescue'),false);
   run(w,100);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/nobody.*rescu/i);
   assert.equal(a.dutyTicks,elapsed);
 });
@@ -86,20 +86,20 @@ for(const [duty,setup] of Object.entries(lastJob))test('the last '+duty+' claim 
   assert.equal(w.tick,before);
   assert.equal(b.failedDuty.conflict.owner,a.kind);
   assert.match(b.failedDuty.reason,/Nova/);
-  assert.equal(b.duty,'sleep');
+  assert.equal(b.order,undefined);
   assert.equal(b.task,null);
   for(let i=0;i<300&&!a.cargo&&!a.completedCycles[duty];i++)v.tick(w);
   assert.ok(a.cargo||a.completedCycles[duty]);
-  assert.equal(b.duty,'sleep');
+  assert.equal(b.order,undefined);
   assert.equal(b.failedDuty.requestedDuty,duty);
   assert.ok(b.failedDuty.reason);
   assert.equal(b.conflict,undefined);
   assert.doesNotMatch(b.action,/Waiting|Watching|Checking the lanterns/);
-  if(a.cargo)assert.equal(a.duty,duty);
+  if(a.cargo)assert.equal(a.order?.duty,duty);
   run(w,300);
   assert.equal(a.completedCycles[duty],1);
   assert.equal(b.completedCycles[duty],undefined);
-  assert.equal(b.duty,'sleep');
+  assert.equal(b.order,undefined);
 });
 
 test('an ordinary resident putting out the last fire releases an MCP visitor',()=>{
@@ -111,7 +111,7 @@ test('an ordinary resident putting out the last fire releases an MCP visitor',()
   v.selectDuty(w,visitor,'fight_fire');
   run(w,125);
   assert.ok(w.events.some(e=>e.msg.includes(resident.kind+' put out the fire')));
-  assert.equal(visitor.duty,'sleep');
+  assert.equal(visitor.order,undefined);
   assert.equal(visitor.failedDuty.requestedDuty,'fight_fire');
   assert.equal(visitor.completedCycles.fight_fire,undefined);
 });
@@ -149,7 +149,7 @@ test('a visitor can still take over a released repair or go to another damaged c
     run(w,3);
     if(release)v.leaveVillage(w,a);
     else Object.assign(other,{build:10,health:97});
-    assert.equal(b.duty,'sleep');
+    assert.equal(b.order,undefined);
     assert.ok(v.selectDuty(w,b,'repair'));
     assert.equal(b.task.id,release?first.id:other.id);
     run(w,400);
@@ -164,7 +164,7 @@ test('an empty repair order fails every time and never starts when damage appear
   const {w,a}=workshop();
   for(let i=0;i<2;i++){
     assert.equal(v.selectDuty(w,a,'repair'),false);
-    assert.equal(a.duty,'sleep');
+    assert.equal(a.order,undefined);
     assert.match(a.failedDuty.reason,/no cottages need repairs/i);
   }
   const h=lastJob.repair(w);
@@ -187,7 +187,7 @@ test('a frost before the first tick is remembered through thaw but never carried
   v.setSeasonMode(w,'north',new Date('2030-01-10'));
   v.setSeasonMode(w,'north',new Date('2030-05-10'));
   assert.equal(a.task,null);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.deepEqual(first(),{outcome:'failed',reason:'Winter froze the fields.'});
   assert.deepEqual(background(),first());
   plot.growth=1;
@@ -324,7 +324,7 @@ test('duty queries are read-only, competing workers recheck claims, and supplies
   assert.equal(JSON.stringify(w),before);
   assert.ok(v.selectDuty(w,a,'harvest'));
   assert.equal(v.selectDuty(w,b,'harvest'),false);
-  assert.equal(b.duty,'sleep');
+  assert.equal(b.order,undefined);
   assert.equal(b.failedDuty.conflict.owner,a.kind);
   assert.equal(b.task,null);
   assert.equal(duties(w,b,'harvest')[0].state,'waiting');
@@ -343,7 +343,7 @@ test('duty queries are read-only, competing workers recheck claims, and supplies
   assert.equal(a.delivered.food,1);
   assert.equal(a.delivered.grain,1);
   assert.equal(w.food,food+1);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(a.task,null);
   const drop=a.x;
   w.crops[0].growth=1;
@@ -446,14 +446,14 @@ test('a new rebuild can finish the only paid section after its worker leaves',()
   assert.equal(b.task?.id,second.id);
   assert.equal(v.selectDuty(w,a,'rebuild'),false);
   assert.match(a.failedDuty.reason,/timber/);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   v.leaveVillage(w,b);
   assert.ok(v.selectDuty(w,a,'rebuild'));
   assert.equal(a.task.id,second.id);
   run(w,40);
   assert.equal(second.health,50);
   assert.equal(first.health,20);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/timber/);
   assert.equal(a.completedCycles.rebuild,undefined);
   w.wood=5;
@@ -489,13 +489,13 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.equal(a.task.job,'mine');
   for(let i=0;i<remaining/v.step&&!a.delivered.ore;i++)v.tick(w);
   assert.equal(a.delivered.ore,3);
-  assert.equal(c.duty,'sleep');
+  assert.equal(c.order,undefined);
   assert.ok(v.selectDuty(w,c,'mine'));
   assert.equal(c.task.index,0);
   v.leaveVillage(w,c);
   assert.equal(a.depth,0);
   assert.equal(a.completedCycles.mine,1);
-  assert.equal(a.duty,'auto');
+  assert.equal(a.order?.duty,'auto');
   v.leaveVillage(w,b);
   v.leaveVillage(w,a);
   assert.equal(v.resources(w).mine.occupied,false);
@@ -536,11 +536,11 @@ test('turning 65 on guard leaves the resident ranger vacancy open and keeps visi
   assert.equal(a.spouse,undefined);
   for(let i=0;i<350&&!a.completedCycles.guard;i++)v.tick(w);
   assert.equal(a.completedCycles.guard,1);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(a.retiredAt,undefined);
   assert.ok(!w.events.some(e=>e.msg.includes('Nova retired')));
   assert.ok(v.selectDuty(w,a,'guard'));
-  assert.equal(a.duty,'guard');
+  assert.equal(a.order?.duty,'guard');
 });
 
 test('all duties stay listed at night but only real work starts, even with a full pantry and storm',()=>{
@@ -553,7 +553,7 @@ test('all duties stay listed at night but only real work starts, even with a ful
   for(const job of catalog){
     const ready=job.state==='ready';
     assert.equal(v.selectDuty(w,a,job.id),ready,job.id);
-    assert.equal(a.duty,ready?job.id:'sleep');
+    assert.equal(a.order?.duty,ready?job.id:undefined);
     if(!ready)assert.ok(a.failedDuty.reason,job.id);
     assert.ok(job.estimatedSeconds>0);
   }
@@ -606,7 +606,7 @@ for(const age of [25,80])test('all duty estimates allow for travel and work at a
     watch.finish('cancelled');
     assert.equal(report.outcome,'completed',id+' · '+report.reason);
     assert.equal(a.completedCycles[id],1,id+' · '+a.action);
-    assert.equal(a.duty,'sleep',id);
+    assert.equal(a.order,undefined,id);
     if(id!=='sleep')assert.equal(a.lastCompletedDuty,id);
     if(['mine','harvest','pick_apples','collect_eggs','chop_wood'].includes(id)){
       assert.ok(!a.cargo);
@@ -658,7 +658,7 @@ test('visitors can light one lantern at midday, with no double booking or work o
   assert.equal(l.litAt,w.timeLock.wick);
   assert.ok(l.lit&&l.burnAt>l.litAt);
   assert.equal(a.completedCycles.light_lantern,1);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(h.lantern.lit,false);
 });
 
@@ -674,7 +674,7 @@ test('a guard order in shelter waits for recovery, then arms the visitor automat
   // Recovering from 4 to 6 HP in cover takes just over 14 seconds.
   run(w,139);
   assert.ok(a.inside&&a.fear&&Math.abs(a.life-5.96)<1e-9);
-  assert.equal(a.duty,'guard');
+  assert.equal(a.order?.duty,'guard');
   for(let i=0;i<10&&a.inside;i++)v.tick(w);
   assert.ok(a.life>=6&&!a.inside&&!a.fear);
   assert.equal(a.action,'Defending the village');
@@ -689,7 +689,7 @@ test('a direct hit before the visitor reacts stops supper even when it knocks th
   assert.ok(a.down);
   assert.match(a.failedDuty.reason,/attack.*Stone brute/);
   assert.equal(a.failedDuty.requestedDuty,'eat_supper');
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(a.completedCycles.eat_supper,undefined);
 });
 
@@ -702,7 +702,7 @@ test('a visitor under siege leaves the last ration for a patient and flees an un
   v.selectDuty(w,a,'eat_supper');
   v.tick(w);
   assert.ok(a.inside&&a.fear);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/No food/);
   assert.equal(w.food,1);
   assert.equal(duties(w,a,'eat_supper')[0].state,'waiting');
@@ -717,7 +717,7 @@ test('a visitor under siege leaves the last ration for a patient and flees an un
   v.tick(w);
   assert.ok(!a.inside&&a.fear);
   assert.equal(a.failedDuty.requestedDuty,'eat_supper');
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(w.food,2);
   assert.equal(a.completedCycles.eat_supper,undefined);
 });
@@ -745,7 +745,7 @@ test('a supper order fails with an empty pantry and a fresh order can consume on
   a.x=w.houses[0].x;a.hunger=71;w.food=0;
   assert.equal(v.selectDuty(w,a,'eat_supper'),false);
   assert.match(a.failedDuty.reason,/food/i);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   const plan=duties(w,a,'eat_supper')[0];
   assert.equal(plan.state,'waiting');
   assert.equal(plan.context.food,0);
@@ -760,7 +760,7 @@ test('a supper order fails with an empty pantry and a fresh order can consume on
   run(w,30);
   assert.equal(w.food,1);
   assert.equal(a.completedCycles.eat_supper,1);
-  assert.ok(a.resting&&!a.inside&&a.duty==='sleep');
+  assert.ok(a.resting&&!a.inside&&!a.order);
 });
 
 test('idle readers stay where they are through exactly half rest, then finish a nap and read again',()=>{
@@ -812,7 +812,7 @@ test('visitors can order sleep while reading above half rest or partway through 
     assert.equal(duties(w,a,'sleep')[0].state,'active');
     run(w,500);
     assert.equal(a.completedCycles.sleep,1);
-    assert.ok(a.inside&&a.rested);
+    assert.ok(a.inside&&a.stayAsleep);
     assert.equal(duties(w,a,'sleep')[0].state,'waiting');
   }
 });
@@ -846,7 +846,7 @@ test('a tired idle visitor commits to a safe door even if another opens during t
     if(i===80)nearer.build=10;
     v.tick(w);
     assert.ok(Math.abs(a.x-x)<=2.201);
-    assert.equal(a.duty,'sleep');
+    assert.equal(a.order,undefined);
     if(a.travel!==undefined)continue;
     assert.equal(a.task.job,'sleep');
     assert.equal(a.task.x,home.x);
@@ -870,7 +870,7 @@ test('tired idle visitors read outside while no cottage is safe and return as so
   assert.equal(a.action,'Reading under a tree');
   assert.ok(a.resting&&!a.move);
   assert.equal(a.x,a.bed.x);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.deepEqual(a.completedCycles,{});
   assert.equal(a.rest,120-60*v.restLoss);
   home.build=10;
@@ -909,7 +909,7 @@ test('a reader leaves a burning tree, avoids danger and puts the book away for a
   foe.x=a.x+50;w.actors.push(foe);
   v.tick(w);
   assert.ok(a.fear&&!a.resting&&!a.bed);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   w.actors=[a];
   run(w,130);
   assert.ok(a.resting);
@@ -947,7 +947,7 @@ test('a funeral ends on the same tick with absent, present or late visitors',()=
   assert.equal(service(610,'attend_funeral').completedCycles.attend_funeral,undefined);
   const mourner=service(-432,'attend_funeral');
   assert.equal(mourner.completedCycles.attend_funeral,1);
-  assert.equal(mourner.duty,'sleep');
+  assert.equal(mourner.order,undefined);
   assert.ok(mourner.story.entries.some(e=>e.msg.includes('Mourned Sol')));
 });
 
@@ -966,7 +966,7 @@ test('a visitor hauling goods misses this funeral even if another grave is pendi
   run(w,v.funeralQuiet+1);
   assert.ok(first.flowers&&next.pending);
   assert.equal(mourner.completedCycles.attend_funeral,1);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/funeral ended/i);
   assert.equal(a.cargo.duty,'harvest');
   run(w,420);
@@ -1011,13 +1011,13 @@ test('auto alternates a single passive reading break and stroll with no chores o
     assert.match(job.description,/passive.*read.*stroll/i);
     assert.ok(v.selectDuty(w,a,'auto'));
     const rest=a.rest,hunger=a.hunger;
-    for(let j=0;j<job.estimatedSeconds/v.step&&a.duty==='auto';j++){
+    for(let j=0;j<job.estimatedSeconds/v.step&&a.order?.duty==='auto';j++){
       v.tick(w);
       actions.add(a.action);
       assert.ok(!a.task||a.task.job==='leisure');
       assert.ok(!v.workClaim(w,a)&&!a.cargo&&!a.inside);
     }
-    assert.equal(a.duty,'sleep');
+    assert.equal(a.order,undefined);
     assert.equal(a.lastCompletedDuty,'auto');
     assert.deepEqual(a.completedCycles,{auto:i});
     assert.ok(a.rest<rest&&a.hunger>hunger);
@@ -1045,7 +1045,7 @@ test('auto ignores fires, patients and unlit lanterns, but flees monsters and ac
   v.selectDuty(w,a,'auto');
   run(w,40);
   assert.equal(a.task.job,'leisure');
-  assert.ok(!lamp.lit&&!a.fireTarget&&!patient.tendedAt);
+  assert.ok(!lamp.lit&&!a.order?.fireTarget&&!patient.tendedAt);
   assert.equal(w.stats.rescues,0);
   const foe=monster(w);
   foe.x=a.x+65;w.actors.push(foe);
@@ -1070,7 +1070,7 @@ test('one fire order covers both buckets for a cottage and stops before a second
   const eta=duties(w,a,'fight_fire')[0].estimatedSeconds;
   for(let i=0;i<100&&h.fire>30;i++)v.tick(w);
   assert.equal(h.fire,30);
-  assert.equal(a.duty,'fight_fire');
+  assert.equal(a.order?.duty,'fight_fire');
   assert.equal(a.completedCycles.fight_fire,undefined);
   Object.assign(other,{build:10,fire:30,fireAge:0,spread:true});
   for(let i=0;i<180&&h.fire;i++)v.tick(w);
@@ -1078,7 +1078,7 @@ test('one fire order covers both buckets for a cottage and stops before a second
   assert.ok(w.tick*v.step<=eta);
   assert.equal(a.completedCycles.fight_fire,1);
   run(w,30);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(other.fire,30);
 });
 
@@ -1099,7 +1099,7 @@ test('a visitor shares resident birthdays on a locked day without joining the ho
   assert.equal(p.age,age+2);
   assert.equal(v.time(w),8);
   assert.equal(a.spouse,undefined);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(a.role,'AI villager');
   assert.equal(w.family.match?.pair.includes(a.id)??false,false);
 });
@@ -1191,7 +1191,7 @@ test('a resident and an equally old visitor follow the same nest claim, pickup a
     const row=v.dailySummary(w).villagers.find(row=>row.id===a.id);
     assert.equal(row.completedCycles,1);
     assert.equal(row.delivered.food,2);
-    if(visitor)assert.equal(a.duty,'sleep');
+    if(visitor)assert.equal(a.order,undefined);
     return path;
   }
   assert.deepEqual(collect(true),collect(false));
@@ -1234,8 +1234,7 @@ test('a numbered building site can finish ahead of the default foundation',()=>{
     assert.equal(job.claim.site,'cottage 3');
     run(world,Math.ceil(job.estimatedSeconds/v.step));
     assert.equal(worker.completedCycles.build,1);
-    assert.equal(worker.duty,'sleep');
-    assert.equal(worker.dutyCottage,undefined);
+    assert.equal(worker.order,undefined);
     assert.equal(world.houses[2].build,10);
     assert.equal(world.houses[1].build,5);
     assert.equal(world.wood,0);
@@ -1273,7 +1272,7 @@ test('a shortage during a walk names the actual project even if others also need
   w.mine.ore=0;
   v.tick(w);
   assert.match(a.failedDuty.reason,/cottage 2.*iron/);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
 });
 
 test('an order behind a delivery requires the right supplies and never discards the load',()=>{
@@ -1306,7 +1305,7 @@ test('a night clock change ends the funeral order even before the first gatherin
   v.setTimeLock(w,false);
   v.setClockMode(w,'local',new Date('2030-05-10T23:00:00Z'),'UTC');
   assert.equal(w.tick,12);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/daylight/);
   assert.equal(w.family.graves[0].pending,true);
   assert.equal(a.completedCycles.attend_funeral,undefined);

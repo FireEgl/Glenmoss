@@ -44,7 +44,7 @@ const GlenmossCombat = (() => {
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
     // A monster can strike after the visitor's turn, before the escape
     // routine has had a chance to see it.
-    if(a.agent&&attacker.group==='monster'&&a.duty==='eat_supper'){
+    if(attacker.group==='monster'&&a.order?.duty==='eat_supper'){
       failDuty(a,'Cannot eat supper while under attack by a '+attacker.kind+'.');
       a.action='Under attack';
     }

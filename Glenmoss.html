@@ -630,7 +630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.59.4</footer>
+    <footer id="version">Glenmoss v1.60.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1189,8 +1189,9 @@ if(typeof module!=='undefined')module.exports=GlenmossCore;
 
 </script>
 <script>
-/* What a villager is doing, what order owns the work, and their physical
-   condition can all change independently. Display text is never a job id. */
+/* A visitor's order is the client's assignment, absent when idle. The
+   task is the physical work under way, which can outlast the order or
+   pause during danger. An action is display text, never a decision input. */
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
@@ -1198,14 +1199,12 @@ const GlenmossVillagers=(()=>{
 
   const defending=a=>a.activityCode==='defend';
   const aiming=a=>defending(a)||a.activityCode==='reposition';
-  // Idle sleep uses the same task as a requested nap. Only an explicit
-  // order has a start tick, which is cleared when the nap reaches full rest.
-  const orderedSleep=a=>a.duty==='sleep'&&a.workSince!==undefined;
-  const canOrderSleep=a=>orderedSleep(a)||unassistedRest(a)<restMax*catalog.sleep.restBelow;
+  const canOrderSleep=a=>a.order?.duty==='sleep'||unassistedRest(a)<restMax*catalog.sleep.restBelow;
   // The idle threshold starts a nap. Finish it even after crossing back
   // above half rest. Only an explicit order keeps the visitor in bed at full.
   function wantsBed(a){
-    if(orderedSleep(a)||a.rested)return true;
+    if(a.order)return a.order.duty==='sleep';
+    if(a.stayAsleep)return true;
     if(a.task?.job==='sleep')return a.rest<restMax;
     return unassistedRest(a)<restMax*catalog.sleep.idleBelow;
   }
@@ -1216,8 +1215,7 @@ const GlenmossVillagers=(()=>{
     if(defending(a))return true;
     const task=a.task||previousTask;
     if(!task||task.blockedBy||task.job==='watch')return false;
-    // Automatic rest looks like an ordered nap, even after it fills the bar.
-    return task.job!=='sleep'||!!a.order;
+    return task.job!=='sleep'||a.order?.duty==='sleep';
   }
   const onShift=a=>a.task?.job==='mine'&&a.task.phase!=='approach';
   // A load (or a miner below ground) belongs to the old order even if
@@ -1227,15 +1225,16 @@ const GlenmossVillagers=(()=>{
     const task=a.task;
     if(!task)return;
     if(task.job==='deliver')return a.cargo?.duty===id?task:undefined;
-    if(task.job===dutyJobs[id]&&(a.duty===id||onShift(a)))return task;
+    if(task.job===dutyJobs[id]&&(a.order?.duty===id||onShift(a)))return task;
   }
-  function dutyHold(a,duty=a.duty){
+  function dutyHold(a,duty=a.order?.duty){
     if(a.down||a.cargo||a.depth||onShift(a)||a.task?.job==='collect')return true;
     if(!a.fear)return false;
     if(a.fear.friendly)return true;
     // Healthy guards can fight. People can eat or sleep under cover.
     if(duty==='guard')return a.life<guardRecovery;
-    return !a.inside||duty!=='sleep'&&duty!=='eat_supper';
+    const indoors=!duty||duty==='sleep'||duty==='eat_supper';
+    return !a.inside||!indoors;
   }
   function condition(a){
     if(a.dead)return 'dead';
@@ -1252,8 +1251,8 @@ const GlenmossVillagers=(()=>{
     const task=taskFor(a,id);
     // Fighting suspends the patrol task but is still active guard work.
     // Keep using the preview of the remaining patrol leg for its estimate.
-    const combat=id==='guard'&&a.duty===id&&defending(a);
-    const active=!!task&&(id!=='sleep'||orderedSleep(a))||combat;
+    const combat=id==='guard'&&a.order?.duty===id&&defending(a);
+    const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
     const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||
@@ -1262,7 +1261,7 @@ const GlenmossVillagers=(()=>{
   }
 
   return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,
-    orderedSleep,canOrderSleep,wantsBed,assignmentState};
+    canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
 
@@ -1384,9 +1383,9 @@ if(typeof module!=='undefined')module.exports=GlenmossChronicle;
 <script>
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,finishing,taskFor,condition,orderedSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {dutyHold,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,dutyJobs,restMax}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,dutyJobs}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
 
@@ -1395,10 +1394,10 @@ const GlenmossOrders = (() => {
   // and neither the save nor a later assignment inherits it.
   const interruptions=new WeakMap();
   function interrupt(a,reason){
-    if(a.agent)interruptions.set(a,{duty:a.duty,reason});
+    if(a.order)interruptions.set(a.order,{reason});
   }
   function releaseTask(a,reason){
-    if(a.agent&&taskFor(a,a.duty))interrupt(a,reason);
+    if(a.order&&taskFor(a,a.order.duty))interrupt(a,reason);
     a.task=null;
   }
   function danger(a){
@@ -1408,27 +1407,28 @@ const GlenmossOrders = (() => {
   // A monitor belongs to one cycle, including any delivery owed after a
   // new order. Background observers follow it through temporary danger.
   function observeOrder(w,a,background=false){
-    const duty=a.duty,before=a.completedCycles[duty]||0,initial=interruptions.get(a);
+    const {order}=a;
+    const {duty}=order;
+    const before=a.completedCycles[duty]||0,initial=interruptions.get(order);
     let started=!w.paused;
     return ()=>{
       if(a.failedDuty?.requestedDuty===duty)return {outcome:'failed',reason:a.failedDuty.reason};
       if(a.dead)return {outcome:'dead',reason:'Died of '+a.deathCause+'.'};
-      if(a.completedCycles[duty]>before||duty==='sleep'&&a.rested&&a.inside&&a.rest===restMax)
-        return {outcome:'completed'};
+      if(a.completedCycles[duty]>before)return {outcome:'completed'};
       if(!background){
         if(a.down)return {outcome:condition(a),reason:a.downCause?'Collapsed from '+a.downCause+'.':
           a.struckBy?'Struck down by '+a.struckBy+'.':'Wounded and awaiting rescue.'};
-        const event=interruptions.get(a);
+        const event=interruptions.get(order);
         let reason;
         if(!w.paused)started=true;
         if(w.paused&&started)reason='The simulation was paused.';
         else if(a.fear&&dutyHold(a,duty))reason=danger(a);
         else if(a.task?.blockedBy)reason='A '+a.task.blockedBy+' is blocking the mine entrance.';
         else if(duty==='guard'&&a.guardRest)reason='Too injured to patrol. Seeking shelter.';
-        else if(event!==initial&&event?.duty===duty)reason=event.reason;
+        else if(event!==initial)reason=event?.reason;
         if(reason)return {outcome:'interrupted',reason};
       }
-      if(a.duty!==duty&&!finishing(a,duty))return {outcome:'interrupted',reason:'The '+duty+' assignment ended.'};
+      if(a.order!==order&&!finishing(a,duty))return {outcome:'interrupted',reason:'The '+duty+' assignment ended.'};
     };
   }
   function checkFieldwork(w,a){
@@ -1439,67 +1439,65 @@ const GlenmossOrders = (() => {
     releaseTask(a,crop&&suitableSite.harvest(crop)?'The crop finished growing.':'The crop is no longer available.');
     a.move=false;a.action='Checking the fields';
   }
-  const responds=(a,duty)=>!a.agent||a.duty===duty;
+  const responds=(a,duty)=>!a.agent||a.order?.duty===duty;
   const minNap=hour/step;
-  function clearOrder(a){
-    delete a.order;delete a.conflict;delete a.ticket;
-    delete a.dutyCottage;delete a.projectId;delete a.rescueFor;delete a.workSince;
-    delete a.rested;delete a.fireTarget;delete a.doused;
+  function startOrder(a,duty,cottage,reported){
+    const order={duty};
+    if(cottage!==undefined)order.cottage=cottage;
+    if(reported.since!==undefined)order.since=reported.since;
+    if(duty==='rescue'&&reported.patient)order.rescueFor=reported.patient;
+    a.order=order;
+    delete a.stayAsleep;
   }
-  function idle(a){
-    clearOrder(a);
-    a.duty='sleep';a.style=5;a.wait=0;
+  function endOrder(a){
+    delete a.order;
+    a.style=5;a.wait=0;
   }
   function failDuty(a,reason){
-    a.failedDuty={requestedDuty:a.duty,reason};
-    if(a.dutyCottage!==undefined)a.failedDuty.cottage=a.dutyCottage;
+    const {duty,cottage}=a.order;
+    a.failedDuty={requestedDuty:duty,reason};
+    if(cottage!==undefined)a.failedDuty.cottage=cottage;
     // Bring existing goods home, but never credit a failed order. A
     // different load or mine shift preceding this order still has its owner.
-    if(a.cargo?.duty===a.duty)delete a.cargo.duty;
-    if(a.task?.job===dutyJobs[a.duty]||a.task?.job==='watch')a.task=null;
-    idle(a);
+    if(a.cargo?.duty===duty)delete a.cargo.duty;
+    if(a.task?.job===dutyJobs[duty]||a.task?.job==='watch')a.task=null;
+    endOrder(a);
   }
-  function stopUnsafeDuty(w,a){
-    if(a.fear?.mode==='cower'&&dutyHold(a)){
-      failDuty(a,'Cowering from a '+a.fear.kind+'.');
-    }else if(a.duty==='eat_supper'){
-      if(a.task?.blockedBy){
-        failDuty(a,'Cannot reach supper. A '+a.task.blockedBy+' is blocking the mine entrance.');
-      }else if(a.fear&&!a.fear.friendly){
-        if(!a.inside||!w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))
-          failDuty(a,'Cannot reach supper while under attack by a '+a.fear.kind+'.');
-        else if(!mealAvailable(w))
-          failDuty(a,'Hiding from a '+a.fear.kind+'. No food is available for supper.');
-      }
-    }
+  // The same safety checks apply before dispatch and during the order.
+  function unsafeDutyReason(w,a,duty){
+    if(a.fear?.mode==='cower'&&dutyHold(a,duty))return 'Cowering from a '+a.fear.kind+'.';
+    if(duty!=='eat_supper')return;
+    if(a.task?.blockedBy)return 'Cannot reach supper. A '+a.task.blockedBy+' is blocking the mine entrance.';
+    if(!a.fear||a.fear.friendly)return;
+    if(!a.inside||!w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))
+      return 'Cannot reach supper while under attack by a '+a.fear.kind+'.';
+    if(!mealAvailable(w))return 'Hiding from a '+a.fear.kind+'. No food is available for supper.';
   }
   // A tended crop can keep growing and a watered one starts drying again.
   // Skip that pass for orders already in flight. A fresh order can repeat it.
   const care=new WeakMap();
   function needsPass(a,id,plot){
-    return a?.duty!==id||a.workSince===undefined||!(care.get(plot)?.[id]>a.workSince);
+    const since=a?.order?.duty===id?a.order.since:undefined;
+    const lastPass=care.get(plot)?.[id];
+    return since===undefined||lastPass===undefined||lastPass<=since;
   }
   function completed(w,a,id,plot){
     if(plot)care.set(plot,{...care.get(plot),[id]:w.tick});
     const row=tally(w,a);
     row.cycles++;
     if(!a.agent)return;
-    if(a.order&&a.duty===id){
-      row.estimates++;
-      row.errorMs+=a.order.elapsedMs-a.order.estimate*1000;
-      delete a.order;
-    }
     a.completedCycles[id]=(a.completedCycles[id]||0)+1;
-    if(id==='sleep'){
-      // A requested nap holds the bed until reassignment. An automatic
-      // nap ends at full rest and the visitor goes back to their book.
-      if(orderedSleep(a))a.rested=true;
-      delete a.workSince;
-      return;
+    if(id!=='sleep')a.lastCompletedDuty=id;
+    // Automatic naps and deliveries for a previous order still count as
+    // cycles. Neither may end the current order or charge its estimate.
+    const order=a.order;
+    if(!order||order.duty!==id)return;
+    if(order.estimate!==undefined){
+      row.estimates++;
+      row.errorMs+=order.elapsedMs-order.estimate*1000;
     }
-    a.lastCompletedDuty=id;
-    // A delivery can finish after the client has queued a different order.
-    if(a.duty===id)idle(a);
+    if(id==='sleep')a.stayAsleep=true;
+    endOrder(a);
   }
   // Protect the last portion for each starving patient while aid is on the way.
   function reservedMeals(w,stock=w.food){
@@ -1540,7 +1538,7 @@ const GlenmossOrders = (() => {
     a.cargo=null;a.load='';
   }
 
-  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,clearOrder,idle,failDuty,stopUnsafeDuty,
+  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,startOrder,failDuty,unsafeDutyReason,
     completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;
@@ -1826,7 +1824,7 @@ const GlenmossLanterns = (() => {
   }
   function lampRound(w,a,wasInside,home){
     let t=a.task?.job==='relight'?a.task:null;
-    const ordered=a.agent&&a.duty==='light_lantern';
+    const ordered=a.order?.duty==='light_lantern';
     if(!ordered&&(wasInside||!lampTime(w)||w.weather==='Storm'||a.life<3)){
       if(t)a.task=null;
       return false;
@@ -1913,7 +1911,7 @@ const GlenmossSurvival = (() => {
     // No second helping if the emergency meal overtook a supper order.
     // A load, mine shift or escape in progress is independent of the ration.
     if(a.task?.job==='eat')a.task=null;
-    if(a.agent&&a.duty==='eat_supper')completed(w,a,'eat_supper');
+    if(a.order?.duty==='eat_supper')completed(w,a,'eat_supper');
   }
   const supperTask=home=>({job:'eat',x:home?.x??220,label:'Eating supper'});
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
@@ -2061,7 +2059,8 @@ const GlenmossSurvival = (() => {
     a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
     a.inside=false;a.fear=null;a.wait=0;
     if(a.bed)leaveBed(a);
-    delete a.fireTarget;delete a.doused;delete a.napping;delete a.camping;
+    if(a.order){delete a.order.fireTarget;delete a.order.doused}
+    delete a.napping;delete a.camping;
     if(cause!=='wounds'){
       a.downCause=cause;
       memory(w,a,'Collapsed from '+cause+'.','heart');
@@ -2233,7 +2232,7 @@ const GlenmossSurvival = (() => {
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(collapseFromNeeds(w,a))return;
-    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.rested&&a.task.work>=minNap&&a.rest===restMax)
+    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.stayAsleep&&a.task.work>=minNap&&a.rest===restMax)
       completed(w,a,'sleep');
   }
 
@@ -2281,7 +2280,7 @@ const GlenmossConstruction = (() => {
     if(h.build<10)return name+' is still under construction.';
     return name+(id==='repair'?' needs no repairs.':' is already standing.');
   }
-  const matchesSite=(a,id,h)=>a.duty!==id||a.dutyCottage===undefined||h.style+1===a.dutyCottage;
+  const matchesSite=(a,id,h)=>a.order?.duty!==id||a.order.cottage===undefined||h.style+1===a.order.cottage;
   function projectSites(w,id,cottage){
     if(cottage!==undefined){
       const h=cottageByNumber(w,cottage);
@@ -2333,7 +2332,8 @@ const GlenmossConstruction = (() => {
     const repairFirst=repair&&(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst));
     return {hasRuin:ruins.length>0,repairFirst};
   }
-  function projectShortage(w,a,sites=projectSites(w,a.duty,a.dutyCottage)){
+  function projectShortage(w,a,sites=projectSites(w,a.order.duty,a.order.cottage)){
+    const {duty,projectId}=a.order;
     // Credit a pending load only for deciding whether the order can
     // proceed after delivery. The stockpile itself changes on unloading.
     const wood=w.wood>0||a.load==='wood'&&!!a.cargo;
@@ -2345,13 +2345,13 @@ const GlenmossConstruction = (() => {
       const cost=nextSection(h);
       const timber=!!cost.timber&&!wood,iron=!!cost.iron&&!ore;
       if(!timber&&!iron)return;
-      if(!blocked||h.id===a.projectId||
-          blocked.h.id!==a.projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
+      if(!blocked||h.id===projectId||
+          blocked.h.id!==projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
     }
     if(!blocked)return;
     const {h,timber,iron}=blocked;
     const missing=timber&&iron?'timber and iron':timber?'timber':'iron';
-    return 'Cannot '+a.duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
+    return 'Cannot '+duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
   }
   function projectCost(h,job){
     const timber=(job==='repair'?1:10-h.build)-(h.repairTicks===undefined?0:1);
@@ -2421,10 +2421,10 @@ const GlenmossConstruction = (() => {
     b.soakedUntil=w.tick+380;
     recordResponse(w,b,who,'extinguished');
     log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
-    for(const a of w.actors)if(a.agent&&a.fireTarget===b.id){
+    for(const a of w.actors)if(a.order&&a.order.fireTarget===b.id){
       if(a.task?.job==='douse')a.task=null;
-      if(a.doused)completed(w,a,'fight_fire');
-      else delete a.fireTarget; // Order review checks for another fire.
+      if(a.order.doused)completed(w,a,'fight_fire');
+      else delete a.order.fireTarget; // Order review checks for another fire.
     }
   }
   function collapse(w,h,cause,icon='sky'){
@@ -2497,8 +2497,8 @@ const GlenmossConstruction = (() => {
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
   function fireTarget(w,a){
     if(a.life<3)return null;
-    if(a.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.fireTarget&&needsWater(w,b));
-    if(a.duty==='fight_fire'&&a.dutyCottage!==undefined)
+    if(a.order?.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.order.fireTarget&&needsWater(w,b));
+    if(a.order?.duty==='fight_fire'&&a.order.cottage!==undefined)
       return w.houses.find(h=>matchesSite(a,'fight_fire',h)&&needsWater(w,h));
     return nearest(w.houses,a.x,b=>needsWater(w,b))||nearest(w.trees,a.x,b=>needsWater(w,b));
   }
@@ -2513,7 +2513,7 @@ const GlenmossConstruction = (() => {
       if(a.cargo||a.travel!==undefined||a.life<3||a.task?.job==='collect')return false;
       h=fireTarget(w,a);
       if(!h)return false;
-      if(a.agent)a.fireTarget=h.id;
+      if(a.order)a.order.fireTarget=h.id;
       const full=task?.phase==='carry'&&task.work<4;
       task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
       a.wait=0;
@@ -2539,7 +2539,7 @@ const GlenmossConstruction = (() => {
       }
       if(task.work===workTicks.douse){
         h.fire-=30;
-        if(a.agent)a.doused=true;
+        if(a.order)a.order.doused=true;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
           putOut(w,h,a);
@@ -2650,7 +2650,7 @@ const GlenmossFamilies = (() => {
   const {hour,dark,extended,daylightLeft,wet,pick,nearest,stamp,effect,roles,arrivals,safeHome,
     creature,settler,enter,walk,hostile,exhausted,exposed,scorched,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {closeRow,remember,memory,beginStory,chapter,recoverStory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {checkFieldwork,failDuty,completed,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {checkFieldwork,failDuty,completed,mealAvailable,responds}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {enterCottage,woundStatus}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
 
   const rangerRetirementAge=65;
@@ -2833,7 +2833,7 @@ const GlenmossFamilies = (() => {
     if(!g||w.tick<(g.foundAt??g.t)+12||w.court)return;
     if(unsafeService(w,g)){delete w.funeral;return}
     const exposedVillage=!w.houses.some(safeHome);
-    const eligible=w.actors.filter(a=>a.group==='person'&&(!a.agent||a.duty==='attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
+    const eligible=w.actors.filter(a=>a.group==='person'&&responds(a,'attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
       !a.fear&&a.age>=2&&a.travel===undefined&&!a.cargo&&!nearbyFoe(w,a)&&
       (a.agent||!a.napping&&a.rest>restMax*.2&&a.hunger<70)&&
       !(exposedVillage&&['build','repair'].includes(a.task?.job))&&
@@ -2867,7 +2867,7 @@ const GlenmossFamilies = (() => {
     }
     // Include visitors still travelling, hauling goods or taking shelter.
     // This service ends their order even if another grave is pending.
-    for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral')
+    for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral')
       failDuty(p,catalog.attend_funeral.depleted);
     const text='The village gathered to mourn '+f.name+'.';
     remember(w,text,g,'memorial');
@@ -3147,7 +3147,7 @@ const GlenmossCombat = (() => {
     a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
     // A monster can strike after the visitor's turn, before the escape
     // routine has had a chance to see it.
-    if(a.agent&&attacker.group==='monster'&&a.duty==='eat_supper'){
+    if(attacker.group==='monster'&&a.order?.duty==='eat_supper'){
       failDuty(a,'Cannot eat supper while under attack by a '+attacker.kind+'.');
       a.action='Under attack';
     }
@@ -4200,8 +4200,9 @@ const GlenmossEnvironment = (() => {
     // Calendar changes can happen between ticks, even while paused. Stop
     // outdoor work immediately, but a picked basket still belongs to its trip.
     for(const a of w.actors){
-      const reason=a.agent&&winterIssue(a.duty);
-      if(reason&&a.cargo?.duty!==a.duty){
+      const duty=a.order?.duty;
+      const reason=duty&&winterIssue(duty);
+      if(reason&&a.cargo?.duty!==duty){
         failDuty(a,reason);
         if(!a.task&&!a.fear&&!a.down){a.move=false;a.action='Leaving the frozen fields'}
       }
@@ -4458,7 +4459,7 @@ const GlenmossEnvironment = (() => {
     if(!night&&dark(w)){
       pauseFuneral(w);
       // A clock sync can end daylight before the next simulation tick.
-      for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral'){
+      for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral'){
         failDuty(p,funeralIssue(w,p,w.family.graves.findLast(g=>g.pending)));
       }
       // Consolidate a daytime backlog when night falls. Reloading at night
@@ -4481,11 +4482,11 @@ if(typeof module!=='undefined')module.exports=GlenmossEnvironment;
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {orderedSleep,canOrderSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {canOrderSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,needsPass,clearOrder,failDuty,stopUnsafeDuty,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,needsPass,startOrder,failDuty,unsafeDutyReason,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {tunnelIndex,mineTunnels,miningTask}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -4504,7 +4505,7 @@ const GlenmossDuties = (() => {
   // Check existence separately from ownership. An empty site list can
   // never turn into an order for work that might appear in the future.
   function workSites(w,id,a){
-    if(isProject(id))return projectSites(w,id,a?.dutyCottage);
+    if(isProject(id))return projectSites(w,id,a.order.cottage);
     if(id==='light_lantern')return lanterns(w).filter(l=>reachableLamp(w,l));
     if(id==='fight_fire')return [...w.houses,...w.trees].filter(b=>b.fire);
     return matchingSites(w,id,a);
@@ -4568,17 +4569,18 @@ const GlenmossDuties = (() => {
   function reviewRescue(w,a,held){
     // Dispatch owns the claim. Remember an incident even while finishing a
     // delivery so it cannot turn into an order for an unrelated future fall.
+    const {order}=a;
     const {open,claimed}=rescueOptions(w,a);
     if(open.length){
       const reachable=open.find(p=>canReachPatient(w,a,p));
-      a.rescueFor=(reachable||open[0]).kind;
+      order.rescueFor=(reachable||open[0]).kind;
       if(reachable)return;
       if(!w.food&&open.every(p=>p.downCause==='hunger')){
         if(incomingFood(a))return;
-        return unavailable(a,'Cannot treat '+a.rescueFor+' for starvation. The pantry has no food.','Out of supplies');
+        return unavailable(a,'Cannot treat '+order.rescueFor+' for starvation. The pantry has no food.','Out of supplies');
       }
       if(held)return;
-      unavailable(a,a.life<3?'Too injured to perform a rescue.':'No safe rescue route to '+a.rescueFor+'.');
+      unavailable(a,a.life<3?'Too injured to perform a rescue.':'No safe rescue route to '+order.rescueFor+'.');
       return;
     }
     let reason;
@@ -4587,17 +4589,17 @@ const GlenmossDuties = (() => {
       reason=helper.kind+(patient.tendedAt===w.tick?' is already helping ':' is already on the way to help ')+patient.kind+'.';
       log(w,a.kind+' stood down. '+reason,'shield',a);
       w.events[0].conflict=true;
-    }else reason=a.rescueFor?a.rescueFor+' is no longer awaiting rescue.':'Nobody needs rescuing.';
+    }else reason=order.rescueFor?order.rescueFor+' is no longer awaiting rescue.':'Nobody needs rescuing.';
     unavailable(a,reason,claimed?'Rescue covered':'Rescue ended');
   }
   function checkVisitorWork(w,a){
-    const id=a.duty;
-    // After pickup the remaining job is the delivery itself. An idle
-    // visitor also has duty sleep, but has no outstanding request for a bed.
-    if(a.failedDuty||a.cargo?.duty===id)return;
+    const {order}=a;
+    if(!order||a.cargo?.duty===order.duty)return;
+    const {duty:id,cottage}=order;
     if(id==='sleep'){
-      if(orderedSleep(a)&&!w.houses.some(safeHome))
-        unavailable(a,'No safe cottage is available for sleep.',waitingLabel('sleep'));
+      if(!w.houses.some(safeHome))
+        return unavailable(a,'No safe cottage is available for sleep.',waitingLabel('sleep'));
+      order.since??=w.tick;
       return;
     }
     if(id==='attend_funeral'){
@@ -4606,13 +4608,13 @@ const GlenmossDuties = (() => {
       return;
     }
     if(isProject(id)){
-      if(a.task?.job===dutyJobs[id])a.projectId=a.task.id;
-      const site=a.projectId&&w.houses.find(h=>h.id===a.projectId);
+      if(a.task?.job===dutyJobs[id])order.projectId=a.task.id;
+      const site=order.projectId&&w.houses.find(h=>h.id===order.projectId);
       if(site?.fire)return unavailable(a,'Cottage '+(site.style+1)+' caught fire.');
-      if(site&&!suitableSite[id](site))delete a.projectId;
+      if(site&&!suitableSite[id](site))delete order.projectId;
     }
-    if(a.dutyCottage!==undefined){
-      const issue=cottageIssue(w,id,a.dutyCottage);
+    if(cottage!==undefined){
+      const issue=cottageIssue(w,id,cottage);
       if(issue)return unavailable(a,issue,'Worksite unavailable');
     }
     // An earlier trip may supply the new order. Check for work that
@@ -4623,12 +4625,12 @@ const GlenmossDuties = (() => {
     const sites=rule.depleted?workSites(w,id,a):undefined;
     if(sites&&!sites.length){
       const frost=season(w)==='Winter'&&winterIssue(id);
-      if(id==='fight_fire'&&a.workSince===undefined)return unavailable(a,'There are no fires to put out.');
+      if(id==='fight_fire'&&order.since===undefined)return unavailable(a,'There are no fires to put out.');
       if(id==='light_lantern'&&lanterns(w).every(l=>l.lit))return unavailable(a,'All accessible lanterns are already lit.');
       return unavailable(a,frost||rule.depleted);
     }
-    if(sites)a.workSince??=w.tick;
-    if(id==='fight_fire'&&a.life<3&&!a.fireTarget&&!a.down)return unavailable(a,'Too injured to fight a fire.');
+    if(sites)order.since??=w.tick;
+    if(id==='fight_fire'&&a.life<3&&!order.fireTarget&&!a.down)return unavailable(a,'Too injured to fight a fire.');
     const busy=conflict(w,a,sites);
     if(busy){
       const reason=claimText(busy)+'.';
@@ -4699,7 +4701,8 @@ const GlenmossDuties = (() => {
     return {site,duty:t?.cones?'gather_pine_nuts':duty,owner:p.kind,sinceTick:t?.claimedAt??null};
   }
   function conflict(w,a,targets){
-    const id=a.duty;
+    const {order}=a;
+    const {duty:id,cottage}=order;
     if(id==='mine'){
       if(tunnelIndex(a)!==undefined)return;
       const tunnels=mineTunnels(w);
@@ -4709,9 +4712,9 @@ const GlenmossDuties = (() => {
     if(id==='fight_fire'){
       // A worker who has already thrown a bucket shares credit when the
       // final bucket lands. Count only the remaining places for newcomers.
-      if(a.doused||a.task?.job==='douse'||a.down||fireTarget(w,a))return;
-      const fire=targets.find(b=>a.fireTarget?b.id===a.fireTarget:
-        a.dutyCottage===undefined||b.style+1===a.dutyCottage);
+      if(order.doused||a.task?.job==='douse'||a.down||fireTarget(w,a))return;
+      const fire=targets.find(b=>order.fireTarget?b.id===order.fireTarget:
+        cottage===undefined||b.style+1===cottage);
       if(!fire)return;
       const helpers=w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===fire.id);
       if(helpers.length)return {site:fireName(fire),duty:id,owner:helpers.map(p=>p.kind).join(' and ')};
@@ -4736,49 +4739,38 @@ const GlenmossDuties = (() => {
   function reviewVisitorOrders(w){
     // Check after all workers have spent or delivered supplies this tick,
     // before a pending MCP call observes a dropped task as an interruption.
-    for(const a of w.actors)if(a.agent&&!a.dead)checkVisitorWork(w,a);
-  }
-  function changeDuty(a,duty,cottage,reported){
-    clearOrder(a);
-    delete a.activityCode;
-    delete a.vigil;
-    endBedWalk(a);
-    if(a.bed)leaveBed(a);
-    if(duty==='rescue'&&reported.patient)a.rescueFor=reported.patient;
-    if(duty!=='sleep'&&reported.since!==undefined)a.workSince=reported.since;
-    if(a.task?.job==='douse')a.task=null;
-    if(cottage!==undefined)a.dutyCottage=cottage;
-    a.duty=duty;
-    if(duty==='auto')a.style=5;
-  }
-  function requestSleep(w,a,wasIdle){
-    if(orderedSleep(a))return;
-    // Leave a reader or automatic sleeper undisturbed on refusal. A missing
-    // cottage has its own failure, shared with losing a bed mid-order.
-    if(!canOrderSleep(a)&&w.houses.some(safeHome)){
-      const reason='Not tired enough to sleep.';
-      if(wasIdle)a.failedDuty={requestedDuty:'sleep',reason};
-      else{
-        if(!dutyHold(a))a.task=null;
-        unavailable(a,reason);
-      }
-      return;
-    }
-    if(a.bed)leaveBed(a);
-    delete a.rested;
-    a.workSince=w.tick;
+    for(const a of w.actors)if(a.order&&!a.dead)checkVisitorWork(w,a);
   }
   function selectDuty(w,a,duty,cottage,reported={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||cottageIssue(w,duty,cottage))return false;
     delete a.failedDuty;
-    const same=a.duty===duty&&a.dutyCottage===cottage;
-    if(!same)changeDuty(a,duty,cottage,reported);
-    stopUnsafeDuty(w,a);
-    if(!a.failedDuty&&duty==='sleep')requestSleep(w,a,same);
-    if(a.failedDuty)return false;
-    // A reader shares the sleep duty id but has no trip to resume.
-    const continuing=same&&(duty!=='sleep'||a.task?.job==='sleep');
-    if(continuing||dutyHold(a)){
+    const same=a.order?.duty===duty&&a.order.cottage===cottage;
+    const danger=unsafeDutyReason(w,a,duty);
+    const sleepIssue=duty==='sleep'&&!canOrderSleep(a)&&w.houses.some(safeHome)
+      ?'Not tired enough to sleep.':undefined;
+    // Refusing a fresh request never wakes an idle sleeper or moves a reader.
+    if(sleepIssue&&!a.order){
+      a.failedDuty={requestedDuty:duty,reason:danger||sleepIssue};
+      return false;
+    }
+    // An explicit order can take over a nap without losing its destination,
+    // the walking allowance or time already spent asleep.
+    const adoptNap=duty==='sleep'&&!a.order&&a.task?.job==='sleep';
+    if(!same){
+      startOrder(a,duty,cottage,reported);
+      delete a.activityCode;delete a.vigil;
+      if(!adoptNap)endBedWalk(a);
+      if(a.bed)leaveBed(a);
+      if(a.task?.job==='douse')a.task=null;
+      if(duty==='auto')a.style=5;
+    }
+    if(danger){failDuty(a,danger);return false}
+    if(sleepIssue){
+      if(!dutyHold(a))a.task=null;
+      unavailable(a,sleepIssue);
+      return false;
+    }
+    if(same||adoptNap||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;
     }
@@ -4854,7 +4846,7 @@ const GlenmossBehavior = (() => {
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
-  function idleVisitor(w,a,home,bedtime){
+  function restVisitor(w,a,home,bedtime){
     a.wait=0;
     if(!bedtime||!home){
       a.task=null;
@@ -4897,10 +4889,11 @@ const GlenmossBehavior = (() => {
     completed(w,a,'auto');
   }
   function chooseVisitor(w,a){
-    if(a.duty==='guard')return planPatrol(w,a);
+    if(!a.order)return;
+    if(a.order.duty==='guard')return planPatrol(w,a);
     // A missing target is checked at the end of this tick. Leave the
     // worker free for dispatch instead of assigning a stationary watch.
-    a.task=dutyTasks(w,a)[a.duty]??null;
+    a.task=dutyTasks(w,a)[a.order.duty]??null;
   }
   function chooseResident(w,a,home){
     if(a.hunger>60&&mealAvailable(w))return a.task=supperTask(home);
@@ -5008,7 +5001,7 @@ const GlenmossBehavior = (() => {
     if(a.agent)delete a.guardRest;
     if(a.task?.job==='funeral'){
       // The procession assigns a fresh standing position each tick.
-      if(a.duty==='attend_funeral'&&!w.funeral?.spots.includes(a.id))
+      if(a.order?.duty==='attend_funeral'&&!w.funeral?.spots.includes(a.id))
         interrupt(a,dark(w)?'The funeral paused at nightfall.':'The funeral procession became unsafe.');
       a.task=null;
     }
@@ -5021,12 +5014,12 @@ const GlenmossBehavior = (() => {
       if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
-    if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
+    if(a.order?.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.order.fireTarget&&b.fire)){
       if(a.task?.job==='douse')a.task=null;
-      delete a.fireTarget;delete a.doused;
+      delete a.order.fireTarget;delete a.order.doused;
     }
     checkFieldwork(w,a);
-    if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;
+    if(a.agent&&!dutyHold(a))a.style=a.order?.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
     if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
@@ -5041,26 +5034,26 @@ const GlenmossBehavior = (() => {
     const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
     // A visitor can eat or sleep in the cottage reached while fleeing.
     // A pending pickup still takes precedence over a queued order.
-    const bedtime=a.agent&&a.duty==='sleep'&&wantsBed(a);
+    const bedtime=a.agent&&wantsBed(a);
     const indoorOrder=wasInside&&a.agent&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3&&
-      (bedtime||a.duty==='eat_supper'&&mealAvailable(w));
+      (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(retreat&&!indoorOrder){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.
-    if(a.agent&&a.duty==='auto'&&!dutyHold(a))return takeBreak(w,a);
+    if(a.order?.duty==='auto'&&!dutyHold(a))return takeBreak(w,a);
     if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
     if(a.age<18)return residentSleep(w,a,home)||childhood(w,a,home);
     if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
     checkDestination(w,a);
     // Only villagers who were outside this tick can tend a lamp before bed.
     if(!(guard&&foe)){
-      if((a.fireTarget||responds(a,'fight_fire'))&&fightFire(w,a))return;
-      if(a.fireTarget){a.move=false;a.action='Watching the fire';return}
+      if(responds(a,'fight_fire')&&fightFire(w,a))return;
+      if(a.order?.fireTarget){a.move=false;a.action='Watching the fire';return}
       if(!directed&&residentRoutine(w,a,home,wasInside))return;
     }
-    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return idleVisitor(w,a,home,bedtime);
+    if(a.agent&&(!a.order||bedtime)&&!dutyHold(a))return restVisitor(w,a,home,bedtime);
     if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
       if(a.agent)a.guardRest=true;
       a.action='Heading indoors';
@@ -5113,7 +5106,7 @@ const Glenmoss = (() => {
     arrivals,safeHome,cottagePercent,species,animals,monsters,sites,fruitTrees,treeHeight,
     appleX,newNests,creature,settler,enter,pitX,crossbowRange,exhausted,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,closeRow,rollDay,dailySummary,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,minNap,stopUnsafeDuty,dutyHold,reservedMeals,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,minNap,failDuty,unsafeDutyReason,dutyHold,reservedMeals,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {newMine,restoreMine,tunnelIndex,mineTunnels}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanternReduction,monsterPressure,lanterns,lampReport,lastLantern,initLanterns,burnDuration,
     burnWicks,lampTime,reachableLamp}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
@@ -5145,7 +5138,7 @@ const Glenmoss = (() => {
     // Set aside the patrol seed before the walk in. Wildlife and weather
     // can advance the world's random stream between an estimate and a job.
     a.route=newRoute(w,a);
-    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,duty:'sleep',dutyTicks:0,
+    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
     if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
@@ -5215,11 +5208,31 @@ const Glenmoss = (() => {
       for(const p of group??[])update(p.story?.entries);
     }
   }
+  function restoreVisitor(a){
+    a.dutyTicks??=0;
+    if(!a.duty)return;
+    // Before 1.60 the actor carried the duty and its bookkeeping in
+    // separate fields. An idle visitor also had duty "sleep", but no
+    // start tick or client request. Never turn that into an assignment.
+    if(a.rested)a.stayAsleep=true;
+    if(a.duty!=='sleep'||a.order||a.workSince!==undefined){
+      a.order??={};
+      a.order.duty??=a.duty;
+      if(a.dutyCottage!==undefined)a.order.cottage=a.dutyCottage;
+      if(a.workSince!==undefined)a.order.since=a.workSince;
+      for(const key of ['projectId','rescueFor','fireTarget','doused']){
+        if(a[key]!==undefined)a.order[key]=a[key];
+      }
+    }
+    delete a.duty;delete a.dutyCottage;delete a.workSince;delete a.rested;
+    delete a.projectId;delete a.rescueFor;delete a.fireTarget;delete a.doused;
+    delete a.ticket;delete a.conflict;
+  }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
-    for(const p of w.actors)if(p.agent)p.dutyTicks??=0;
+    for(const p of w.actors)if(p.agent)restoreVisitor(p);
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
     }
@@ -5307,7 +5320,7 @@ const Glenmoss = (() => {
     if(!w.daily)rollDay(w);
     const night=dark(w),before=season(w);w.tick++;
     if(day(w)!==w.daily.day)rollDay(w);
-    for(const p of w.actors)if(p.order)p.order.elapsedMs+=step*1000/w.speed;
+    for(const p of w.actors)if(p.order?.estimate!==undefined)p.order.elapsedMs+=step*1000/w.speed;
     transitionSeason(w,before);
     w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
     w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
@@ -5336,7 +5349,10 @@ const Glenmoss = (() => {
         const previousTask=a.task;
         worker(w,a);
         if(a.agent&&doingDuty(a,previousTask))a.dutyTicks++;
-        if(a.agent&&(a.duty!=='sleep'||a.order))stopUnsafeDuty(w,a);
+        if(a.order){
+          const reason=unsafeDutyReason(w,a,a.order.duty);
+          if(reason)failDuty(a,reason);
+        }
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);
       }
@@ -5428,7 +5444,7 @@ const GlenmossFrames=(()=>{
   function visitorCaption(a){
     if(!a.agent)return;
     const visible=!a.inside&&!a.down;
-    const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
+    const rule=catalog[a.order?.duty];
     if(!a.speech&&(!visible||!rule))return;
     return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
       progressRequested:a.order?.progressRequested,clientWaiting:a.order?.clientWaiting,waitReason:a.order?.waitReason,
@@ -9837,7 +9853,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       }
       const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
       if(ready&&conflict)note(conflict.msg,4200);
-      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
+      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.order?.duty===p.order?.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
         a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
         a.order?.waitReason===p.order?.waitReason)))

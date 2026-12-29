@@ -60,7 +60,7 @@ const GlenmossFrames=(()=>{
   function visitorCaption(a){
     if(!a.agent)return;
     const visible=!a.inside&&!a.down;
-    const rule=a.duty==='sleep'&&!a.order?undefined:catalog[a.duty];
+    const rule=catalog[a.order?.duty];
     if(!a.speech&&(!visible||!rule))return;
     return {duty:rule?.shortLabel||rule?.label||'Idle',activity:a.action,
       progressRequested:a.order?.progressRequested,clientWaiting:a.order?.clientWaiting,waitReason:a.order?.waitReason,

@@ -298,7 +298,7 @@
       }
       const conflict=fresh.events.slice(0,Math.max(0,fresh.eventSerial-(w.eventSerial||0))).find(e=>e.conflict);
       if(ready&&conflict)note(conflict.msg,4200);
-      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.duty===p.duty&&
+      if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.order?.duty===p.order?.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
         a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
         a.order?.waitReason===p.order?.waitReason)))

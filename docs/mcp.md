@@ -119,7 +119,9 @@ In the bubble and **Journal → Village**, chat text matches its teal chat icon 
 
 Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 216 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age because a single patrol leaves the village ranger’s permanent post open to residents.
 
-New visitors start idle. **Each order covers one job.** Afterward, the villager returns to `sleep` and waits for a new order. To repeat a job, select it again after completion.
+New visitors start idle. **Each order covers one job.** Afterward the visitor returns to their idle routine. To repeat a job, select it again after completion.
+
+For compatibility, `villager.duty` and `assignment.id` still show `sleep` when there is no assignment. An idle reader and a visitor sleeping after an order can both have that value. Read `villager.activity`, `villager.task` and `villager.sleeping` for what is happening now. An assignment can also be queued while the visitor finishes a delivery from an earlier order.
 
 While you’re outside and on your feet, an assigned duty opens a dark bubble even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. The **Names and activities** setting can stay off.
 

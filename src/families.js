@@ -6,7 +6,7 @@ const GlenmossFamilies = (() => {
   const {hour,dark,extended,daylightLeft,wet,pick,nearest,stamp,effect,roles,arrivals,safeHome,
     creature,settler,enter,walk,hostile,exhausted,exposed,scorched,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {closeRow,remember,memory,beginStory,chapter,recoverStory}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {checkFieldwork,failDuty,completed,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {checkFieldwork,failDuty,completed,mealAvailable,responds}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {enterCottage,woundStatus}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
 
   const rangerRetirementAge=65;
@@ -189,7 +189,7 @@ const GlenmossFamilies = (() => {
     if(!g||w.tick<(g.foundAt??g.t)+12||w.court)return;
     if(unsafeService(w,g)){delete w.funeral;return}
     const exposedVillage=!w.houses.some(safeHome);
-    const eligible=w.actors.filter(a=>a.group==='person'&&(!a.agent||a.duty==='attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
+    const eligible=w.actors.filter(a=>a.group==='person'&&responds(a,'attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
       !a.fear&&a.age>=2&&a.travel===undefined&&!a.cargo&&!nearbyFoe(w,a)&&
       (a.agent||!a.napping&&a.rest>restMax*.2&&a.hunger<70)&&
       !(exposedVillage&&['build','repair'].includes(a.task?.job))&&
@@ -223,7 +223,7 @@ const GlenmossFamilies = (() => {
     }
     // Include visitors still travelling, hauling goods or taking shelter.
     // This service ends their order even if another grave is pending.
-    for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral')
+    for(const p of w.actors)if(!p.dead&&p.order?.duty==='attend_funeral')
       failDuty(p,catalog.attend_funeral.depleted);
     const text='The village gathered to mourn '+f.name+'.';
     remember(w,text,g,'memorial');

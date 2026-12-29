@@ -11,7 +11,7 @@ const {observeOrder}=require('../src/orders');
 // or progress token. A session notification can still report its completion.
 function watchDuty(w,a,request,reply){
   const {requestId,signal,notify}=request||{};
-  const requestedDuty=a.duty,start=performance.now();
+  const requestedDuty=a.order.duty,start=performance.now();
   const elapsed=()=>performance.now()-start;
   let finished=false;
   const observe=observeOrder(w,a,!request);

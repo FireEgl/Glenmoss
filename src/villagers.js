@@ -1,5 +1,6 @@
-/* What a villager is doing, what order owns the work, and their physical
-   condition can all change independently. Display text is never a job id. */
+/* A visitor's order is the client's assignment, absent when idle. The
+   task is the physical work under way, which can outlast the order or
+   pause during danger. An action is display text, never a decision input. */
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
@@ -7,14 +8,12 @@ const GlenmossVillagers=(()=>{
 
   const defending=a=>a.activityCode==='defend';
   const aiming=a=>defending(a)||a.activityCode==='reposition';
-  // Idle sleep uses the same task as a requested nap. Only an explicit
-  // order has a start tick, which is cleared when the nap reaches full rest.
-  const orderedSleep=a=>a.duty==='sleep'&&a.workSince!==undefined;
-  const canOrderSleep=a=>orderedSleep(a)||unassistedRest(a)<restMax*catalog.sleep.restBelow;
+  const canOrderSleep=a=>a.order?.duty==='sleep'||unassistedRest(a)<restMax*catalog.sleep.restBelow;
   // The idle threshold starts a nap. Finish it even after crossing back
   // above half rest. Only an explicit order keeps the visitor in bed at full.
   function wantsBed(a){
-    if(orderedSleep(a)||a.rested)return true;
+    if(a.order)return a.order.duty==='sleep';
+    if(a.stayAsleep)return true;
     if(a.task?.job==='sleep')return a.rest<restMax;
     return unassistedRest(a)<restMax*catalog.sleep.idleBelow;
   }
@@ -25,8 +24,7 @@ const GlenmossVillagers=(()=>{
     if(defending(a))return true;
     const task=a.task||previousTask;
     if(!task||task.blockedBy||task.job==='watch')return false;
-    // Automatic rest looks like an ordered nap, even after it fills the bar.
-    return task.job!=='sleep'||!!a.order;
+    return task.job!=='sleep'||a.order?.duty==='sleep';
   }
   const onShift=a=>a.task?.job==='mine'&&a.task.phase!=='approach';
   // A load (or a miner below ground) belongs to the old order even if
@@ -36,15 +34,16 @@ const GlenmossVillagers=(()=>{
     const task=a.task;
     if(!task)return;
     if(task.job==='deliver')return a.cargo?.duty===id?task:undefined;
-    if(task.job===dutyJobs[id]&&(a.duty===id||onShift(a)))return task;
+    if(task.job===dutyJobs[id]&&(a.order?.duty===id||onShift(a)))return task;
   }
-  function dutyHold(a,duty=a.duty){
+  function dutyHold(a,duty=a.order?.duty){
     if(a.down||a.cargo||a.depth||onShift(a)||a.task?.job==='collect')return true;
     if(!a.fear)return false;
     if(a.fear.friendly)return true;
     // Healthy guards can fight. People can eat or sleep under cover.
     if(duty==='guard')return a.life<guardRecovery;
-    return !a.inside||duty!=='sleep'&&duty!=='eat_supper';
+    const indoors=!duty||duty==='sleep'||duty==='eat_supper';
+    return !a.inside||!indoors;
   }
   function condition(a){
     if(a.dead)return 'dead';
@@ -61,8 +60,8 @@ const GlenmossVillagers=(()=>{
     const task=taskFor(a,id);
     // Fighting suspends the patrol task but is still active guard work.
     // Keep using the preview of the remaining patrol leg for its estimate.
-    const combat=id==='guard'&&a.duty===id&&defending(a);
-    const active=!!task&&(id!=='sleep'||orderedSleep(a))||combat;
+    const combat=id==='guard'&&a.order?.duty===id&&defending(a);
+    const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
     const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||
@@ -71,6 +70,6 @@ const GlenmossVillagers=(()=>{
   }
 
   return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,
-    orderedSleep,canOrderSleep,wantsBed,assignmentState};
+    canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

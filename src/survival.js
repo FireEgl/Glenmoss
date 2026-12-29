@@ -30,7 +30,7 @@ const GlenmossSurvival = (() => {
     // No second helping if the emergency meal overtook a supper order.
     // A load, mine shift or escape in progress is independent of the ration.
     if(a.task?.job==='eat')a.task=null;
-    if(a.agent&&a.duty==='eat_supper')completed(w,a,'eat_supper');
+    if(a.order?.duty==='eat_supper')completed(w,a,'eat_supper');
   }
   const supperTask=home=>({job:'eat',x:home?.x??220,label:'Eating supper'});
   const sleepTask=h=>({job:'sleep',x:h.x,label:'Heading to cottage '+(h.style+1)+' to sleep'});
@@ -178,7 +178,8 @@ const GlenmossSurvival = (() => {
     a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
     a.inside=false;a.fear=null;a.wait=0;
     if(a.bed)leaveBed(a);
-    delete a.fireTarget;delete a.doused;delete a.napping;delete a.camping;
+    if(a.order){delete a.order.fireTarget;delete a.order.doused}
+    delete a.napping;delete a.camping;
     if(cause!=='wounds'){
       a.downCause=cause;
       memory(w,a,'Collapsed from '+cause+'.','heart');
@@ -350,7 +351,7 @@ const GlenmossSurvival = (() => {
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(collapseFromNeeds(w,a))return;
-    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.rested&&a.task.work>=minNap&&a.rest===restMax)
+    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.stayAsleep&&a.task.work>=minNap&&a.rest===restMax)
       completed(w,a,'sleep');
   }
 

@@ -378,7 +378,7 @@ for(const agent of [false,true]){
       assert.equal(a.story.rescues,0);
       if(agent){
         assert.deepEqual(a.completedCycles,{});
-        assert.equal(a.duty,'harvest');
+        assert.equal(a.order?.duty,'harvest');
       }
     }
   });
@@ -568,5 +568,5 @@ test('existing saves keep their rest percentage and a full refill still takes 72
   v.tick(w);
   assert.equal(a.rest,v.restMax);
   assert.equal(a.completedCycles.sleep,1);
-  assert.ok(a.inside&&a.duty==='sleep');
+  assert.ok(a.inside&&!a.order);
 });

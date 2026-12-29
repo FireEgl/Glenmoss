@@ -3,6 +3,7 @@ const {randomUUID,timingSafeEqual}=require('node:crypto');
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const {isInitializeRequest}=require('@modelcontextprotocol/sdk/types.js');
 const {villageSession}=require('./tools');
+const {viewerActor}=require('./visitor');
 const {onTick}=require('../src/world');
 const reconnectMs=300_000;
 
@@ -136,12 +137,13 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
   // Keep real-time connection data out of the simulation, saves and MCP
   // replies. The viewer only needs seconds left, even on a paused clock.
   handle.snapshot=w=>{
-    if(!departures.size)return w;
+    if(!w.actors.some(a=>a.agent))return w;
     const now=performance.now();
     return {...w,actors:w.actors.map(a=>{
-      const grace=departures.get(a);
-      if(!grace)return a;
-      return {...a,reconnectSeconds:Math.ceil(Math.max(0,grace.until-now)/1000)};
+      if(!a.agent)return a;
+      const visitor=viewerActor(a),grace=departures.get(a);
+      if(grace)visitor.reconnectSeconds=Math.ceil(Math.max(0,grace.until-now)/1000);
+      return visitor;
     })};
   };
   return handle;

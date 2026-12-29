@@ -17,7 +17,7 @@ const GlenmossBehavior = (() => {
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
-  function idleVisitor(w,a,home,bedtime){
+  function restVisitor(w,a,home,bedtime){
     a.wait=0;
     if(!bedtime||!home){
       a.task=null;
@@ -60,10 +60,11 @@ const GlenmossBehavior = (() => {
     completed(w,a,'auto');
   }
   function chooseVisitor(w,a){
-    if(a.duty==='guard')return planPatrol(w,a);
+    if(!a.order)return;
+    if(a.order.duty==='guard')return planPatrol(w,a);
     // A missing target is checked at the end of this tick. Leave the
     // worker free for dispatch instead of assigning a stationary watch.
-    a.task=dutyTasks(w,a)[a.duty]??null;
+    a.task=dutyTasks(w,a)[a.order.duty]??null;
   }
   function chooseResident(w,a,home){
     if(a.hunger>60&&mealAvailable(w))return a.task=supperTask(home);
@@ -171,7 +172,7 @@ const GlenmossBehavior = (() => {
     if(a.agent)delete a.guardRest;
     if(a.task?.job==='funeral'){
       // The procession assigns a fresh standing position each tick.
-      if(a.duty==='attend_funeral'&&!w.funeral?.spots.includes(a.id))
+      if(a.order?.duty==='attend_funeral'&&!w.funeral?.spots.includes(a.id))
         interrupt(a,dark(w)?'The funeral paused at nightfall.':'The funeral procession became unsafe.');
       a.task=null;
     }
@@ -184,12 +185,12 @@ const GlenmossBehavior = (() => {
       if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
-    if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
+    if(a.order?.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.order.fireTarget&&b.fire)){
       if(a.task?.job==='douse')a.task=null;
-      delete a.fireTarget;delete a.doused;
+      delete a.order.fireTarget;delete a.order.doused;
     }
     checkFieldwork(w,a);
-    if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;
+    if(a.agent&&!dutyHold(a))a.style=a.order?.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
     if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
@@ -204,26 +205,26 @@ const GlenmossBehavior = (() => {
     const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
     // A visitor can eat or sleep in the cottage reached while fleeing.
     // A pending pickup still takes precedence over a queued order.
-    const bedtime=a.agent&&a.duty==='sleep'&&wantsBed(a);
+    const bedtime=a.agent&&wantsBed(a);
     const indoorOrder=wasInside&&a.agent&&a.task?.job!=='collect'&&home&&Math.abs(home.x-a.x)<=3&&
-      (bedtime||a.duty==='eat_supper'&&mealAvailable(w));
+      (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(retreat&&!indoorOrder){
       if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
     }else a.fear=null;
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.
-    if(a.agent&&a.duty==='auto'&&!dutyHold(a))return takeBreak(w,a);
+    if(a.order?.duty==='auto'&&!dutyHold(a))return takeBreak(w,a);
     if(w.funeral&&!foe&&a.task?.job!=='rescue'&&attendFuneral(w,a))return;
     if(a.age<18)return residentSleep(w,a,home)||childhood(w,a,home);
     if(a.task?.job==='rescue'&&!foe&&helpUp(w,a))return;
     checkDestination(w,a);
     // Only villagers who were outside this tick can tend a lamp before bed.
     if(!(guard&&foe)){
-      if((a.fireTarget||responds(a,'fight_fire'))&&fightFire(w,a))return;
-      if(a.fireTarget){a.move=false;a.action='Watching the fire';return}
+      if(responds(a,'fight_fire')&&fightFire(w,a))return;
+      if(a.order?.fireTarget){a.move=false;a.action='Watching the fire';return}
       if(!directed&&residentRoutine(w,a,home,wasInside))return;
     }
-    if(a.agent&&a.duty==='sleep'&&!dutyHold(a))return idleVisitor(w,a,home,bedtime);
+    if(a.agent&&(!a.order||bedtime)&&!dutyHold(a))return restVisitor(w,a,home,bedtime);
     if(((!guard&&shelter)||(guard&&a.life<3&&!foe))&&home){
       if(a.agent)a.guardRest=true;
       a.action='Heading indoors';

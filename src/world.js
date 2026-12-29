@@ -8,7 +8,7 @@ const Glenmoss = (() => {
     arrivals,safeHome,cottagePercent,species,animals,monsters,sites,fruitTrees,treeHeight,
     appleX,newNests,creature,settler,enter,pitX,crossbowRange,exhausted,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,closeRow,rollDay,dailySummary,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,minNap,stopUnsafeDuty,dutyHold,reservedMeals,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,minNap,failDuty,unsafeDutyReason,dutyHold,reservedMeals,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {newMine,restoreMine,tunnelIndex,mineTunnels}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanternReduction,monsterPressure,lanterns,lampReport,lastLantern,initLanterns,burnDuration,
     burnWicks,lampTime,reachableLamp}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
@@ -40,7 +40,7 @@ const Glenmoss = (() => {
     // Set aside the patrol seed before the walk in. Wildlife and weather
     // can advance the world's random stream between an estimate and a job.
     a.route=newRoute(w,a);
-    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,duty:'sleep',dutyTicks:0,
+    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
     if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
@@ -110,11 +110,31 @@ const Glenmoss = (() => {
       for(const p of group??[])update(p.story?.entries);
     }
   }
+  function restoreVisitor(a){
+    a.dutyTicks??=0;
+    if(!a.duty)return;
+    // Before 1.60 the actor carried the duty and its bookkeeping in
+    // separate fields. An idle visitor also had duty "sleep", but no
+    // start tick or client request. Never turn that into an assignment.
+    if(a.rested)a.stayAsleep=true;
+    if(a.duty!=='sleep'||a.order||a.workSince!==undefined){
+      a.order??={};
+      a.order.duty??=a.duty;
+      if(a.dutyCottage!==undefined)a.order.cottage=a.dutyCottage;
+      if(a.workSince!==undefined)a.order.since=a.workSince;
+      for(const key of ['projectId','rescueFor','fireTarget','doused']){
+        if(a[key]!==undefined)a.order[key]=a[key];
+      }
+    }
+    delete a.duty;delete a.dutyCottage;delete a.workSince;delete a.rested;
+    delete a.projectId;delete a.rescueFor;delete a.fireTarget;delete a.doused;
+    delete a.ticket;delete a.conflict;
+  }
   function restore(w,now){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
-    for(const p of w.actors)if(p.agent)p.dutyTicks??=0;
+    for(const p of w.actors)if(p.agent)restoreVisitor(p);
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
     }
@@ -202,7 +222,7 @@ const Glenmoss = (() => {
     if(!w.daily)rollDay(w);
     const night=dark(w),before=season(w);w.tick++;
     if(day(w)!==w.daily.day)rollDay(w);
-    for(const p of w.actors)if(p.order)p.order.elapsedMs+=step*1000/w.speed;
+    for(const p of w.actors)if(p.order?.estimate!==undefined)p.order.elapsedMs+=step*1000/w.speed;
     transitionSeason(w,before);
     w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
     w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
@@ -231,7 +251,10 @@ const Glenmoss = (() => {
         const previousTask=a.task;
         worker(w,a);
         if(a.agent&&doingDuty(a,previousTask))a.dutyTicks++;
-        if(a.agent&&(a.duty!=='sleep'||a.order))stopUnsafeDuty(w,a);
+        if(a.order){
+          const reason=unsafeDutyReason(w,a,a.order.duty);
+          if(reason)failDuty(a,reason);
+        }
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);
       }

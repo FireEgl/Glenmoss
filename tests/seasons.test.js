@@ -178,7 +178,7 @@ test('the first winter tick kills standing crops, releases claims and leaves the
   assert.ok(w.crops.every(c=>c.growth===0));
   assert.ok(w.trees.every(t=>!t.fruit&&!t.windfall));
   assert.ok(!farmer.cargo&&!a.cargo);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.match(a.failedDuty.reason,/winter.*apples/i);
   assert.equal(v.workClaim(w,a),undefined);
   assert.equal(w.stats.harvests,0);
@@ -192,7 +192,7 @@ test('the first winter tick kills standing crops, releases claims and leaves the
   w.actors=[a];a.x=plot.x;
   assert.equal(v.selectDuty(w,a,'plant'),false);
   run(w,80);
-  assert.equal(a.duty,'sleep');
+  assert.equal(a.order,undefined);
   assert.ok(w.crops.every(c=>c.growth===0));
   v.setSeasonMode(w,'north',local(3));
   assert.equal(v.resources(w).fields.empty,16);

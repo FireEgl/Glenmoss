@@ -187,7 +187,7 @@ function watchAlerts(w,visitor,onAlert){
   // A warning or message can arrive while the client is deciding what to
   // do. Check again at order time, giving outstanding dangers priority.
   function unreadReason(afterDispatch=false){
-    const {duty,inside}=visitor;
+    const {inside}=visitor,duty=visitor.order?.duty;
     // Give new incidents priority over simultaneous reminders. Clients
     // without logging support also get reminders during unrelated work.
     const pending=new Set(unseen.keys());

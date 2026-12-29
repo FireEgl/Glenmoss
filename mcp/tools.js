@@ -4,7 +4,7 @@ const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
 const {matchingSites}=require('../src/duties');
-const {condition,sleeping}=require('../src/villagers');
+const {reportedDuty,status}=require('./visitor');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
 const needs=require('./needs');
@@ -138,22 +138,6 @@ function events(w,{after,limit=6,category='all'}={}){
   return {events:page,nextAfter:kept.length>limit?page.at(-1).id:last,
     ...(after!==undefined&&after<last-w.events.length?{truncated:true}:{})};
 }
-function status(a,w){
-  if(!a)return {state:'not_logged_in'};
-  if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
-  return {name:a.kind,age:a.age,state:condition(a),
-    ...(a.down?{cause:a.downCause||'wounds',...v.rescueTimers(a,w.speed)}:{}),
-    lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
-    duty:a.duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
-    ...needs(w,a),
-    idle:a.duty==='sleep'&&!v.dutyHold(a),
-    sleeping:sleeping(w,a),
-    lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
-    health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,
-    carrying:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
-    delivered:{food:a.delivered.food,wheat:a.delivered.grain,timber:a.delivered.wood,iron:a.delivered.ore},
-    cottagesCompleted:a.story.homes,repairs:a.story.repairs,rescues:a.story.rescues,monstersSlain:a.story.kills};
-}
 // A transport owns at most one visit. A new login can take over only a
 // disconnected visit, after the HTTP endpoint has checked local access.
 function villageSession(getWorld,departures){
@@ -229,8 +213,7 @@ function createVisit(server,getWorld){
   // each explicit order once, only to its own session, on completion or failure.
   const background=new Map();
   function notifyOnCompletion(w){
-    const {duty,dutyCottage:cottage}=visitor;
-    if(duty==='sleep'&&visitor.rested&&visitor.inside&&visitor.rest===v.restMax)return;
+    const {duty,cottage}=visitor.order;
     const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason,conflict})=>{
       background.delete(duty);
       if(!completedDuty&&outcome!=='failed')return;
@@ -280,14 +263,14 @@ function createVisit(server,getWorld){
       offered.clear();
       if(visitor&&!visitor.dead){
         for(const id of ['weed','water']){
-          if(visitor.duty===id||resources&&(id==='weed'||!resources.fields.dry))continue;
+          if(visitor.order?.duty===id||resources&&(id==='weed'||!resources.fields.dry))continue;
           if(matchingSites(w,id).length)offered.set(id,w.tick);
         }
       }
       if(resources)return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
       return result({duties:duties(w,visitor)});
     }
-    const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,visitor.duty)[0]:undefined;
+    const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,reportedDuty(visitor))[0]:undefined;
     if(name==='get_status')return waitForAlert(args,request,()=>
       result({assignment:assignment(),lastFailure:visitor?.failedDuty}));
     if(name==='logout'){
@@ -341,34 +324,30 @@ function createVisit(server,getWorld){
     const selected=assignment();
     if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
     const wait=args.wait!==false;
-    if(!visitor.rested||visitor.rest<v.restMax){
-      visitor.order??={estimate:selected.estimatedSeconds,elapsedMs:0};
-      // The token belongs to the request. Its use stays visible on the
-      // order even when the client stops waiting for this cycle.
-      visitor.order.progressRequested=wait&&!!request.notify;
-      visitor.order.clientWaiting=wait;
-      visitor.order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
-      const changed=visitor.order.reason!==args.reason;
-      visitor.order.reason=args.reason;
-      if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:visitor.duty,
-        cottage:visitor.dutyCottage,reason:args.reason});
-    }
+    const {order}=visitor;
+    order.estimate??=selected.estimatedSeconds;
+    order.elapsedMs??=0;
+    // A retry attaches a new wait to the same order and estimate.
+    order.progressRequested=wait&&!!request.notify;
+    order.clientWaiting=wait;
+    order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
+    const changed=order.reason!==args.reason;
+    order.reason=args.reason;
+    if(changed&&args.reason)shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,
+      cottage:order.cottage,reason:args.reason});
     if(!wait){
       notifyOnCompletion(w);
       return result({assignment:selected});
     }
     return new Promise(resolve=>{
-      const order=visitor.order;
       pending=watchDuty(w,visitor,request,report=>{
         pending=null;
-        if(order){
-          order.clientWaiting=false;
-          order.waitReason=report.reason??waitExplanations[report.outcome];
-        }
+        order.clientWaiting=false;
+        order.waitReason=report.reason??waitExplanations[report.outcome];
         // A reassigned order can still owe a delivery. The check after
         // selectDuty keeps that watch only while its trip is in progress.
-        if(report.outcome==='in_progress'||report.outcome==='reassigned'||report.outcome==='disconnected'||
-           visitor.duty===report.requestedDuty&&['interrupted','wounded','incapacitated'].includes(report.outcome))
+        if(visitor.order===order&&['in_progress','reassigned','disconnected',
+          'interrupted','wounded','incapacitated'].includes(report.outcome))
           notifyOnCompletion(w);
         // The SDK suppresses the response to a cancelled request, so there
         // will be no final event to close the HTTP response stream for us.

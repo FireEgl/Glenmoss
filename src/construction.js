@@ -34,7 +34,7 @@ const GlenmossConstruction = (() => {
     if(h.build<10)return name+' is still under construction.';
     return name+(id==='repair'?' needs no repairs.':' is already standing.');
   }
-  const matchesSite=(a,id,h)=>a.duty!==id||a.dutyCottage===undefined||h.style+1===a.dutyCottage;
+  const matchesSite=(a,id,h)=>a.order?.duty!==id||a.order.cottage===undefined||h.style+1===a.order.cottage;
   function projectSites(w,id,cottage){
     if(cottage!==undefined){
       const h=cottageByNumber(w,cottage);
@@ -86,7 +86,8 @@ const GlenmossConstruction = (() => {
     const repairFirst=repair&&(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst));
     return {hasRuin:ruins.length>0,repairFirst};
   }
-  function projectShortage(w,a,sites=projectSites(w,a.duty,a.dutyCottage)){
+  function projectShortage(w,a,sites=projectSites(w,a.order.duty,a.order.cottage)){
+    const {duty,projectId}=a.order;
     // Credit a pending load only for deciding whether the order can
     // proceed after delivery. The stockpile itself changes on unloading.
     const wood=w.wood>0||a.load==='wood'&&!!a.cargo;
@@ -98,13 +99,13 @@ const GlenmossConstruction = (() => {
       const cost=nextSection(h);
       const timber=!!cost.timber&&!wood,iron=!!cost.iron&&!ore;
       if(!timber&&!iron)return;
-      if(!blocked||h.id===a.projectId||
-          blocked.h.id!==a.projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
+      if(!blocked||h.id===projectId||
+          blocked.h.id!==projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
     }
     if(!blocked)return;
     const {h,timber,iron}=blocked;
     const missing=timber&&iron?'timber and iron':timber?'timber':'iron';
-    return 'Cannot '+a.duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
+    return 'Cannot '+duty+' cottage '+(h.style+1)+'. Missing '+missing+' for the next step.';
   }
   function projectCost(h,job){
     const timber=(job==='repair'?1:10-h.build)-(h.repairTicks===undefined?0:1);
@@ -174,10 +175,10 @@ const GlenmossConstruction = (() => {
     b.soakedUntil=w.tick+380;
     recordResponse(w,b,who,'extinguished');
     log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
-    for(const a of w.actors)if(a.agent&&a.fireTarget===b.id){
+    for(const a of w.actors)if(a.order&&a.order.fireTarget===b.id){
       if(a.task?.job==='douse')a.task=null;
-      if(a.doused)completed(w,a,'fight_fire');
-      else delete a.fireTarget; // Order review checks for another fire.
+      if(a.order.doused)completed(w,a,'fight_fire');
+      else delete a.order.fireTarget; // Order review checks for another fire.
     }
   }
   function collapse(w,h,cause,icon='sky'){
@@ -250,8 +251,8 @@ const GlenmossConstruction = (() => {
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
   function fireTarget(w,a){
     if(a.life<3)return null;
-    if(a.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.fireTarget&&needsWater(w,b));
-    if(a.duty==='fight_fire'&&a.dutyCottage!==undefined)
+    if(a.order?.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.order.fireTarget&&needsWater(w,b));
+    if(a.order?.duty==='fight_fire'&&a.order.cottage!==undefined)
       return w.houses.find(h=>matchesSite(a,'fight_fire',h)&&needsWater(w,h));
     return nearest(w.houses,a.x,b=>needsWater(w,b))||nearest(w.trees,a.x,b=>needsWater(w,b));
   }
@@ -266,7 +267,7 @@ const GlenmossConstruction = (() => {
       if(a.cargo||a.travel!==undefined||a.life<3||a.task?.job==='collect')return false;
       h=fireTarget(w,a);
       if(!h)return false;
-      if(a.agent)a.fireTarget=h.id;
+      if(a.order)a.order.fireTarget=h.id;
       const full=task?.phase==='carry'&&task.work<4;
       task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
       a.wait=0;
@@ -292,7 +293,7 @@ const GlenmossConstruction = (() => {
       }
       if(task.work===workTicks.douse){
         h.fire-=30;
-        if(a.agent)a.doused=true;
+        if(a.order)a.order.doused=true;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
           putOut(w,h,a);
