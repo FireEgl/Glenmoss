@@ -256,6 +256,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scores :is(th,td){border-top:1px solid #d5e3ff1a}
 #scores button{display:block;width:100%;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
 #scores td:nth-child(6){color:var(--gold);font-weight:750}
+#scores [data-trend] svg{width:1em;height:1em;vertical-align:-.13em;stroke-width:3.5;margin-left:2px}
+#scores [data-trend=""] svg{visibility:hidden}
+#scores [data-trend="rising"] svg{color:#6bec94}
+#scores [data-trend="falling"] svg{color:#ff7979;transform:rotate(180deg)}
 #scores td:last-child{color:#d0daf1;font-size:.92em}
 #scores td:last-child svg{display:none}
 #scores td.disconnected{color:#ffb45e;font-weight:750;cursor:help}

@@ -98,6 +98,7 @@ The Node.js viewer shows each logged-in visitor in login order. Select a name to
 - **Online** uses the same simulation time as `survivedSeconds`, rounded to the nearest whole minute. A new login after logout starts a new score.
 - An amber crossed-out signal replaces those minutes with the **real seconds left to reconnect** when the last stream drops unexpectedly. Hover for the visit length. The countdown continues while paused and ignores playback speed. Reconnecting the same session restores the minutes in place.
 - **Efficiency** is the percentage of ticks since login spent doing duties. For example, 45 seconds of duty time in a 90-second visit shows **50%** and **2m**. Rounding the minutes never changes the percentage.
+- A green **↑** means efficiency is rising and a red **↓** means it is falling. The arrow follows the latest simulation tick, even when the rounded percentage stays the same. It disappears while paused or when efficiency holds steady at exactly 0% or 100%.
 - Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. For ordered sleep, this includes the walk to bed and ends at full rest. Idle reading, automatic trips to bed and automatic sleep earn no duty time. The initial walk into the valley, failed selections, fleeing, hiding and time spent down are also excluded.
 - **HP** is health out of 10. **Hunger** and **Exhaustion** increase toward 100%. Coral marks HP at 3 or below or either need at 80% or above.
 

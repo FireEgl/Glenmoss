@@ -54,16 +54,16 @@ test('visitor scores use time since login and ordinary rest, independent of the 
   const w=sim.create(11,{visitorsOnly:true});
   w.tick=8400;w.speed=10;
   const a=sim.joinVillage(w,'Mara');
-  assert.deepEqual(visitorScore(w,a),{health:10,hunger:0,exhaustion:0,minutes:0,efficiency:0});
+  assert.deepEqual(visitorScore(w,a),{health:10,hunger:0,exhaustion:0,minutes:0,efficiency:0,trend:''});
   w.tick+=899;
   assert.equal(visitorScore(w,a).minutes,1);
   w.tick++;
   Object.assign(a,{dutyTicks:300,life:7.26,hunger:99.99,bedWalk:{unassisted:sim.restMax/4}});
-  const score={health:7.3,hunger:99,exhaustion:75,minutes:2,efficiency:33};
+  const score={health:7.3,hunger:99,exhaustion:75,minutes:2,efficiency:33,trend:'falling'};
   assert.deepEqual(visitorScore(w,a),score);
   sim.setPaused(w,true);
   sim.tick(w);
-  assert.deepEqual(visitorScore(w,a),score);
+  assert.deepEqual(visitorScore(w,a),{...score,trend:''});
   sim.leaveVillage(w,a);
   const next=sim.joinVillage(w,'Mara');
   assert.equal(visitorScore(w,next).minutes,0);
@@ -71,6 +71,38 @@ test('visitor scores use time since login and ordinary rest, independent of the 
   delete next.dutyTicks;
   const restored=sim.restore(JSON.parse(JSON.stringify(w)));
   assert.equal(restored.actors.find(p=>p.agent).dutyTicks,0);
+});
+
+test('efficiency follows the last credited tick even when the rounded score stays the same',()=>{
+  const w=sim.create(11,{visitorsOnly:true});
+  const a=sim.joinVillage(w,'Mara');
+  delete a.travel;
+  a.x=w.crops[0].x;
+  w.tick=900;
+  assert.equal(visitorScore(w,a).trend,''); // Still at zero.
+  a.dutyTicks=300;
+  assert.equal(visitorScore(w,a).trend,'falling');
+  assert.ok(sim.selectDuty(w,a,'harvest'));
+  sim.tick(w);
+  assert.equal(visitorScore(w,a).efficiency,33);
+  assert.equal(visitorScore(w,a).trend,'rising');
+  for(let i=0;i<200&&!a.completedCycles.harvest;i++)sim.tick(w);
+  assert.equal(a.completedCycles.harvest,1);
+  assert.equal(visitorScore(w,a).trend,'rising'); // The handoff counted.
+  sim.tick(w);
+  assert.equal(visitorScore(w,a).trend,'falling');
+});
+
+test('only a genuinely flat score hides the arrow near 0% and 100%',()=>{
+  const w={tick:1000};
+  const a={joined:0,dutyTicks:1,lastDutyTick:1};
+  assert.equal(visitorScore(w,a).efficiency,0);
+  assert.equal(visitorScore(w,a).trend,'falling');
+  a.dutyTicks=999;a.lastDutyTick=w.tick;
+  assert.equal(visitorScore(w,a).efficiency,100);
+  assert.equal(visitorScore(w,a).trend,'rising');
+  a.dutyTicks=1000;
+  assert.equal(visitorScore(w,a).trend,'');
 });
 
 test('a visitor keeps the duty reason in the same bubble while speaking',()=>{

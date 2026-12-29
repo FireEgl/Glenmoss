@@ -250,7 +250,10 @@ const Glenmoss = (() => {
         const canPack=!a.ration&&!a.depth&&!a.move&&!a.down,from=a.x;
         const previousTask=a.task;
         worker(w,a);
-        if(a.agent&&doingDuty(a,previousTask))a.dutyTicks++;
+        if(a.agent&&doingDuty(a,previousTask)){
+          a.dutyTicks++;
+          a.lastDutyTick=w.tick;
+        }
         if(a.order){
           const reason=unsafeDutyReason(w,a,a.order.duty);
           if(reason)failDuty(a,reason);

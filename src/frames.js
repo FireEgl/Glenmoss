@@ -48,11 +48,15 @@ const GlenmossFrames=(()=>{
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
     const elapsed=w.tick-a.joined;
+    // Between 0% and 100% a credited tick always raises the ratio and
+    // an uncredited one lowers it, even if the rounded score stays put.
+    const changing=!w.paused&&a.dutyTicks>0&&a.dutyTicks<elapsed;
     return {
       health:Math.round(a.life*10)/10,hunger:Math.floor(a.hunger),
       exhaustion:100-Math.ceil(100*unassistedRest(a)/restMax),
       minutes:Math.round(elapsed*step/60),
-      efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0
+      efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0,
+      trend:changing?(a.lastDutyTick===w.tick?'rising':'falling'):''
     };
   }
   // A new assignment can be queued while the visitor finishes a delivery.

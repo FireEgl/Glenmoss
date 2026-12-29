@@ -263,6 +263,10 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scores :is(th,td){border-top:1px solid #d5e3ff1a}
 #scores button{display:block;width:100%;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
 #scores td:nth-child(6){color:var(--gold);font-weight:750}
+#scores [data-trend] svg{width:1em;height:1em;vertical-align:-.13em;stroke-width:3.5;margin-left:2px}
+#scores [data-trend=""] svg{visibility:hidden}
+#scores [data-trend="rising"] svg{color:#6bec94}
+#scores [data-trend="falling"] svg{color:#ff7979;transform:rotate(180deg)}
 #scores td:last-child{color:#d0daf1;font-size:.92em}
 #scores td:last-child svg{display:none}
 #scores td.disconnected{color:#ffb45e;font-weight:750;cursor:help}
@@ -536,7 +540,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <th scope="col" title="Health out of 10">HP</th>
           <th scope="col" title="Hunger rises toward 100%">Hunger</th>
           <th scope="col" title="Exhaustion rises toward 100%">Exhaustion</th>
-          <th scope="col" title="Active duty time divided by time online">Efficiency</th>
+          <th scope="col" title="Active duty time divided by time online. The arrow shows whether efficiency is rising or falling.">Efficiency</th>
           <th scope="col" title="Rounded simulation minutes since login. A crossed-out signal shows real seconds left to reconnect.">Online</th>
         </tr></thead>
         <tbody id="scores"></tbody>
@@ -630,7 +634,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.60.0</footer>
+    <footer id="version">Glenmoss v1.60.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -5348,7 +5352,10 @@ const Glenmoss = (() => {
         const canPack=!a.ration&&!a.depth&&!a.move&&!a.down,from=a.x;
         const previousTask=a.task;
         worker(w,a);
-        if(a.agent&&doingDuty(a,previousTask))a.dutyTicks++;
+        if(a.agent&&doingDuty(a,previousTask)){
+          a.dutyTicks++;
+          a.lastDutyTick=w.tick;
+        }
         if(a.order){
           const reason=unsafeDutyReason(w,a,a.order.duty);
           if(reason)failDuty(a,reason);
@@ -5432,11 +5439,15 @@ const GlenmossFrames=(()=>{
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
     const elapsed=w.tick-a.joined;
+    // Between 0% and 100% a credited tick always raises the ratio and
+    // an uncredited one lowers it, even if the rounded score stays put.
+    const changing=!w.paused&&a.dutyTicks>0&&a.dutyTicks<elapsed;
     return {
       health:Math.round(a.life*10)/10,hunger:Math.floor(a.hunger),
       exhaustion:100-Math.ceil(100*unassistedRest(a)/restMax),
       minutes:Math.round(elapsed*step/60),
-      efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0
+      efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0,
+      trend:changing?(a.lastDutyTick===w.tick?'rising':'falling'):''
     };
   }
   // A new assignment can be queued while the visitor finishes a delivery.
@@ -9558,6 +9569,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const world=$('#world'), {clamp}=Glenmoss;
   const icons={
+    trend:'<path d="M12 21V3m-8 8 8-8 8 8"/>',
     wifiOff:'<path d="m2 2 20 20M8 5a16 16 0 0 1 15 3M1 8l3-2m8 3a11 11 0 0 1 8 3M4 12q2-2 4-2m-1 6q3-3 7-2"/><circle cx="12" cy="20" r="1" fill="currentColor"/>',
     timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 8 3-4"/>',
     timerOff:'<path d="M9 2h6m-3 0v4m6 2 2-2M9 6.6A8 8 0 0 1 19.4 17M6 8.7A8 8 0 0 0 17.3 20M3 3l18 18"/>',
@@ -9763,9 +9775,17 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       if(visitor)follow(visitor);
     };
     name.append(button);row.append(name);
-    for(let i=0;i<5;i++)row.insertCell();
+    for(let i=0;i<4;i++)row.insertCell();
+    row.insertCell().innerHTML='<span></span>'+icon('trend');
     row.insertCell().innerHTML=icon('wifiOff')+'<span></span>';
     return row;
+  }
+  function showEfficiency(cell,percent,trend){
+    const text=percent+'%';
+    if(cell.textContent===text&&cell.dataset.trend===trend)return;
+    cell.firstElementChild.textContent=text;
+    cell.dataset.trend=trend;
+    cell.setAttribute('aria-label',trend?text+', '+trend:text);
   }
   function showVisitTime(cell,minutes,seconds){
     const disconnected=seconds!==undefined;
@@ -9793,15 +9813,16 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       $('#hud').classList.toggle('visiting',!scoreboard.hidden);
     }
     guests.forEach((a,i)=>{
-      const {health,hunger,exhaustion,efficiency,minutes}=GlenmossFrames.visitorScore(fresh,a);
+      const {health,hunger,exhaustion,efficiency,trend,minutes}=GlenmossFrames.visitorScore(fresh,a);
       const cells=scores.rows[i].cells;
-      const values=[a.age,health,hunger+'%',exhaustion+'%',efficiency+'%'];
+      const values=[a.age,health,hunger+'%',exhaustion+'%'];
       values.forEach((value,j)=>{
         if(cells[j+1].textContent!==String(value))cells[j+1].textContent=value;
       });
       cells[2].classList.toggle('urgent',health<=3);
       cells[3].classList.toggle('urgent',hunger>=80);
       cells[4].classList.toggle('urgent',exhaustion>=80);
+      showEfficiency(cells[5],efficiency,trend);
       showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
   }
