@@ -575,6 +575,7 @@ for(const age of [25,80])test('all duty estimates allow for travel and work at a
   for(const id of Object.keys(v.dutyJobs)){
     const {w,a}=workshop();
     Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610,hunger:id==='guard'?80:22});
+    if(id==='eat_supper')a.hunger=60;
     if(id==='light_lantern')w.lighting.posts[0].lit=false;
     w.wood=15;w.mine.drives[0].loads=1;
     if(id==='plant')w.crops[0].growth=0;
@@ -677,7 +678,7 @@ test('a guard order in shelter waits for recovery, then arms the visitor automat
 
 test('a direct hit before the visitor reacts stops supper even when it knocks them down',()=>{
   const {w,a}=workshop(),foe=monster(w);
-  a.life=2;
+  a.life=2;a.hunger=60;
   foe.x=a.x-6;foe.cd=0;w.actors.unshift(foe);
   v.selectDuty(w,a,'eat_supper');
   v.tick(w);
@@ -692,7 +693,7 @@ test('a visitor under siege leaves the last ration for a patient and flees an un
   const {w,a}=workshop(),foe=monster(w);
   const patient=v.joinVillage(w,'Skye');
   Object.assign(patient,{x:400,down:v.woundTicks,downCause:'hunger',life:0});
-  a.x=w.houses[0].x;foe.x=a.x+24;
+  a.x=w.houses[0].x;a.hunger=60;foe.x=a.x+24;
   w.actors.push(foe);w.food=1;
   v.selectDuty(w,a,'eat_supper');
   v.tick(w);
@@ -1065,7 +1066,7 @@ test('travel estimates follow aging across a duty while rescue sprints stay at f
   const times=[];
   for(const age of [25,80]){
     const {w,a}=workshop();
-    Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610});
+    Object.assign(a,{age,birthday:-age*yearTicks,lifespan:88,x:610,hunger:60});
     assert.ok(v.selectDuty(w,a,'eat_supper'));
     const before=JSON.stringify(w);
     const estimate=duties(w,a,'eat_supper')[0].estimatedSeconds;
@@ -1197,7 +1198,7 @@ test('a shortage during a walk names the actual project even if others also need
 
 test('an order behind a delivery requires the right supplies and never discards the load',()=>{
   const {w,a}=workshop();
-  w.food=0;w.mine.ore=0;
+  w.food=0;w.mine.ore=0;a.hunger=60;
   assert.ok(v.selectDuty(w,a,'harvest'));
   run(w,v.workTicks.reap);
   assert.equal(a.cargo.duty,'harvest');

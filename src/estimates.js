@@ -5,10 +5,10 @@ const Work=require('./work');
 const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
-const {pitX,edge,entry}=require('./core');
+const {pitX,edge,entry,nearestHome}=require('./core');
 const {deliveryX,minNap}=require('./orders');
 const {onShift,assignmentState}=require('./villagers');
-const {aidTicks,rescueSpot}=require('./survival');
+const {aidTicks,rescueSpot,supperTask}=require('./survival');
 const {funeralGather,funeralQuiet}=require('./families');
 const {cottageByNumber}=require('./construction');
 const {dutyTasks}=require('./duties');
@@ -81,6 +81,8 @@ function duration(w,a,id,t,hauling,delay=0){
   }
   if(id==='eat_supper'||id==='light_lantern'){
     const meal=id==='eat_supper',rate=meal?speed.walk:speed.lantern;
+    // The dining spot is known even before the visitor is hungry enough.
+    if(meal&&!t)t=supperTask(nearestHome(w,a.x));
     const travel=t?walk(a.x,t.x,rate,{stop:meal?3:0,work:meal}):walk(-entry,entry,rate,{work:meal});
     return travel+Math.max(0,workTicks[dutyJobs[id]]-done);
   }

@@ -116,6 +116,7 @@ test('personal speed and stride are stable and affect the visitor’s actual tri
   const times=new Set(),quotes=new Set(),lengths=new Set();
   for(let i=0;i<5;i++){
     const {w,a}=valley(i);
+    a.hunger=60;
     const before=JSON.stringify(w);
     const quote=duties(w,a,'eat_supper')[0].estimatedSeconds;
     const expected=plans(w,a,'eat_supper')[0].ticks;
@@ -149,6 +150,7 @@ for(const job of ['harvest','mine','fight_fire','rescue','light_lantern','build'
 
 test('an older save without motion fields starts normally, and a mid-stride reload preserves the gait',()=>{
   const {w,a}=valley(1);
+  a.hunger=60;
   sim.selectDuty(w,a,'eat_supper');
   for(const key of ['steps','vx','sprinting'])delete a[key];
   sim.restore(w);

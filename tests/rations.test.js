@@ -101,6 +101,8 @@ test('an emergency meal satisfies a pending supper order once without paying twi
   assert.equal(a.completedCycles.eat_supper,1);
   assert.equal(a.hunger,50);
   assert.equal(a.duty,'sleep');
+  assert.equal(v.selectDuty(w,a,'eat_supper'),false);
+  assert.match(a.failedDuty.reason,/not hungry enough/i);
   run(w,400);
   assert.equal(a.ration,false);
   assert.equal(w.food,9);

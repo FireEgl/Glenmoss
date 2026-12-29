@@ -133,7 +133,7 @@ test('visitor duty contexts distinguish food in stores from portions available f
   w.actors=[patient];patient.hunger=100;w.food=0;
   v.tick(w);
   const helper=v.joinVillage(w,'Bea');
-  delete helper.travel;helper.x=patient.x+8;
+  delete helper.travel;helper.x=patient.x+8;helper.hunger=60;
   const context=id=>duties(w,helper,id)[0].context;
   const empty=context('rescue');
   assert.equal(empty.foodInStores,0);

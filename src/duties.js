@@ -139,6 +139,7 @@ const GlenmossDuties = (() => {
     // finished elsewhere even while the visitor is on that trip.
     if(id==='rescue')return reviewRescue(w,a,dutyHold(a));
     const rule=catalog[id];
+    if(id==='eat_supper'&&!rule.canOrder(a))return unavailable(a,'Not hungry enough for supper.');
     const sites=rule.depleted?workSites(w,id,a):undefined;
     if(sites&&!sites.length){
       const frost=season(w)==='Winter'&&winterIssue(id);
@@ -189,7 +190,7 @@ const GlenmossDuties = (() => {
     }
     const home=nearestHome(w,a.x);
     if(home)jobs.sleep=sleepTask(home);
-    if(mealAvailable(w))jobs.eat_supper=supperTask(home);
+    if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);

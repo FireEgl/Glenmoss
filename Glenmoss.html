@@ -630,7 +630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.59.2</footer>
+    <footer id="version">Glenmoss v1.59.3</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -762,6 +762,8 @@ const GlenmossCatalog=(()=>{
     },
     eat_supper:{
       job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
+      // Hunger rises from zero as the time left before starvation falls.
+      canOrder:a=>a.hunger>50,
       estimateFor:'one meal from the village pantry'
     }
   };
@@ -4595,6 +4597,7 @@ const GlenmossDuties = (() => {
     // finished elsewhere even while the visitor is on that trip.
     if(id==='rescue')return reviewRescue(w,a,dutyHold(a));
     const rule=catalog[id];
+    if(id==='eat_supper'&&!rule.canOrder(a))return unavailable(a,'Not hungry enough for supper.');
     const sites=rule.depleted?workSites(w,id,a):undefined;
     if(sites&&!sites.length){
       const frost=season(w)==='Winter'&&winterIssue(id);
@@ -4645,7 +4648,7 @@ const GlenmossDuties = (() => {
     }
     const home=nearestHome(w,a.x);
     if(home)jobs.sleep=sleepTask(home);
-    if(mealAvailable(w))jobs.eat_supper=supperTask(home);
+    if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);

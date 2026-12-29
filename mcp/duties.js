@@ -1,6 +1,7 @@
 'use strict';
 const v=require('../src/world');
 const {catalog}=require('../src/catalog');
+const {mealSeconds}=require('../src/work');
 const {matchingSites}=require('../src/duties');
 const {rescueHelper}=require('../src/survival');
 const plans=require('../src/estimates');
@@ -45,11 +46,13 @@ function duties(w,visitor,only){
     const {a,id,cottage,site,target,active,state,ticks,resting,showActivity}=plan;
     const {label,estimateFor}=catalog[id];
     const describeDuty=id==='auto'||id==='guard'&&!active;
+    let description=describeDuty?label:showActivity?a.action:target?.label||label;
+    if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,cottage,activity:id==='auto'?target.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,
-      description:describeDuty?label:showActivity?a.action:target?.label||label,x:site?.x??target?.x,estimatedSeconds,
+      description,x:site?.x??target?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state,context:context(w,a,id)};
   });

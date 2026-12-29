@@ -418,7 +418,7 @@ Compare both with `estimatedSeconds` directly. All three already use real second
 
 Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 
-Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order for regular meals. Plan to eat before long trips and naps.
+Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order for regular meals. Supper stays listed as `waiting` until less than half the food timer remains. At 1×, exactly 150 seconds is still too early. At 10×, the same cutoff is 15 real seconds. An early order fails immediately with `Not hungry enough for supper.` and consumes no food. It takes a fresh order to eat later.
 
 **Emergency food.** A visitor starts with `villager.ration: false`. On departure after a stop at the mill or a safe cottage, they pack one portion if the pantry can spare it. Packing costs one food immediately. It leaves a shared meal and protects food for patients and current diners. Packed food travels separately from `villager.carrying`. Logout or a server restart returns unused visitor rations to storage.
 
@@ -436,7 +436,7 @@ If every patient has a helper, the extra order returns `outcome: "failed"` with 
 
 An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Starvation or reaching zero HP starts a new 99-second deadline and requires another villager's help.
 
-Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. A meal can start when `food > reservedForAid`. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
+Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. Even a hungry visitor needs `food > reservedForAid` to eat. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
 
 When `villager.idle` is true, the visitor's duty is `sleep`. They head to a safe cottage, then `villager.sleeping` becomes true. Selecting `{"duty":"sleep"}` also sends a visitor to rest. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. After that, the estimate is a suggested check-in interval. Fully rested visitors keep sleeping until their client selects another duty.
 

@@ -983,6 +983,45 @@ test('visitor time left uses the duty clock, including pauses, shelter and the l
   assert.equal(down.cause,'hunger');
 });
 
+for(const [stdio,speed] of [[false,1],[true,10]]){
+  test('supper needs less than half the food timer at '+speed+'×',{timeout:7000},async t=>{
+    const {w,join,run}=await manualValley(t);
+    w.speed=speed;
+    const {a,call,client}=await join('Sprig',stdio);
+    const duty='eat_supper',food=w.food;
+    const supper=async()=>(await call('list_duties')).duties.find(d=>d.id===duty);
+    const tooEarly=async wait=>{
+      const rejected=failedDuty(await client.callTool({name:'select_duty',arguments:{duty,wait}}),duty);
+      assert.match(rejected.reason,/not hungry enough/i);
+      assert.equal(rejected.elapsedSeconds,0);
+      assert.equal(rejected.clock.tick,w.tick);
+      assert.equal(a.order,undefined);
+    };
+    const first=await supper();
+    assert.equal(first.state,'waiting');
+    assert.match(first.description,/300 seconds at 1×/);
+    await tooEarly(false);
+    run(1500);
+    assert.equal((await call('get_status')).villager.secondsUntilStarvation,150/speed);
+    const half=await supper();
+    assert.equal(half.state,'waiting');
+    await tooEarly(true);
+    run(1);
+    const ready=await supper();
+    assert.equal(ready.state,'ready');
+    assert.equal(ready.estimatedSeconds,half.estimatedSeconds);
+    assert.equal(w.food,food);
+    assert.equal(a.completedCycles.eat_supper,undefined);
+    const order=await call('select_duty',{duty,wait:false});
+    assert.equal(order.assignment.state,'active');
+    run(v.workTicks.eat);
+    assert.equal(a.completedCycles.eat_supper,1);
+    assert.equal((await supper()).state,'waiting');
+    await tooEarly(false);
+    assert.equal(w.food,food-1);
+  });
+}
+
 test('a hiding visitor can order a normal meal indoors and defend the door on request',async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Rowan');
@@ -1249,7 +1288,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' fails supper under
   const guardDescription=async()=>(await call('list_duties')).duties.find(d=>d.id==='guard').description;
   const description=await guardDescription();
   assert.match(description,/crossbows to kill monsters/);
-  a.x=220;
+  a.x=220;a.hunger=60;
   const supper=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
   await until(()=>a.duty==='eat_supper');
   run(1);
@@ -1293,7 +1332,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' fails supper under
 test('a pending meal continues when a visitor reaches stocked shelter on the alarm tick',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Sedge');
-  a.x=w.houses[0].x;
+  a.x=w.houses[0].x;a.hunger=60;
   const meal=call('select_duty',{duty:'eat_supper'});
   await until(()=>a.duty==='eat_supper');
   const foe=monster(w);
@@ -1308,7 +1347,7 @@ test('a pending meal continues when a visitor reaches stocked shelter on the ala
 test('a siege cuts off supper when the last food disappears but allows a fresh meal after restocking',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,client,call}=await join('Reed');
-  a.x=w.houses[0].x;w.food=1;
+  a.x=w.houses[0].x;a.hunger=60;w.food=1;
   const order=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
   await until(()=>a.duty==='eat_supper');
   w.food=0;
@@ -1476,6 +1515,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' rejects missing su
   home.health=60;
   Object.assign(ruin,{burnedAt:0,build:0,health:0});
   w.paused=true;
+  a.hunger=60;
   w.wood=w.mine.ore=w.food=0;
   for(const [duty,wait,reason] of [
     ['build',true,/timber and iron/],['rebuild',false,/timber and iron/],
@@ -1642,7 +1682,7 @@ test('a background rebuild finishes its last paid section and reports one failur
 test('loss of food ends supper or a hunger rescue, with other patients still treatable',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,client,call}=await join('Thyme');
-  w.food=1;
+  w.food=1;a.hunger=60;
   const meal=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
   await until(()=>a.duty==='eat_supper');
   run(2);
@@ -1940,6 +1980,7 @@ test('switching to a blocking result and cancelling a nap leave no duplicate not
   const {a,client,call}=await join('Moss');
   const messages=completionMessages(client);
   const advance=dutyClock(t);
+  a.hunger=60;
   await call('select_duty',{duty:'sleep',wait:false});
   await call('select_duty',{duty:'eat_supper',wait:false});
   const meal=call('select_duty',{duty:'eat_supper',reason:'Stay for supper'});
@@ -2773,7 +2814,7 @@ test('duty reasons announce new orders and edits once, without echo, rejected or
   await choose({duty:'mine',reason:'Iron for the cottages'});
   await choose({duty:'auto'});
   await choose({duty:'mine',reason});
-  w.food=0;
+  w.food=0;sender.a.hunger=60;
   await sender.call('select_duty',{duty:'eat_supper',reason:'An empty pantry.'},true);
   await sender.call('select_duty',{duty:'guard',cottage:1,reason:'Bad target'},true);
   await sender.call('select_duty',{duty:'guard',reason:'Two\nlines'},true);
