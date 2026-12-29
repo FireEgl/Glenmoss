@@ -699,9 +699,10 @@
     let best=null,dist=19;
     for(const a of w.actors) {
       if(a.hidden||a.inside)continue;
-      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down||a.camping?5:11):4;
+      const deer=a.kind==='Deer'&&!a.resting&&!a.born;
+      const height=a.group==='monster'?Paint.monsterHeights[a.kind]/2:a.group==='person'?(a.down||a.camping?5:11):deer?12:4;
       const d=Math.hypot(sx(drawnX(a))-x,sy(drawnY(a)-height)-y)*viewWidth/innerWidth;
-      if(d<dist&&d<(a.group==='monster'?16:a.group==='person'?13:9)){dist=d;best=a}
+      if(d<dist&&d<(a.group==='monster'?16:a.group==='person'||deer?13:9)){dist=d;best=a}
     }
     const wx=toWorld(x),wy=y/innerHeight*viewHeight-baseline,dy=Glenmoss.ground(wx)-wy;
     for(const l of Glenmoss.lanterns(w)){
@@ -1483,7 +1484,7 @@
       if(pos.size>120)pos.clear();
       for(const a of w.actors){
         const p=pos.get(a.id)??{};
-        pos.set(a.id,GlenmossFrames.interpolate(p,a,w.tick,blend,visitorPlayback));
+        pos.set(a.id,GlenmossFrames.interpolate(p,a,w.tick,blend,visitorPlayback,w.houses));
       }
       // Resizing clears the canvas. Keep the previous frame intact through
       // skipped refreshes and apply only the last requested size at draw time.

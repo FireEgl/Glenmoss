@@ -26,7 +26,8 @@ test('the ranger varies pace, stops and doubles back while still visiting both w
   const ends=[],paces=new Set(),pauses=new Set();
   let detours=0;
   for(let i=0;i<3400&&ends.length<3;i++){
-    // Isolate the route from meal and sleep breaks.
+    // Isolate the route from incoming foxes, meal and sleep breaks.
+    w.actors=[guard];
     guard.rest=v.restMax;guard.hunger=0;
     const before=guard.x,side=guard.patrolSide;
     v.tick(w);
@@ -352,9 +353,19 @@ test('guards and visitors check the whole path in either direction before firing
   }
 });
 
-test('the ranger can aim higher over a deer and still hit the monster',()=>{
+test('a full-sized deer at the rail makes a ranger reposition before firing',()=>{
   const {w,guard,target}=scene('Sporeling',120);
   const deer=bystander(w,'Deer',22);
+  v.tick(w);
+  assert.equal(guard.action,'Seeking a clear shot');
+  assert.equal(w.arrows.length,0);
+  assert.ok(deer.flight);
+  assert.equal(target.life,8);
+});
+
+test('the ranger can aim higher over a deer farther downrange and still hit the monster',()=>{
+  const {w,guard,target}=scene('Sporeling',120);
+  const deer=bystander(w,'Deer',65);
   v.tick(w);
   assert.equal(guard.x,0);
   assert.ok(w.arrows[0].endY<v.ground(target.x)-v.monsterHeights.Sporeling/2);
@@ -362,6 +373,60 @@ test('the ranger can aim higher over a deer and still hit the monster',()=>{
   assert.equal(target.life,6);
   assert.equal(deer.life,3);
   assert.equal(w.stats.losses,0);
+});
+
+test('rangers protect hens even with a full pantry without consuming a food hunt',()=>{
+  const {w,guard,target}=scene('Fox',100);
+  w.food=38;w.nextHunt=2000;w.nextAttack=w.forecast=3000;
+  guard.wait=8;
+  v.tick(w);
+  assert.equal(w.arrows[0].id,target.id);
+  assert.ok(v.aiming(guard));
+  for(let i=0;i<9;i++)v.tick(w);
+  assert.ok(target.dead);
+  assert.equal(w.stats.hunts,0);
+  assert.equal(w.stats.losses,0);
+  assert.equal(w.nextHunt,2000);
+  assert.ok(!guard.cargo&&guard.task?.job!=='collect');
+  assert.ok(w.events.some(e=>e.msg.includes('shot a fox')));
+});
+
+test('a visitor guarding against monsters leaves foxes alone',()=>{
+  const {w,target}=scene('Fox',100);
+  const visitor=v.joinVillage(w,'Alder');
+  w.actors=[visitor,target];delete visitor.travel;visitor.x=0;
+  assert.ok(v.selectDuty(w,visitor,'guard'));
+  v.tick(w);
+  assert.equal(visitor.task.job,'patrol');
+  assert.equal(w.arrows.length,0);
+});
+
+test('a monster takes precedence over a fox and rangers keep checking for bystanders',()=>{
+  const {w,guard}=scene('Fox',-90);
+  const monster=bystander(w,'Stone brute',128);
+  v.tick(w);
+  assert.equal(w.arrows[0].id,monster.id);
+  assert.equal(guard.action,'Defending the village');
+  const blocked=scene('Fox',120);
+  bystander(blocked.w,'Pip',55);
+  v.tick(blocked.w);
+  assert.equal(blocked.guard.action,'Seeking a clear shot');
+  assert.equal(blocked.w.arrows.length,0);
+});
+
+test('in winter a ranger hunts game on the banks and brings it back to a cottage',()=>{
+  for(const kind of ['Rabbit','Deer','Boar']){
+    const {w,guard,target}=scene(kind,555);
+    v.setSeasonMode(w,'north',new Date(2030,0,15));
+    w.nextAttack=w.forecast=5000;
+    guard.x=450;w.food=8;
+    v.tick(w);
+    assert.equal(guard.task.job,'hunt');
+    assert.equal(guard.task.id,target.id);
+    for(let i=0;i<650&&!w.events.some(e=>e.msg.includes('portions of meat'));i++)v.tick(w);
+    assert.ok(target.dead);
+    assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
+  }
 });
 
 test('a hunter holds fire when a villager blocks the hunting shot',()=>{

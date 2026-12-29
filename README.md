@@ -169,6 +169,8 @@ Residents and MCP visitors follow the same rules. A sprint to escape danger, rea
 
 Footfalls and walking poses follow the distance covered. The viewer draws intermediate positions between simulation ticks, including on the mine ladder. Changing the frame rate leaves travel times unchanged.
 
+The sun, moon, clouds and mill sails move between ticks too. Locking the sky holds the sun or moon in place while clouds drift past and the mill keeps turning. Pausing stops the whole scene.
+
 ### Choosing a frame rate
 
 Open **Settings → Frame rate limit**. The slider defaults to **60 FPS**. Try 30 FPS for a background window, 15 or 20 to save more power, or 120 or 144 on a high-refresh display. The last two stops are 240 FPS and **Uncapped**. Uncapped draws on every frame the browser offers. Your screen, browser and the complexity of the scene can still limit the rate. The live reading counts frames drawn over about a second while Settings is open.
@@ -247,11 +249,15 @@ Each adult hen visits a straw nest to lay one egg per village day. Watch for the
 
 When food climbs above 30, villagers put harvesting, egg collecting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 
+Rangers hunt adult deer, rabbits and boar for food. Winter opens up hunting all the way to the edges of the valley while the fields are frozen. With eight portions or fewer left on a winter night, a ranger can also shoot nearby game on patrol. A rabbit provides two portions, a deer or boar four. The ranger gathers the meat and carries it home.
+
 Villagers stop watering and weeding as soon as a crop is ready to harvest at 94% growth. If the pantry is full, ripe crops wait in the field.
 
 At night, open **Journal → Wildlife** and select **Frog**. Frogs hop along the stream banks, catch insects and stop to call. Watch the throat swell with each croak. Bluebirds roost on low branches, butterflies and bees fold their wings on wildflowers, and trout rest near the streambed. Look for sleeping animals under trees, beside cottages and in the grass.
 
 Monsters can startle sleepers. Animals find another spot if a tree burns or gets cut down. At dawn they resume their routines, though some stay sheltered in bad weather. Ospreys cross the valley during daylight.
+
+Wild animals shy away from nearby villagers and MCP visitors. Deer bolt, frogs hop along their own bank, and trout dive away from the bridge. Bluebirds can climb above the tree crowns and swoop down to the fields. Hens and sheep are used to people. The bat-like creature you can sometimes spot on a night raid is a Nightwing.
 
 All eight kinds of monsters can chase and kill animals. Nightwings and marsh wisps also hunt birds and insects in the air. Trout stay safe underwater. Select the alert below the clock to follow an attack.
 
@@ -266,6 +272,8 @@ The chances of nighttime raids and roaming monsters depend on the cottages. Each
 **Each lit path or safe porch lantern reduces both arrival chances by 5% of the cottage-based rate.** With three intact cottages and four lit lanterns, the chance falls from 50% to 40% of the full village rate. All 14 lanterns together reduce the rate by 70%. Check **Journal → Village** for the current effect.
 
 Between jobs, the ranger covers both woods at a changing pace, sometimes doubling back to check a trail or stopping to watch the stream and tree line. An alarm can interrupt a stop immediately. The ranger remembers the next waypoint through interruptions and reloads.
+
+Resident rangers protect hens by shooting foxes within crossbow range, even when the pantry is full. They check the line of fire first and always give monsters priority. Shooting a fox earns no meat and leaves the next food hunt available. MCP visitors on guard duty still target monsters.
 
 Resident rangers use quiet stretches to rest. They head home with about **120 seconds of stamina plus the walk home** left at 1×. A ranger carrying meat delivers it at the nearest safe cottage. Meat still on the ground can wait until after sleep. A nearby monster or an alarm can interrupt the trip or wake the ranger. MCP visitors on guard keep following their client's orders.
 
@@ -311,7 +319,7 @@ The funnel can hit each exposed villager once for **1–6 HP** depending on its 
 
 Each standing roof the tornado crosses can take one hit. The funnel is strongest near the middle of its journey. It can tear off shingles or flatten a cottage completely. An iron brace absorbs half the impact and is spent. Villagers can repair damaged roofs and rebuild ruins.
 
-Lightning can scorch a cottage or set its roof on fire. Iron braces reduce the chance of ignition. After a lightning or tornado strike, the same roof gets at least a minute at 1× before the next direct hit. Fires, flying embers and monster attacks can still damage it. Rain, storms and snow slow fire damage, but villagers still need to put the fire out.
+Lightning can scorch a cottage, set its roof on fire or ignite a tree. Iron braces reduce the chance of roof ignition. When a bolt misses the roofs and a tree is eligible, it has a 40% chance of starting a tree fire. Lightning can start one fire per minute at 1× across the whole valley. Embers can still spread during that minute. After a lightning or tornado strike, the same roof gets at least a minute at 1× before the next direct hit. Rain, storms and snow slow fire damage, but villagers still need to put the fire out.
 
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
 
@@ -335,7 +343,7 @@ When you open an older save, Glenmoss uses the most recent lighting or cottage c
 
 Residents start lantern rounds at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Storms, fires and monsters can interrupt the rounds. An MCP visitor can take a direct order to light one lantern at any hour, even from indoors. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 
-Day or night, an empty cottage has two dark windows. Both light up when everyone inside is awake. If anyone is asleep, only the downstairs window stays lit. Porch lanterns keep their own fuel timers.
+The front door swings open as a resident or visitor fades through the doorway and closes behind them. People taking cover are safe as soon as they enter, even while the door is closing. Day or night, an empty cottage has two dark windows. Both light up when everyone inside is awake. If anyone is asleep, only the downstairs window stays lit. Porch lanterns keep their own fuel timers.
 
 At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
@@ -369,7 +377,7 @@ For long-running worlds, Glenmoss keeps 48 entries per life, including the openi
 
 Press **B**, select the timber frame just west of the bridge, or choose **Journal → Village → Iron mine**. The ladder goes straight to the old lowest level. The east and west tunnels are open from the start and the mine never collapses.
 
-Two villagers can share the ladder and work opposite ends of the mine. Residents and visiting miners follow the same rule of one worker per tunnel. Each miner takes 60 swings to free a load of three iron, about 36 seconds at 1×. They carry it back to the ladder and wait below ground if a monster is guarding the entrance. Once they surface, another worker can take that tunnel.
+Two villagers can share the narrow ladder and work opposite ends of the mine. Their helmet lamps provide the only light in the shaft and tunnels. Residents and visiting miners follow the same rule of one worker per tunnel. Each miner takes 60 swings to free a load of three iron, about 36 seconds at 1×. They carry it back to the ladder and wait below ground if a monster is guarding the entrance. Once they surface, another worker can take that tunnel.
 
 Iron enters the stores when the miner reaches a safe cottage or, when none is safe, the mill. An iron shortage moves mining up the list of jobs. The braces fitted after each cottage project halve damage from the next three monster blows or damaging gusts. Both seams keep yielding ore. Open **Journal → Village** to check the stock and see who is working on each side.
 

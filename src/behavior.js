@@ -2,7 +2,7 @@
 const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {edge,dark,extended,nearest,safeHome,game,winterPatrol,villagerRunSpeed,walk,
+  const {edge,dark,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -83,12 +83,11 @@ const GlenmossBehavior = (() => {
     }
     if(a.style===3){
       if(!needsFood(w))return planPatrol(w,a);
-      // On a long night with dwindling stores, hunt nearby game without
-      // leaving the patrol route for a distant animal. Defense still wins.
+      // On winter nights and extended nights, take a close shot for a low pantry.
       const night=dark(w);
-      if(w.tick>=w.nextHunt&&(!night||extended(w)&&w.food<=8)){
-        const limit=winterPatrol(w)?edge:310;
-        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<limit,
+      if(w.tick>=w.nextHunt&&(!night||w.food<=8&&(extended(w)||season(w)==='Winter'))){
+        const limit=huntingLimit(w);
+        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<=limit,
           night?crossbowRange:380);
         if(prey)return a.task={job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
       }
@@ -256,6 +255,17 @@ const GlenmossBehavior = (() => {
       log(w,a.kind+' moved in to work as a '+a.role.toLowerCase()+'.','home',a);
     }
     if(w.court&&attendWedding(w,a))return;
+    // A passing fox is a threat to the hens. Take a shot from the patrol
+    // route without turning it into a chase or taking on a second delivery.
+    if(guard&&!directed&&a.task?.job!=='eat'){
+      const fox=nearest(w.actors,a.x,b=>b.kind==='Fox'&&!b.dead&&!b.hidden&&
+        Math.abs(b.x)<=edge&&Math.abs(b.x-a.x)<=crossbowRange);
+      if(fox){
+        a.wait=0;a.activityCode='defend';
+        aimCrossbow(w,a,fox,speed.guard,true);
+        return;
+      }
+    }
     if(a.wait>0){a.move=false;return}
     if(a.cargo&&a.task?.job!=='deliver')carry(w,a,a.load,a.cargo.amount,a.cargo.grain);
     // Finish hauling cargo and collecting an existing kill, but don't start

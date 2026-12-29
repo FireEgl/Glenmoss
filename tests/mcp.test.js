@@ -2673,13 +2673,27 @@ function collectNotices(client){
 const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
 const warnings=messages=>notices(messages,'warning');
 
+test('a lightning fire in the canopy reports the tree and its bucket count to visitors',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {client,call}=await join('Bracken');
+  const messages=collectNotices(client);
+  w.tick=9;w.weather='Storm';w.seed=1978;
+  run(1);
+  const tree=w.trees.find(tree=>tree.fire);
+  assert.ok(tree);
+  const alarm={type:'fire',tree:tree.type,x:tree.x,bucketsRemaining:1,tick:10};
+  assert.deepEqual((await call('get_status')).alerts,[alarm]);
+  await until(()=>warnings(messages).length>0);
+  assert.deepEqual(warnings(messages),[alarm]);
+});
+
 test('a warning interrupts outdoor work ten seconds early and even a late visitor sees the funnel form',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {client,call,a}=await join('Mallow');
   const messages=collectNotices(client);
   const pending=call('select_duty',{duty:'guard'});
   await until(()=>a.order?.clientWaiting);
-  w.tick=9;w.forecast=10;w.nextRoofStrike=1000;w.seed=v.create(21).seed;
+  w.tick=9;w.forecast=10;w.nextRoofStrike=w.nextFire=1000;w.seed=v.create(21).seed;
   run(1);
   const result=await pending;
   assert.equal(result.outcome,'interrupted');

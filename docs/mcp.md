@@ -235,7 +235,7 @@ Each incident has an independent timer. A guard covers the monster they are acti
 | --- | --- |
 | `monster` | A monster enters the valley or returns from retreat. A distant monster also triggers a warning the first time it gets within 150 units of a visitor on the surface. Check `nearby` and `x`. Retreating monsters still count in `get_resources.threats`. |
 | `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Reminders show the remaining wall strength. |
-| `fire` | A cottage or tree catches fire, including spread to another site. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
+| `fire` | Lightning or embers can ignite a cottage or tree. Check `bucketsRemaining`, the location and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
 | `villager_down` | A resident or visitor collapses, the cause changes, or their rescuer breaks off and nobody takes over. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `helper` names the assigned rescuer, even while traveling. A value of `null` means nobody is assigned. `wakeInSeconds` and `receivingAid` appear when applicable. |
 | `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. With a ration, the timer counts down to its automatic use. |

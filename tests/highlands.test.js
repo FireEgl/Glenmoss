@@ -7,10 +7,10 @@ const Glenmoss=require('../src/world');
 
 // Observe the real painter's layers without adding a canvas dependency to Node.
 function canvas(){
-  const layers=[],colors=new Set(),tops={roof:Infinity,chimney:Infinity};
+  const layers=[],colors=new Set(),rotations=[],tops={roof:Infinity,chimney:Infinity};
   const gradient=()=>({addColorStop(){}});
   const ctx={
-    save(){},restore(){},scale(){},rotate(){},translate(){},setTransform(){},clearRect(){},
+    save(){},restore(){},scale(){},rotate(angle){rotations.push(angle)},translate(){},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,createRadialGradient:gradient,
     fills:0,
     fillRect(x,y){
@@ -23,7 +23,7 @@ function canvas(){
     },
     drawImage(image,...args){layers.push({image,args})}
   };
-  return {width:528,height:237,colors,layers,tops,getContext:()=>ctx};
+  return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
 const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
@@ -242,6 +242,8 @@ test('the mine and bridge reuse the same artwork across loads, seasons and saves
     const layer=(x,y)=>scene.layers.find(({args})=>args[0]===x&&args[1]===y).image;
     const mine=layer(Glenmoss.pitX-175-34,-26),bridge=layer(-24,-24);
     assert.ok(mine.colors.has('#ffd394')&&mine.colors.has('#181625'));
+    assert.ok(!mine.colors.has('#fe9123')&&!mine.colors.has('#fff890'),'no fixed mine lanterns');
+    assert.ok(mine.colors.has('#05061895'),'the tunnel itself is shaded');
     assert.ok(bridge.colors.has('#27484a'));
     return {mine,bridge};
   };
@@ -257,14 +259,14 @@ test('simultaneous miners are separately visible on the ladder and stay aligned 
   const x=Glenmoss.pitX;
   for(const [index,side] of [[0,1],[1,-1]]){
     const a={x,depth:55,task:{job:'mine',index}};
-    assert.equal(paint.actorX(a),x+side*6);
+    assert.equal(paint.actorX(a),x+side*2.5);
     assert.equal(paint.actorX(a,{x,depth:2}),x+side*2);
     a.x=x+side*100;
     assert.equal(paint.actorX(a),a.x);
   }
 });
 
-test('the rotor and snow reuse their canvases and redraw only when their inputs change',()=>{
+test('the windmill turns a single cached rotor and snow redraws only when its depth changes',()=>{
   const w=Glenmoss.create(7);
   w.blades=.5;w.snow=.4;
   const layers=t=>{
@@ -280,13 +282,31 @@ test('the rotor and snow reuse their canvases and redraw only when their inputs 
   assert.deepEqual([fills(rotor),fills(snow)],first);
   w.blades+=.02;
   assert.equal(layers(1.1)[0],rotor);
-  assert.ok(fills(rotor)>first[0]);
+  assert.equal(fills(rotor),first[0]);
   assert.equal(fills(snow),first[1]);
   const angle=fills(rotor);
   w.snow=.75;
   assert.equal(layers(1.2)[1],snow);
   assert.ok(fills(snow)>first[1]);
   assert.equal(fills(rotor),angle);
+});
+
+test('clouds, solar position and blades change between ticks and the sky lock holds the sun',()=>{
+  const w=Glenmoss.create(13);
+  w.tick=10;w.actors=[];
+  function sample(t){
+    const screen=canvas();
+    paint.render(screen,w,t,0);
+    const x=width=>screen.layers.find(l=>l.image.width===width).args[0];
+    return {sun:x(128),cloud:x(164),angle:screen.rotations[0]};
+  }
+  const start=sample(1),next=sample(1.016);
+  for(const key of Object.keys(start)){
+    assert.ok(next[key]>start[key]&&next[key]-start[key]<.1,key);
+  }
+  Glenmoss.setTimeLock(w,true);
+  assert.equal(sample(1.05).sun,start.sun);
+  assert.ok(sample(1.05).angle>next.angle);
 });
 
 test('changing eggs, lanterns and resting animals choose the matching sprite',()=>{

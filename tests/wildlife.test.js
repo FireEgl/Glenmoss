@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const makeMonster=require('./monster');
+const {wildlife}=require('../src/wildlife');
 
 function dusk(){
   const w=v.create(18);
@@ -18,6 +19,60 @@ function quiet(w,n){
   }
 }
 const locations=w=>w.actors.map(a=>[a.id,a.x,a.alt,a.action]);
+
+test('wildlife avoids a resident or visitor while domestic animals stay calm',()=>{
+  for(const visitor of [false,true])for(const kind of v.animals){
+    const w=v.create(2),p=visitor?v.joinVillage(w,'Finch'):w.actors[0];
+    const a=w.actors.find(a=>a.kind===kind);
+    w.actors=[p,a];a.cd=10;
+    const x=kind==='Trout'?12:kind==='Frog'?-39:100;
+    a.x=a.goal=x;p.x=x-6;delete p.travel;
+    if(kind==='Trout')a.alt=-18;
+    wildlife(w,a);
+    if(kind==='Sheep'||kind==='Hen'){
+      assert.ok(!a.flight);
+    }else{
+      assert.equal(a.flight.kind,visitor?'visitor':'villager',kind);
+      assert.ok(a.x>x&&a.flight.x>x,kind);
+      if(kind==='Trout')assert.ok(a.flight.x<=41&&a.alt<-18);
+      if(kind==='Frog')assert.ok(a.flight.x<=-16);
+    }
+  }
+});
+
+test('a deer ignores people indoors, down the mine or incapacitated and remembers a real escape',()=>{
+  const w=v.create(33),deer=w.actors.find(a=>a.kind==='Deer'),p=w.actors[0];
+  w.actors=[p,deer];deer.wait=3;w.tick=22;p.x=deer.x+20;
+  for(const key of ['inside','depth','down','dead','hidden']){
+    p[key]=true;wildlife(w,deer);assert.ok(!deer.flight);delete p[key];
+  }
+  wildlife(w,deer);
+  assert.ok(deer.flight.x<deer.x-80);
+  w.actors=[deer];
+  const copy=v.restore(structuredClone(w));
+  quiet(w,60);quiet(copy,60);
+  assert.deepEqual(locations(w),locations(copy));
+});
+
+test('a bluebird can soar above the canopy and descends before reaching a crop',()=>{
+  const w=v.create(3),bird=w.actors.find(a=>a.kind==='Bluebird');
+  w.actors=[bird];bird.cd=100;w.forecast=5000;
+  let low=Infinity,high=0;
+  for(let i=0;i<260;i++){
+    const height=bird.alt;
+    quiet(w,1);
+    assert.ok(Math.abs(bird.alt-height)<=2.5);
+    low=Math.min(low,bird.alt);high=Math.max(high,bird.alt);
+  }
+  assert.ok(low<50&&high>100);
+  const c=w.crops[0];
+  w.crops=[c];c.growth=.5;bird.x=c.x;bird.alt=101;bird.cd=0;
+  quiet(w,1);
+  assert.ok(bird.cd<=0);
+  assert.equal(c.growth,.5);
+  quiet(w,42);
+  assert.ok(bird.cd>0&&bird.alt<32);
+});
 
 test('eleven species rest through a quiet night while the frog keeps hopping and calling',()=>{
   const w=dusk();

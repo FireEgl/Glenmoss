@@ -110,6 +110,9 @@ const GlenmossCombat = (() => {
       // An accidental kill must not turn into a hunt or interrupt the defense.
       w.stats.losses++;
       effect(w,a,'poof',5);
+    }else if(attacker.group==='person'&&a.kind==='Fox'){
+      log(w,attacker.kind+' shot a fox to protect the flock.','shield',a);
+      effect(w,a,'poof',5);
     }else if(attacker.group==='person'){
       const amount=a.kind==='Rabbit'?2:4;
       w.stats.hunts++;
@@ -232,7 +235,7 @@ const GlenmossCombat = (() => {
   }
   // Body width and height in world pixels, excluding wings, antlers and tails.
   const bodies={
-    Rabbit:[9,7],Deer:[12,11],Hen:[9,8],Sheep:[12,9],Fox:[11,7],Squirrel:[7,7],
+    Rabbit:[9,7],Deer:[19,16],Hen:[9,8],Sheep:[12,9],Fox:[11,7],Squirrel:[7,7],
     Boar:[12,7],Frog:[6,5],Bluebird:[8,5],Butterfly:[6,4],Bee:[5,4],Trout:[10,5]
   };
   const monsterWidths={'Stone brute':22,'Moss blob':23,Sporeling:16,Nightwing:12,
@@ -254,7 +257,7 @@ const GlenmossCombat = (() => {
         width=monsterWidths[a.kind];height=monsterHeights[a.kind];
       }else{
         [width,height]=bodies[a.kind];
-        if(a.resting)height=Math.min(height,a.kind==='Deer'?9:6);
+        if(a.resting)height=Math.min(height,a.kind==='Deer'?12:6);
         if(a.born){width*=.72;height*=.72}
       }
       const bottom=actorY(a,tick*step);

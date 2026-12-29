@@ -3,7 +3,7 @@ const GlenmossActions = (() => {
   const {byJob}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
-  const {edge,appleCount,clearApples,nearest,effect,winterPatrol,walk,ripeCones,
+  const {appleCount,clearApples,nearest,effect,huntingLimit,walk,ripeCones,
     growing,timberLoad,dayTicks}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {interrupt,completed,mealAvailable,carry,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -31,7 +31,7 @@ const GlenmossActions = (() => {
     if(t.job==='mine'){mineWork(w,a);return}
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
-      if(!prey||Math.abs(prey.x)>(winterPatrol(w)?edge:336)){a.task=null;return}
+      if(!prey||Math.abs(prey.x)>huntingLimit(w,true)){a.task=null;return}
       if(aimCrossbow(w,a,prey,23,t.work>=13))t.work=(t.work||0)+1;
       return;
     }

@@ -99,6 +99,38 @@ test('the first warning gives both banks ten seconds to reach a door, including 
   }
 });
 
+test('a lightning bolt can hit a tree crown and uses the same fire cooldown as cottages',()=>{
+  const w=v.create(1),apple=w.trees.find(t=>t.type==='Apple');
+  w.weather='Storm';w.forecast=1000;
+  for(const t of w.trees)if(t!==apple)t.soakedUntil=80;
+  w.trees[0].size=.25;delete w.trees[0].soakedUntil;
+  w.tick=10;w.seed=1978;weatherTick(w);
+  assert.equal(w.strikeX,apple.x);
+  assert.equal(w.strikeY,v.ground(apple.x)-Math.round(v.treeHeight(apple)*.85));
+  assert.equal(apple.fire,30);
+  assert.equal(apple.fruit,0);
+  assert.equal(w.nextFire,610);
+  assert.ok(w.events[0].msg.includes('Lightning set the apple tree'));
+  const copy=v.restore(structuredClone(w));
+  for(const valley of [w,copy]){
+    valley.tick=20;valley.seed=1978;weatherTick(valley);
+    assert.equal(valley.lightning,20);
+    assert.equal(valley.trees.filter(t=>t.fire).length,1);
+    assert.equal(valley.houses[0].health,100);
+  }
+  assert.deepEqual(copy,w);
+});
+
+test('lightning leaves wet trees and saplings alone even without an eligible roof',()=>{
+  const w=valley();
+  w.weather='Storm';w.seed=1978;w.tick=10;
+  for(const [i,t] of w.trees.entries())if(i%2)t.size=.54;else t.soakedUntil=390;
+  weatherTick(w);
+  assert.equal(w.lightning,w.tick);
+  assert.ok(!w.trees.some(t=>t.fire));
+  assert.equal(w.nextFire,undefined);
+});
+
 test('winter cancels a pending tornado without announcing a funnel or a lift',()=>{
   const w=v.create(21);
   forecast(w);

@@ -75,7 +75,7 @@ test('villagers skip ripe crops, abandon unfinished care at ripeness and still h
 test('pollination can end fieldwork later in the very same tick',()=>{
   const w=v.create(1),p=w.actors[1],bee=w.actors.find(a=>a.kind==='Bee'),c=w.crops[0];
   w.actors=[p,bee];w.crops=[c];w.food=31;w.mine.next=10000;
-  c.growth=.91;c.water=.1;p.x=c.x-40;bee.x=c.x;bee.cd=bee.wait=0;
+  c.growth=.91;c.water=.1;p.x=c.x-40;bee.x=c.x;bee.alt=10;bee.cd=bee.wait=0;
   v.tick(w);
   assert.equal(c.growth,1);
   assert.equal(p.task,null);

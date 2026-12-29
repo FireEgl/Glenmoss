@@ -15,11 +15,32 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
+  // Occupancy and shelter change immediately. The viewer animates the
+  // crossing separately, including a quick reversal at the same door.
+  const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  function doorway(p,a,tick,fraction,houses,reset){
+    const inside=!!a.inside;
+    if(reset||a.down||a.age<2)delete p.door;
+    else if(inside!==p.inside){
+      const threshold=inside?a.x:p.toX;
+      const h=houses.find(h=>h.build===10&&Math.abs(h.x-threshold)<=3);
+      if(h)p.door={x:h.x,start:tick,openFrom:p.door?.open||0,from:p.door?.opacity??(inside?1:0)};
+    }
+    p.inside=inside;
+    const d=p.door;
+    if(!d)return;
+    const elapsed=(tick+fraction-d.start)*step;
+    if(elapsed>=.8||!houses.some(h=>h.x===d.x&&h.build===10)){delete p.door;return}
+    d.open=(d.openFrom+(1-d.openFrom)*ease(elapsed/.2))*ease((.8-elapsed)/.26);
+    const crossing=ease((elapsed-(inside ? .14 : .06))/.34);
+    d.opacity=d.from+((inside?0:1)-d.from)*crossing;
+  }
   // Travel and gait share a single interpolation fraction. On a live
   // server, start at the last visible position if a snapshot was late.
-  function interpolate(p,a,tick,fraction,remote){
+  function interpolate(p,a,tick,fraction,remote,houses){
     const depth=a.depth||0,alt=a.alt||0,steps=a.steps||0;
     const reset=p.tick===undefined||tick<p.tick||(!a.agent&&Math.abs(p.x-a.x)>30);
+    if(houses&&a.group==='person')doorway(p,a,tick,fraction,houses,reset);
     if(reset||p.tick!==tick||fraction>=1){
       const snap=reset||fraction>=1;
       const continuous=!remote&&tick===p.tick+1;

@@ -7,13 +7,14 @@ const GlenmossWildlife = (() => {
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
+  const frogBank=(a,x)=>a.home<12?clamp(x,-44,-16):clamp(x,50,72);
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
     a.action=label;
     if(walk(w,a,a.goal,v)){
       a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
       a.wait=rand(w)*2;
-      if(a.kind==='Frog')a.goal=a.home<12?clamp(a.goal,-44,-16):clamp(a.goal,50,72);
+      if(a.kind==='Frog')a.goal=frogBank(a,a.goal);
       if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
     }
   }
@@ -116,19 +117,38 @@ const GlenmossWildlife = (() => {
   // Commit to an escape route, rather than turning back at the edge of sight.
   const sprint={Fox:215,Deer:175,Rabbit:138,Squirrel:132,Boar:126,Sheep:108,Hen:98,
     Frog:58,Bluebird:165,Butterfly:86,Bee:100};
+  // Domestic animals are comfortable around people. A bird already high
+  // overhead or a trout resting on the bottom is out of reach.
+  const shy={Deer:54,Fox:48,Boar:40,Rabbit:36,Squirrel:28,Bluebird:34,
+    Butterfly:12,Bee:9,Frog:15,Trout:15};
+  function passingPerson(w,a){
+    const radius=shy[a.kind];
+    if(!radius||a.flight||a.alt>52||a.alt<=-30||a.shyUntil>w.tick)return;
+    return nearest(w.actors,a.x,p=>p.group==='person'&&!p.dead&&!p.down&&!p.camping&&
+      !p.inside&&!p.hidden&&!p.depth,radius);
+  }
   function flee(w,a,foe,v,fly){
     if(a.bed)leaveBed(a);
     if(!a.flight){
-      const distance=sprint[a.kind];
+      const person=foe.group==='person';
+      const distance=person?shy[a.kind]*2:sprint[a.kind];
       let dir=Math.sign(a.x-foe.x)||foe.dir||1;
       // If boxed in at the boundary, make one break toward open country.
       if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
-      a.flight={x:clamp(a.x+dir*distance,-edge,edge),kind:foe.kind};
+      let x=clamp(a.x+dir*distance,-edge,edge);
+      if(a.kind==='Frog'&&a.travel===undefined)x=frogBank(a,x);
+      if(a.kind==='Trout'){x=clamp(x,-9,41);delete a.leap}
+      a.flight={x,kind:person?(foe.agent?'visitor':'villager'):foe.kind};
+      // A passerby can startle a flock once without keeping it in
+      // perpetual flight. Predators and wind still take priority.
+      if(person)a.shyUntil=w.tick+90;
       a.startled=w.tick;a.wait=0;
     }
     const threat=a.flight.kind;
     a.action='Fleeing a '+threat.toLowerCase();
-    a.alt=fly?fly+12:0;
+    if(a.kind==='Trout')a.alt=Math.max(-32,a.alt-2);
+    else if(a.kind==='Bluebird')a.alt=102;
+    else a.alt=fly?fly+12:0;
     if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
       delete a.flight;
       a.goal=a.x;
@@ -197,6 +217,8 @@ const GlenmossWildlife = (() => {
     }
     if(k==='Trout'){
       if(a.travel!==undefined){flyIn(w,a);return}
+      const person=passingPerson(w,a);
+      if(a.flight||person)return flee(w,a,person,v,fly);
       const leaping=w.tick-a.leap<8;
       if(night&&!leaping&&settle(w,a,v,fly))return;
       wander(w,a,v,range,'Swimming');
@@ -213,7 +235,7 @@ const GlenmossWildlife = (() => {
     const hunter=k==='Fox';
     const wind=w.tornado&&approachingTornado(w,a.x,75);
     const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
-      (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
+      (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
       delete a.nesting;
@@ -244,6 +266,7 @@ const GlenmossWildlife = (() => {
         return;
       }
     }
+    const altitude=a.alt;
     a.alt=fly;
     if(k==='Bee'||k==='Butterfly'||k==='Bluebird'){
       if(a.cd<=0){
@@ -251,7 +274,7 @@ const GlenmossWildlife = (() => {
         if(c){
           a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
-          if(walk(w,a,c.x,v,2)){
+          if(walk(w,a,c.x,v,2)&&altitude<=12.5){
             a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
             // A pollinator can ripen a crop after the gardener's turn.
             if(!growing(c))for(const p of w.actors)if(p.task?.id===c.id)checkFieldwork(w,p);
@@ -261,6 +284,8 @@ const GlenmossWildlife = (() => {
         }
         a.cd=3;
       }
+      // Each bird climbs and glides on its own rhythm between visits.
+      if(k==='Bluebird')a.alt+=62*(.5+.5*Math.sin(w.tick*.026+a.id*2.4))**2;
     }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
       const tree=nearest(w.trees,a.x,suitableSite.pick_apples,45);
       const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);

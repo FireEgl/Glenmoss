@@ -2,7 +2,7 @@
    visitor warnings can all sample it without making another random roll. */
 const GlenmossWeather=(()=>{
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted,treeHeight}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
@@ -115,11 +115,29 @@ const GlenmossWeather=(()=>{
     }
     if(reach===1)strikeActors(w,x,power);
   }
+  function lightningFire(w,target,message){
+    ignite(w,target);
+    w.nextFire=w.tick+600;
+    log(w,message,'fire',target);
+  }
   function lightning(w){
     w.lightning=w.tick;
+    const canIgnite=w.tick>=(w.nextFire||0);
     const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(h=>vulnerable(w,h)):[];
     const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
     if(!h){
+      // Some bolts that miss the village strike a live crown. Share the
+      // ignition cooldown with roofs even when every cottage is in ruins.
+      if(canIgnite&&rand(w)<.4){
+        const trees=w.trees.filter(t=>flammable(w,t));
+        if(trees.length){
+          const tree=pick(w,trees);
+          w.strikeX=tree.x;
+          w.strikeY=ground(tree.x)-Math.round(treeHeight(tree)*tree.size*.85);
+          lightningFire(w,tree,'Lightning set the '+tree.type.toLowerCase()+' tree on fire!');
+          return;
+        }
+      }
       w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
       w.strikeY=ground(w.strikeX)-36;
       return;
@@ -128,9 +146,8 @@ const GlenmossWeather=(()=>{
     w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
     h.scorch=true;h.health=Math.max(0,h.health-9);
     if(!h.health)collapse(w,h,'Lightning');
-    else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
-      ignite(w,h);w.nextFire=w.tick+600;
-      log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
+    else if(h.health>5&&flammable(w,h)&&canIgnite&&rand(w)<(h.armor ? .30 : .68)){
+      lightningFire(w,h,'Lightning set the roof of cottage '+(h.style+1)+' on fire!');
     }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
   }
   function weatherTick(w){

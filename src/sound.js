@@ -585,11 +585,7 @@ function createGlenmossAudio(onFallback=()=>{}){
         break;
       // Wildlife. The call, breath and movement of each animal share its position.
       case 'Frog':
-        for(const [delay,pitch] of [[0,v],[.39,v*.83]]){
-          reed(115*pitch,162*pitch,96*pitch,690,.37,.303,delay,8);
-          call(252*pitch,317*pitch,203*pitch,.31,.073,delay+.02,7);
-          rush(940,330,.24,.091,delay+.045,'bandpass',.06,2);
-        }
+        reaction('frog',.52);
         break;
       case 'Hen':
         for(const delay of [0,.14,.4]){
@@ -732,7 +728,7 @@ function createGlenmossAudio(onFallback=()=>{}){
   // Motion tracking is local to this listener. Looking around, replaying a
   // snapshot or muting a channel must never consume the world's random seed.
   const motion=new Map(),due=new Map();
-  const shortClips={plip:.22,Rabbit:.21,wings:.43,
+  const shortClips={plip:.22,Rabbit:.21,wings:.43,Frog:1.1,
     Butterfly:.43,catch:.13,Trout:.39,crunch:.38,Fox:.32,Bluebird:.58,osprey:.55};
   let millPhase;
   const clock=()=>media?performance.now()/1000:now();

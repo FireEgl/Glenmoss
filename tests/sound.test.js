@@ -455,7 +455,7 @@ test('a firework launches and bursts once on the action channel',()=>{
 });
 
 test('a night frog calls once from its bank on the wildlife slider, even when action sounds are off',()=>{
-  const {audio,ctx,curves,times,panners}=recorder();
+  const {audio,ctx,sources,times,panners}=recorder();
   audio.setVolumes(0,0,0,.7);
   const w=Glenmoss.create(18),frog=w.actors.find(a=>a.kind==='Frog');
   w.tick=1000;w.actors=[frog];frog.wait=0;
@@ -466,7 +466,10 @@ test('a night frog calls once from its bank on the wildlife slider, even when ac
   assert.deepEqual(w,before);
   assert.equal(panners.length,1);
   assert.equal(panners[0].pan.value,frog.x/100);
-  assert.ok(curves.length>=2&&times.length>0);
+  const croak=sources.at(-1).buffer;
+  assert.equal(croak.sampleRate,12000);
+  assert.ok(croak.duration>.7&&croak.duration<1&&times.length===1);
+  assert.ok(croak.getChannelData(0).some(sample=>Math.abs(sample)>.25));
   audio.step(w,0,200);
   assert.equal(panners.length,1);
   ctx.currentTime+=8;

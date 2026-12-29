@@ -73,8 +73,7 @@ const Paint=(()=>{
     if(!cache[key]){const save=seed; cache[key]=buffer(w,h,fn);seed=save}
     return cache[key];
   }
-  // Keep a single reusable canvas for values that change on simulation ticks.
-  // Caching every angle or snow depth would grow indefinitely.
+  // Keep one reusable canvas rather than a separate one for every snow depth.
   function latest(w,h,draw){
     let paper,previous;
     return value=>{
@@ -115,19 +114,21 @@ const Paint=(()=>{
       for(let i=0;i<22;i++)rect(int(4,125),int(58,68),int(4,33),1,one(shade));
     });
   }
-  function clouds(cam,t,W,H,light,weather){
+  function clouds(cam,t,W,H,light){
     ctx.save();ctx.globalAlpha=.16+.81*light;
     for(let i=0;i<6;i++){
       const span=942;
-      const x=((i*157+span*2+t*.76-cam*.22+85)%span)-205;
-      const scale=[.83,.68,.45,1.03,.46,.81][(i+6)%6];
-      const y=[.16,.014,.105,.013,.26,.12][(i+6)%6];
-      ctx.drawImage(cloud((i+6)%6),R(W*.5+x-270-(i===1?26:0)),R(H*y),R(164*scale),R(70*scale));
+      const x=(i*157+span*2+t*.76-cam*.22+85)%span-475-(i===1?26:0);
+      const scale=[.83,.68,.45,1.03,.46,.81][i];
+      const y=[.16,.014,.105,.013,.26,.12][i];
+      // Repeat beyond the camera edges so the wrap is invisible at Fit.
+      for(let u=W*.5+x-span;u<W;u+=span)if(u>-170)
+        ctx.drawImage(cloud(i),u,R(H*y),R(164*scale),R(70*scale));
     }
-    seed=7782;
+    seed=7782;ctx.fillStyle='#ffffff75';
     for(let i=0;i<46;i++){
       const x=(int(0,999)+t*.46-cam*.19+1000)%1000-500+W*.5;
-      rect(x,int(R(H*.33),R(H*.56)),int(4,32),1,'#ffffff75');
+      ctx.fillRect(x,int(R(H*.33),R(H*.56)),int(4,32),1);
     }
     ctx.restore();
   }
@@ -139,7 +140,11 @@ const Paint=(()=>{
     for(let i=-r;i<=r;i++){
       jitter=clamp(jitter+int(-1,1),-4,4);
       const k=i/r;
-      slopes.push([x+i,y+R(Math.abs(k)*h+Math.abs(k)*9*S(k*16)+jitter+S(k*22)*3+S(k*36)*2.7+S(k*7)*7)]);
+      // Round the summit into broad shoulders, keeping the broken rock
+      // and snowfields along each flank.
+      const u=Math.abs(k),rise=u<.48?u*u/.96:u-.24;
+      const detail=jitter+S(k*22)*2.5+S(k*36)*1.8+S(k*7)*5;
+      slopes.push([x+i,y+R(6+rise*(h-6)/.76+u*8*S(k*16)+detail*(.24+.76*u))]);
     }
     for(let [a,b] of slopes)rect(a,b,1,Math.max(1,y+h+20-b),a<x?lit:blue);
     let ridge=x;
@@ -272,15 +277,14 @@ const Paint=(()=>{
       const shift=t*(9+7*j)+cam*.22;
       ctx.globalAlpha=amount*(j?1:.69);
       for(let x=-460-shift%226;x<W;x+=226){
-        const y=R(H*(j?.01:.098)+7*S((x+shift)*.02+j));
-        blit(stormCloud(),x+j*60,y-22);
+        const y=H*(j?.01:.098)+7*S((x+shift)*.02+j);
+        ctx.drawImage(stormCloud(),x+j*60,y-22);
       }
     }
     ctx.restore();
   }
-  function sky(w,t,cam,W,H,Y,daylight,dusk){
+  function sky(w,t,cam,W,H,Y,daylight,dusk,h){
     const day=landscape[Glenmoss.season(w)].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
-    const h=Glenmoss.time(w);
     grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
     if(daylight<.88){
       seed=8417;
@@ -293,10 +297,11 @@ const Paint=(()=>{
       ctx.globalAlpha=1;
     }
     const moon=h<5.9||h>18.5,p=moon?((h+6)%24)/12:(h-6)/12.5;
-    const sunX=R((.13+p*.74)*W-cam*.025),sunY=R(H*(.47-.309*Math.pow(Math.max(0,S(PI*p)),.49)));
+    const sunX=(.13+p*.74)*W-cam*.025,sunY=H*(.47-.309*Math.pow(Math.max(0,S(PI*p)),.49));
     const transform=ctx.getTransform();
-    if(transform.d>1)disk(moon,sunX,sunY);
-    else blit(get(moon?'moon':'sun',128,128,()=>disk(moon,64,64)),sunX-64,sunY-64);
+    // Allow fractional motion only on the distant, softly lit sky layers.
+    ctx.save();ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(get(moon?'moon':'sun',128,128,()=>disk(moon,64,64)),sunX-64,sunY-64);
     if(moon&&daylight<.45){
       glow(sunX,sunY,34,'#bedaed7b');
       const a=(t+6)%29;
@@ -306,8 +311,9 @@ const Paint=(()=>{
         dot(x,y,'#fff9df',2);
       }
     }
-    clouds(cam,t,W,H,daylight,w.weather);
+    clouds(cam,t,W,H,daylight);
     if(w.severe)overcast(t,W,H,cam,clamp((t-w.changed*.1)/2,0,1)*(.46+.54*daylight));
+    ctx.restore();
     // Snow clouds shade the sky only. Leave the village and its lamps clear.
     if(w.weather==='Snow'&&daylight){
       ctx.globalAlpha=daylight*clamp((w.tick-w.changed)*.036,0,1);
@@ -878,6 +884,33 @@ const Paint=(()=>{
     rect(10,-15,3,4,wood[0]);dot(11,-14,'#ffbc43',2);dot(11,-14,'#fff69f');
     rect(-4,-3,23,4,wood[0]);rect(-3,-2,21,2,'#aa7c58');rect(-1,-3,18,1,'#e5b789');
   }
+  // Keep the stone arch and sill in the cached cottage. Only the planks
+  // swing inward, revealing a little warm light across the floorboards.
+  function openDoor(x,y,amount){
+    const stage=R(amount*11);
+    if(!stage)return;
+    const image=get('openDoor'+stage,13,22,()=>{
+      for(let i=-6;i<=6;i++){
+        const top=6-R(Math.sqrt(40-i*i));
+        rect(i+6,top,1,22-top,'#271928');
+        rect(i+6,top+3,1,19-top,i%4?'#492832':'#362031');
+      }
+      rect(0,14,13,4,'#713739');rect(0,18,13,4,'#aa5632');
+      rect(0,19,13,1,'#d08841');rect(0,21,13,1,'#f6bc65');
+      rect(9,7,1,5,'#b36639');dot(9,7,'#ffe789');rect(8,11,5,2,'#271928');
+      const width=13-stage;
+      for(let i=0;i<width;i++){
+        const u=R(12*i/(width-1)),inset=R(i*stage/(width*4));
+        const top=6-R(Math.sqrt(40-(u-6)**2))+inset;
+        rect(i,top,1,22-top-inset,u%3?wood[2]:wood[1]);
+        for(const j of [7,17])dot(i,j-inset,ink);
+      }
+      rect(width-1,5,1,17-R(stage/4),wood[0]);dot(width-2,11,'#ffcc70');
+    });
+    blit(image,x+1,y-25);
+    ctx.save();ctx.globalAlpha=amount;
+    oval(x+8,y,8,1,'#ffc36c66');ctx.restore();
+  }
   function lamp(x,y,lit){
     if(!lit){
       rect(x-3,y-4,7,9,ink);rect(x-4,y-3,9,2,ink);
@@ -1088,10 +1121,10 @@ const Paint=(()=>{
     line(2,-95,15,-94,'#e88454');
     dot(5,-93,'#fff0a5',2);
   }
-  const rotor=latest(90,90,t=>{
+  function rotor(){
     ctx.translate(45,104);
     for(let j=0;j<4;j++){
-      let r=t+j*PI/2+.36;
+      const r=j*PI/2;
       const pt=(u,v)=>[R(C(r)*u-S(r)*v),R(-59+S(r)*u+C(r)*v)];
       poly([pt(10,0),pt(39,0),pt(39,8),pt(10,5)],'#fff1b9');
       for(let i=10;i<40;i+=5)line(...pt(i,0),...pt(i,5+(i-10)/10),'#bf8151');
@@ -1102,8 +1135,7 @@ const Paint=(()=>{
       line(...pt(10,2),...pt(39,3),'#deb574');
       line(...pt(10,5),...pt(39,8),'#9d5232');line(...pt(0,0),...pt(41,0),wood[0],3);line(...pt(0,0),...pt(41,0),wood[3],1);
     }
-    oval(0,-59,5,5,wood[0]);oval(0,-59,3,3,wood[3]);dot(-1,-60,'#f8dd95',2);
-  });
+  }
   function windmill(t,snow){
     ctx.save();ctx.translate(220,-16);
     blit(get('mill',88,124,()=>{
@@ -1114,7 +1146,12 @@ const Paint=(()=>{
       for(const side of [-1,1])line(0,-88,side*22,-63,'#e7f4f8',3);
       rect(-26,-42,52,2,'#eff7f9');ctx.globalAlpha=1;
     }
-    blit(rotor(t),-45,-104);
+    // Rotate one cached set of sails around the axle at display rate.
+    ctx.translate(0,-59);
+    ctx.save();ctx.rotate(t+.36);ctx.imageSmoothingEnabled=true;
+    blit(get('sails',90,90,rotor),-45,-45);
+    ctx.restore();
+    oval(0,0,5,5,wood[0]);oval(0,0,3,3,wood[3]);dot(-1,-1,'#f8dd95',2);
     ctx.restore();
   }
   // The same shell highlights follow the eggs from straw to basket.
@@ -1182,18 +1219,6 @@ const Paint=(()=>{
     dot(x-2,y-3,'#fff8db');
     dot(x+1,y,'#d78546');
   }
-  function mineLamps(m,draw){
-    const x=Glenmoss.pitX;
-    for(const d of m.drives)for(let i=24;i<d.dug+6;i+=62){
-      draw(x+Math.sign(d.offset)*(i+7),d.level-21);
-    }
-    for(let y=26;y<m.depth;y+=38)draw(x-10,y-4);
-    draw(x-6,-13);
-  }
-  function mineLamp(x,y){
-    rect(x,y-4,1,5,wood[0]);rect(x-2,y,5,6,ink);
-    rect(x-1,y+1,3,3,'#fe9123');dot(x,y+1,'#fff890',2);
-  }
   function post(x,y,k){
     rect(x,y,4,k,wood[0]);rect(x+1,y,2,k-1,wood[2]);
     rect(x+1,y,1,k-3,wood[3]);
@@ -1219,7 +1244,7 @@ const Paint=(()=>{
         rect(u,y-1,1,1,i%6?wood[3]:wood[1]);
         if(i%7===1)dot(u,y-2,'#817271');
       }
-      // A timber frame every few strides, with a lamp on every other one.
+      // A timber frame every few strides.
       for(let i=24;i<length-4;i+=31){
         const u=x+side*i;
         post(u-2,y-25,25);
@@ -1231,18 +1256,19 @@ const Paint=(()=>{
         const u=vein+side*(R(3*S(i*2.31))+F(i*.8));
         oreRock(u,y-4-i*2,i%3+3);
       }
-      glow(vein,y-11,13,'#ffb95149');
+      rect(left,y-29,length,33,'#05061895');
     }
     const bottom=m.depth;
-    rect(x-12,0,25,bottom+2,'#15121e');
+    rect(x-9,0,19,bottom+2,'#100e1b');
     for(const s of [-1,1]){
-      for(let y=3;y<=bottom-25;y++)rect(x+s*12-1,y,3,1,y%7?'#372334':'#5c3839');
-      rect(x+s*9-1,-4,3,bottom+4,wood[1]);rect(x+s*9,-4,1,bottom+3,wood[4]);
+      for(let y=3;y<=bottom-25;y++)rect(x+s*9-1,y,3,1,y%7?'#372334':'#5c3839');
+      rect(x+s*5-1,-4,3,bottom+4,wood[1]);rect(x+s*5,-4,1,bottom+3,wood[4]);
     }
     for(let y=0;y<bottom;y+=5){
-      rect(x-9,y,19,2,wood[1]);rect(x-9,y,19,1,wood[3]);
-      dot(x-9,y,'#e4c687');dot(x+9,y,'#e4c687');
+      rect(x-5,y,11,2,wood[1]);rect(x-5,y,11,1,wood[3]);
+      dot(x-5,y,'#e4c687');dot(x+5,y,'#e4c687');
     }
+    grad(0,bottom,['#08061800','#08061888','#080618b0'],x-10,21);
     // Surface hoist and pithead.
     for(const s of [-1,1]){
       post(x+8*s-2,-19,21);
@@ -1252,7 +1278,6 @@ const Paint=(()=>{
     rect(x-12,-21,25,4,ink);rect(x-11,-20,23,2,wood[3]);
     oval(x,-19,4,4,ink);oval(x,-19,3,3,'#72646c');oval(x,-19,2,2,ink);
     rect(x+3,-17,1,17,'#c79752');
-    mineLamps(m,mineLamp);
   }
   function mine(m,t,viewLeft,viewRight){
     const x=Glenmoss.pitX,left=x-m.drives[1].dug-34,right=x+m.drives[0].dug+34;
@@ -1260,13 +1285,6 @@ const Paint=(()=>{
     blit(get('mine',right-left,m.depth+32,()=>{
       ctx.translate(-left,26);mineArt(m);
     }),left,-26);
-    const halo=get('mineGlow',36,36,()=>glow(18,18,18,'#fea12e7c'));
-    ctx.save();
-    mineLamps(m,(u,v)=>{
-      ctx.globalAlpha=.92+.08*S(t*4+u);
-      blit(halo,u-18,v-15);
-    });
-    ctx.restore();
     const angle=t*1.9;
     line(x-2*C(angle),-19-2*S(angle),x+2*C(angle),-19+2*S(angle),'#e5b26b');
     for(let j=0;j<Math.min(4,m.ore);j++)oreRock(x+10+j%2*4,-2-F(j/2)*4,3);
@@ -1274,7 +1292,6 @@ const Paint=(()=>{
   function miner(a,t,steps){
     const task=a.task,work=task.phase==='extract';
     const climb=a.move&&(task.phase==='down'||task.phase==='up');
-    glow(2,-16,22,'#ffc3545c');
     // Helmet with an amber lamp.
     rect(-6,-22,12,5,ink);rect(-4,-23,8,1,ink);
     rect(-5,-21,10,3,'#d47b29');rect(-4,-22,8,2,'#ffc04b');
@@ -1754,7 +1771,28 @@ const Paint=(()=>{
   }
   const critters={
     Rabbit:['...##.##...','...#w##w#..','...#p##p#..','...#p##w#..','..##wwwww#.','.#wwwiw#w#.','#i#wwwwwis#','.##wssss##.','..##.###...'],
-    Deer:['........b.b...b','.......bb.b..b.','........bb..b..','..........bb...','......#bb#b###.','.......#bbbbbb#','.......#bbo#bb#','..#######booow#','.#bhahhbboo##..','#bishhihhb#....','.booooooo#.....','..#wwwwwb#.....','..#b#.##b#.....','..#b#..#b#.....','..##...##......'],
+    Deer:[
+      '.............i....s....i..',
+      '.............s.s..s.i..s..',
+      '.............sss..h.s.ss..',
+      '..............bh..h.ssh...',
+      '...............bb.hbb.....',
+      '............##..#b#b.##...',
+      '............#sh######s#...',
+      '.............#bhasash#....',
+      '..............#bhhh#hh#...',
+      '..............#bhhs##sh##.',
+      '.............#bhhhswiww##.',
+      '............#bhhhhwi###...',
+      '.#..########bhhhhsi#......',
+      '.w##sssasaahhhbhsi#.......',
+      '.#ihhhhahhhhhhbhsi#.......',
+      '..#shahhhsahhhhbs#........',
+      '..#shhhbhhhhhhhbb#........',
+      '..#bhhbbbhbbbhhbb#........',
+      '...#hhbissiiibbhb#........',
+      '...#bb#########bb#........'
+    ],
     Hen:['.....rrr..','....#wrw#.','w#..#ww#w#','#ww##wwwoy','.wwsiswwr.','.#wwwww#..','..#sss#...','...o.o....'],
     Fox:['............#..#','..##.......#o##o','.#ww#.....#aooo#','.wooo######oo#o#','..aooaooooooiws#','...#rrrrooiww##.','.....#o#..#o#...','.....##...##....'],
     Sheep:['...wwwww.....','..wiwwwiw....','.wwsswwwwww##','wssiwwiww#kk#','.wwwwwsww#b#w','.swwsswws#bb#','..sssssss##..','..#b#..#b#...','..##...##....'],
@@ -1791,7 +1829,22 @@ const Paint=(()=>{
   // Bedtime silhouettes keep ears tucked, legs folded and wings closed.
   const asleep={
     Rabbit:['.#####......','.#pwww####..','..###wwwww#.','.#wwwwww##w#','wwwwwwsswws#','.##ssssss##.','...######...'],
-    Deer:['..........b..b..','.........bb.b...','..######..bb....','.#bbbbbb###b##..','#bwwwbob#bbbbb#.','#boobboobb##bb##','#oooooooowwwwbb#','.##bss##bww####.','...#########....'],
+    Deer:[
+      '................s..s.s..',
+      '..............s.s..s.s..',
+      '...............sbb.bbb..',
+      '..............#..b.b....',
+      '.............#sh######..',
+      '....#########b#hhahhs#..',
+      '..##ssaasashhbhhhs##sh#.',
+      '.#ihhhhhhhhhbbhhhswiww##',
+      '#ishahhshahhhbbhhww###..',
+      '#wbhhhhhhhhhhhbhsi#.....',
+      '.#bhhhbbbhbbbhbbsi#.....',
+      '.#bhhbsibbssibbb##......',
+      '..#bbbbbb##bbbbbbb##....',
+      '...#################....'
+    ],
     Hen:['..#####.....','.#wwwww#rr..','wwwwwwwwww#.','#wwwwww##woy','.wwwwsswwr..','..#sssss#...','...#####....'],
     Fox:['........#..#..','...######oo#..','..#roooooooo#.','.#ooooooo##ow#','#oooorrrwwww#.','#rooowww###...','.##rrrooooo#..','...########...'],
     Sheep:['...wwwwww....','..wwwwwwww...','.wwsswwww####','wsswwwww#bbb#','wwwwwwwwb##bw','.wsswwwssbb#.','..#######....'],
@@ -1821,6 +1874,23 @@ const Paint=(()=>{
       return;
     }
     const s=critters[k],x=-F(s[0].length/2),y=-s.length;
+    if(k==='Deer'){
+      // Opposite diagonal pairs support the body as each hoof lifts.
+      for(const far of [1,0])for(const end of [-1,1]){
+        const phase=steps*PI+(far?PI:0)+(end<0?PI:0);
+        const hip=(end<0?-9:3)+far*2;
+        const foot=hip+(a.move?R(3*C(phase)):far?1:-1);
+        const lift=a.move?R(Math.max(0,S(phase))*3):0;
+        const knee=R((hip+foot)/2)+end;
+        const shade=far?pal.k:pal.b;
+        line(hip,-9,knee,-5-lift/2,shade,2);
+        line(knee,-5-lift/2,foot,-2-lift,shade,2);
+        if(!far)line(hip,-9,knee,-5-lift/2,pal.h);
+        rect(foot,-1-lift,3,1,ink);
+      }
+      stamp('animalDeer',s,pal,x,y-7);
+      return;
+    }
     stamp('animal'+k,s,pal,x,y);
     if(k==='Frog'&&!a.move&&a.croak!==undefined){
       const age=t-a.croak*Glenmoss.step;
@@ -1830,7 +1900,7 @@ const Paint=(()=>{
       }
     }
     if(k==='Bluebird')rect(-3,-4,4,R(4*S(t*15)),'#2d6985');
-    if(a.move&&['Deer','Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
+    if(a.move&&['Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
       const u=k==='Hen'?'#e79235':ink;
       line(x+2,-2,x+2+R(C(steps*PI)*1.8),0,u);line(2,-2,2-R(C(steps*PI)*1.8),0,u);
     }
@@ -1864,24 +1934,41 @@ const Paint=(()=>{
     }
   }
 
-  // Each miner uses their side of the shared ladder. Blend the offset out
-  // at both ends without changing the simulated route or rescue coordinates.
+  // Share a narrow ladder. Keep each miner in reach of the rungs and
+  // blend the offset away at the surface and in the tunnels.
   function actorX(a,position){
     const x=position?.x??a.x;
+    if(position?.door)return x+(position.door.x+7-x)*(1-position.door.opacity);
     if(!a.depth||a.task?.job!=='mine')return x;
     const distance=Math.abs(x-Glenmoss.pitX);
-    const offset=Math.min(6,position?.depth??a.depth,Math.max(0,6-distance/3));
+    const offset=Math.min(2.5,position?.depth??a.depth,Math.max(0,2.5-distance/4));
     return x+(a.task.index===0?offset:-offset);
   }
+  let crossing;
   function actor(a,t,position,torch,speed){
-    if(a.inside||a.hidden)return;
+    const opacity=position?.door?.opacity??(a.inside?0:1);
+    if(!opacity||a.hidden)return;
     const x=actorX(a,position);
-    ctx.save();
     const steps=position?.steps??a.steps??0,y=pose(a,t,position);
-    ctx.translate(R(x),y);ctx.scale(a.dir,1);
-    if(!a.alt&&!a.depth)oval(0,G(x)-y,a.group==='monster'?13:6,1,'#35193873');
+    // Fade the entire sprite as one layer, including its tools and clothing.
+    const scene=ctx;
+    if(opacity<1){
+      crossing??=buffer(80,76,()=>{});
+      ctx=crossing.getContext('2d');ctx.clearRect(0,0,80,76);
+    }
+    ctx.save();
+    if(opacity<1)ctx.translate(40,52);
+    else ctx.translate(R(x),y);
+    ctx.scale(a.dir,1);
+    if(!a.alt&&!a.depth)oval(0,G(x)-y,a.group==='monster'?13:a.kind==='Deer'?10:6,1,'#35193873');
     if(t*10-a.hurt<4)ctx.translate(-3,0);
     if(a.group==='person'){
+      if(a.task?.job==='mine'){
+        // The pool of light follows the helmet, even in the daytime.
+        blit(get('headlamp',72,72,()=>{
+          glow(36,36,36,'#ffac4654');glow(32,36,20,'#ffdd9185');
+        }),-21,-53);
+      }
       if(a.camping){
         const y=-16-R(S(t*2+a.id)*2);
         sprite(['wwwww','...w.','..w..','.w...','wwwww'],{w:'#ddfaff'},6,y);
@@ -1907,13 +1994,18 @@ const Paint=(()=>{
     }else if(a.group==='monster')monster(a,t,false,steps);
     else {
       if(t*10-a.startled<10){
-        const y=-(critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
+        const y=-(a.kind==='Deer'?27:critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
       if(a.born)ctx.scale(.72,.72);
       animal(a,t,steps);
     }
     ctx.restore();
+    if(opacity<1){
+      ctx=scene;ctx.save();ctx.globalAlpha*=opacity;
+      blit(crossing,x-40,y-52-R((1-opacity)*3));ctx.restore();
+      return;
+    }
     // Draw upright regardless of direction, age scaling or a prone pose.
     if(a.group==='person')warningSign(a,t,R(x),y,speed);
   }
@@ -2442,14 +2534,16 @@ const Paint=(()=>{
     ctx.setTransform(scale,0,0,1,0,0);
     const W=canvas.width/scale,H=canvas.height,Y=R(baseline),left=cam-W/2,right=cam+W/2;
     const origin=R(-left*scale)/scale;
-    const h=Glenmoss.time(w),light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
+    const elapsed=w.paused?0:Math.max(0,t-w.tick*Glenmoss.step);
+    const h=(Glenmoss.time(w)+(w.timeLock||w.localClock?0:elapsed/Glenmoss.hour))%24;
+    const light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
     const dusk=Math.max(0,1-Math.abs(Math.abs(h-12.25)-5.9)*.68);
     // Keep the horizon above the treetops in the overview. The foreground stays at
     // one canvas pixel per landscape pixel, including in tall, narrow windows.
     const skyHeight=Math.max(130,Y/.741);
     const backdrop=Math.max(1,skyHeight/455);
     ctx.save();ctx.scale(backdrop,backdrop);
-    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk);
+    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h);
     ctx.restore();
     rect(0,Y+180,W,Math.max(0,H-Y-180),'#171727');
     ctx.save();ctx.translate(origin,Y);
@@ -2458,7 +2552,7 @@ const Paint=(()=>{
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
     trees(w,left,right,season);
-    if(left<265&&right>175)windmill(w.blades,snow);
+    if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);
@@ -2478,6 +2572,14 @@ const Paint=(()=>{
       }
       const y=G(h.x),safe=Glenmoss.safeHome(h);
       blit(cottage(h),h.x-60,y-104);
+      if(positions&&h.build===10){
+        let open=0;
+        for(const a of w.actors)if(a.group==='person'){
+          const door=positions.get(a.id)?.door;
+          if(door?.x===h.x)open=Math.max(open,door.open);
+        }
+        if(open)openDoor(h.x,y,open);
+      }
       if(safe){
         const occupants=Glenmoss.cottageOccupants(w,h);
         const lower=occupants.length>0;
@@ -2586,8 +2688,6 @@ const Paint=(()=>{
         }
         if(lower)glow(x+8,y-14,14,'#ffb52d9a');
       }
-      const warm=get('mineNight',32,32,()=>glow(16,16,16,'#ff9e4695'));
-      mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
         const pos=positions?.get(a.id),x=pos?.x??a.x;

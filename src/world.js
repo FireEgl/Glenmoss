@@ -219,6 +219,7 @@ const Glenmoss = (() => {
       if(!listeners.size)tickListeners.delete(w);
     };
   }
+  const bladeRate=w=>w.weather==='Wind' ? .52 : w.weather==='Storm' ? .77 : w.grain ? .32 : .18;
   function tick(w) {
     if(w.visitorsOnly&&w.paused)return;
     if(!w.daily)rollDay(w);
@@ -227,7 +228,7 @@ const Glenmoss = (() => {
     for(const p of w.actors)if(p.order?.estimate!==undefined)p.order.elapsedMs+=step*1000/w.speed;
     transitionSeason(w,before);
     w.snow=clamp((w.snow||0)+(w.weather==='Snow'?.004:season(w)==='Winter'?-.00055:-.006),0,1);
-    w.blades=((w.blades||0)+step*(w.weather==='Wind'?.52:w.weather==='Storm'?.77:w.grain?.32:.18))%(Math.PI*2);
+    w.blades=((w.blades||0)+step*bladeRate(w))%(Math.PI*2);
     burnWicks(w);
     transitionLight(w,night);
     advanceWounds(w);
@@ -282,7 +283,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,weatherName,tornadoAt,tornadoCountdown,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
+    aiming,weatherName,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();

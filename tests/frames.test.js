@@ -1,9 +1,47 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace,visitorScore,visitorCaption,placeNames}=require('../src/frames');
+const {rates,pace,interpolate,visitorScore,visitorCaption,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
+
+test('residents and visitors fade through a door without changing shelter or replaying entry on load',()=>{
+  for(const remote of [false,true]){
+    const w=sim.create(7),h=w.houses[0],a=remote?sim.joinVillage(w,'Reed'):w.actors[0];
+    a.x=h.x+2;
+    const p={},frame=(tick,t=0)=>interpolate(p,a,tick,t,remote,w.houses).door;
+    assert.equal(frame(1),undefined);
+    a.inside=true;
+    const copy=structuredClone(a);
+    assert.equal(frame(2).opacity,1);
+    assert.equal(frame(4).open,1);
+    assert.ok(frame(5).opacity>0&&p.door.opacity<1);
+    assert.equal(frame(7).opacity,0);
+    assert.equal(frame(10),undefined);
+    assert.deepEqual(a,copy);
+    assert.equal(interpolate({},a,10,1,remote,w.houses).door,undefined);
+    a.inside=false;a.x+=3;
+    assert.equal(frame(11).opacity,0);
+    assert.equal(p.door.x,h.x);
+    assert.ok(frame(12,.5).opacity>0&&p.door.opacity<1);
+    assert.equal(frame(15).opacity,1);
+    assert.ok(frame(18).open<1);
+    assert.equal(frame(19),undefined);
+  }
+});
+
+test('turning around mid-crossing keeps the current pose and a collapse removes the doorway',()=>{
+  const w=sim.create(3),h=w.houses[0],a=w.actors[0],p={};
+  const frame=t=>interpolate(p,a,t,.5,false,w.houses).door;
+  a.x=h.x;frame(0);
+  a.inside=true;frame(1);
+  const opacity=frame(3).opacity;
+  a.inside=false;
+  assert.equal(frame(4).opacity,opacity);
+  assert.equal(p.door.open,1);
+  h.build=0;
+  assert.equal(frame(5),undefined);
+});
 
 test('frame limits follow browser refresh and keep fractional time across rounded timestamps',()=>{
   assert.ok(rates.includes(60));
