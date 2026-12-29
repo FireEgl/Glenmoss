@@ -126,7 +126,8 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   const building=await a.call('select_duty',{wait:false,duty:'build'});
   assert.equal(building.assignment.estimatedSeconds,(await a.call('get_status')).assignment.estimatedSeconds);
   const second=await b.call('select_duty',{wait:false,duty:'build'});
-  assert.equal(second.assignment.state,'waiting');
+  assert.equal(second.assignment.state,'waiting'); // Paused, but a different building site is reserved.
+  assert.equal(second.assignment.claim.site,'cottage 3');
   assert.equal(second.villager.duty,'build');
   assert.equal(second.assignment.context.sites[0].worker,'Nova');
   assert.deepEqual(second.assignment.context.stores,{timber:5,iron:2});
@@ -372,12 +373,13 @@ test('a sleep order without shelter reports the outdoor activity even while paus
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.close();server.closeAllConnections()});
-  const {call}=await connect(t,'http://127.0.0.1:'+server.address().port);
+  const {call,client}=await connect(t,'http://127.0.0.1:'+server.address().port);
   await call('login',{name:'Nim'});
   const a=w.actors[0];
   a.x=home.x;delete a.travel;
   await call('select_duty',{wait:false,duty:'guard'});
-  const order=await call('select_duty',{wait:false,duty:'sleep'});
+  const order=failedDuty(await client.callTool({name:'select_duty',arguments:{wait:false,duty:'sleep'}}),'sleep');
+  assert.match(order.reason,/safe cottage/);
   assert.equal(order.villager.activity,'Looking for a reading spot');
   assert.equal(order.assignment.description,order.villager.activity);
   w.paused=false;
@@ -496,16 +498,19 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
-test('background miners earn duty time independently of client waits and queue time',async t=>{
+test('background miners earn duty time and rejected requests earn none',async t=>{
   const {join,run}=await manualValley(t);
   const first=await join('Birch'),second=await join('Ash'),queued=await join('Oak');
-  for(const p of [first,second,queued])await p.call('select_duty',{duty:'mine',wait:false});
+  for(const p of [first,second])await p.call('select_duty',{duty:'mine',wait:false});
+  await queued.call('select_duty',{duty:'mine',wait:false},true);
   run(30);
   assert.equal(first.a.dutyTicks,30);
   assert.equal(second.a.dutyTicks,30);
-  assert.ok(queued.a.conflict);
+  assert.ok(queued.a.failedDuty.conflict);
   assert.equal(queued.a.dutyTicks,0);
   await first.call('logout');
+  assert.equal(queued.a.duty,'sleep');
+  await queued.call('select_duty',{duty:'mine',wait:false});
   run(10);
   assert.equal(queued.a.dutyTicks,10);
   assert.equal(second.a.dutyTicks,40);
@@ -608,8 +613,9 @@ test('a lost HTTP client releases its tunnel, ration and name while other visito
   w.paused=true;
   const miner=await join('Sage'),other=await join('Wren'),queued=await join('Elm');
   const id=miner.transport.sessionId;
-  for(const p of [miner,other,queued])await p.call('select_duty',{duty:'mine',wait:false});
-  assert.ok(queued.a.conflict);
+  for(const p of [miner,other])await p.call('select_duty',{duty:'mine',wait:false});
+  await queued.call('select_duty',{duty:'mine',wait:false},true);
+  assert.ok(queued.a.failedDuty.conflict);
   const food=w.food;
   miner.a.ration=true;w.food--;
   await miner.client.close(); // Abort the stream without sending DELETE.
@@ -618,6 +624,8 @@ test('a lost HTTP client releases its tunnel, ration and name while other visito
   assert.equal(w.daily.rows[miner.a.id].outcome,'left');
   assert.equal(w.events.filter(e=>e.msg==='Sage left Glenmoss.').length,1);
   assert.equal(v.resources(w).residentCap,4);
+  assert.equal(queued.a.duty,'sleep');
+  await queued.call('select_duty',{duty:'mine',wait:false});
   assert.deepEqual(Object.values(v.mineTunnels(w)).sort(),['Elm','Wren']);
   assert.ok(!queued.a.conflict&&w.paused);
   assert.equal((await other.call('get_status')).villager.duty,'mine');
@@ -959,7 +967,8 @@ test('visitor time left uses the duty clock, including pauses, shelter and the l
   assert.equal(indoors.sleeping,true);
   assert.ok(indoors.secondsUntilExhaustion>24);
   assert.equal(indoors.secondsUntilStarvation,5);
-  await call('select_duty',{duty:'fight_fire',wait:false});
+  w.food=0; // Keep the visitor from packing a ration on departure.
+  await call('select_duty',{duty:'mine',wait:false});
   run(1);
   const outside=(await call('get_status')).villager;
   assert.equal(outside.state,'outside');
@@ -981,7 +990,7 @@ test('a hiding visitor can order a normal meal indoors and defend the door on re
   w.timeLock.seconds=0;
   a.x=home.x;a.hunger=98;
   foe.x=a.x+20;w.actors.push(foe);
-  await call('select_duty',{duty:'fight_fire',wait:false});
+  await call('select_duty',{duty:'build',wait:false});
   run(2);
   assert.ok(a.inside&&a.fear);
   const food=w.food,rest=a.rest;
@@ -1019,7 +1028,7 @@ test('a shelter nap reports sleep without changing or completing a visitor assig
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Wren');
   a.x=w.houses[0].x;a.rest=v.restLoss;
-  await call('select_duty',{duty:'fight_fire',wait:false});
+  await call('select_duty',{duty:'build',wait:false});
   const foe=monster(w);
   foe.x=a.x+35;w.actors.push(foe);
   run(120);
@@ -1027,14 +1036,14 @@ test('a shelter nap reports sleep without changing or completing a visitor assig
   assert.equal(sheltered.state,'indoors');
   assert.equal(sheltered.sleeping,true);
   assert.equal(sheltered.idle,false);
-  assert.equal(sheltered.duty,'fight_fire');
+  assert.equal(sheltered.duty,'build');
   assert.ok(sheltered.secondsUntilExhaustion>72);
   assert.deepEqual(sheltered.completedCycles,{});
   w.actors=[a];run(40);
   const awake=(await call('get_status')).villager;
   assert.equal(awake.sleeping,false);
-  assert.equal(awake.duty,'fight_fire');
-  assert.equal(awake.activity,'Watching for fires');
+  assert.equal(awake.duty,'build');
+  assert.equal(awake.task,'build');
   assert.deepEqual(awake.completedCycles,{});
 });
 
@@ -1042,7 +1051,7 @@ test('an explicit sleep order counts at the cottage reached during an alarm',asy
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Beryl');
   a.x=w.houses[0].x+12;a.rest=80;
-  await call('select_duty',{duty:'fight_fire',wait:false});
+  await call('select_duty',{duty:'build',wait:false});
   const foe=monster(w);
   foe.x=a.x+35;w.actors.push(foe);
   run(10);
@@ -1150,8 +1159,8 @@ test('auto describes passive leisure and waits through an earlier delivery for i
 test('waiting orders can be superseded, interrupted or ended by logout',{timeout:5000},async t=>{
   const {join,run}=await manualValley(t);
   const {a,call}=await join('Birch');
-  const standby=call('select_duty',{duty:'fight_fire'});
-  await until(()=>a.duty==='fight_fire');
+  const standby=call('select_duty',{duty:'build'});
+  await until(()=>a.duty==='build');
   await call('select_duty',{duty:'unknown'},true);
   const guard=call('select_duty',{duty:'guard'});
   assert.equal((await standby).outcome,'reassigned');
@@ -1163,11 +1172,11 @@ test('waiting orders can be superseded, interrupted or ended by logout',{timeout
   assert.equal(interrupted.villager.cause,'exhaustion');
   assert.equal(interrupted.completedDuty,undefined);
   a.down=0;a.rest=v.restMax;a.life=10;
-  const rescue=call('select_duty',{duty:'rescue'});
-  await until(()=>a.duty==='rescue');
+  const harvest=call('select_duty',{duty:'harvest'});
+  await until(()=>a.duty==='harvest');
   await call('logout');
-  assert.equal((await rescue).outcome,'logged_out');
-  assert.match((await rescue).reason,/left/);
+  assert.equal((await harvest).outcome,'logged_out');
+  assert.match((await harvest).reason,/left/);
 });
 
 // Speed up the server's wait timers only. MCP requests, SSE streams and
@@ -1189,7 +1198,7 @@ test('string and zero progress tokens are echoed and cancellation closes only th
     headers:{...auth,Accept:'application/json, text/event-stream','Content-Type':'application/json',
       'Mcp-Session-Id':transport.sessionId,'Mcp-Protocol-Version':transport.protocolVersion}
   });
-  for(const [duty,progressToken] of [['fight_fire','job-1'],['rescue',0]]){
+  for(const [duty,progressToken] of [['build','job-1'],['harvest',0]]){
     const id='order-'+duty;
     const stream=post({id,method:'tools/call',params:{
       name:'select_duty',arguments:{duty},_meta:{progressToken}
@@ -1207,7 +1216,7 @@ test('string and zero progress tokens are echoed and cancellation closes only th
     assert.equal(events.length,1);
     assert.equal(events[0].method,'notifications/progress');
     assert.equal(events[0].params.progressToken,progressToken);
-    assert.match(events[0].params.message,/waiting/);
+    assert.match(events[0].params.message,/active/);
     assert.equal((await call('get_status')).villager.duty,duty);
     assert.equal(a.order.clientWaiting,false);
     assert.match(a.order.waitReason,/cancelled/);
@@ -1486,6 +1495,106 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' rejects missing su
   assert.equal((await call('get_status')).lastFailure.requestedDuty,'eat_supper');
 });
 
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' rejects empty work even on a paused winter night, with or without a token',{timeout:8000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {client,call,a}=await join('Alder',stdio);
+  const notices=completionMessages(client);
+  v.setSeasonMode(w,'north',new Date(2030,0,10));
+  w.paused=true;w.timeLock.seconds=0;
+  for(const h of w.houses)h.build=10;
+  for(const tree of w.trees)tree.size=.2;
+  const jobs=(await call('list_duties')).duties;
+  assert.equal(jobs.length,19);
+  const cases=[
+    ['pick_apples',/winter.*apples/i],['harvest',/winter.*fields/i],['plant',/winter.*fields/i],
+    ['weed',/winter.*fields/i],['water',/winter.*fields/i],['collect_eggs',/nests.*empty/i],
+    ['chop_wood',/mature trees/i],['light_lantern',/already lit/i],['build',/no building sites/i],
+    ['repair',/no cottages need repairs/i],['rebuild',/no ruined cottages/i],
+    ['attend_funeral',/no funeral/i],['rescue',/nobody.*rescu/i],['fight_fire',/no fires/i]
+  ];
+  for(const [duty,pattern] of cases){
+    const args={duty,reason:'Testing an unavailable order'};
+    const request={name:'select_duty',arguments:args};
+    const blocked=failedDuty(await client.callTool(request,undefined,{
+      onprogress:()=>assert.fail('A failed order should not start progress'),timeout:1800
+    }),duty);
+    assert.equal(blocked.clock.tick,0);
+    assert.equal(blocked.elapsedSeconds,0);
+    assert.match(blocked.reason,pattern);
+    assert.equal(blocked.villager.idle,true);
+    assert.equal(a.order,undefined);
+    assert.equal(v.workClaim(w,a),undefined);
+    const retry=failedDuty(await client.callTool({name:'select_duty',arguments:{duty,wait:false}}),duty);
+    assert.match(retry.reason,pattern);
+    assert.deepEqual((await call('get_status')).lastFailure,{requestedDuty:duty,reason:retry.reason});
+  }
+  assert.deepEqual(a.completedCycles,{});
+  const chosen=await call('select_duty',{duty:'mine',wait:false});
+  assert.equal(chosen.assignment.claim.owner,'Alder');
+  assert.equal((await call('get_status')).lastFailure,undefined);
+  w.paused=false;
+  run(5);
+  assert.equal(notices.length,0);
+});
+
+test('a season change fails blocking and background work without a tick but keeps picked fruit',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const picker=await join('Bay'),field=await join('Ash'),hauler=await join('Reed');
+  const messages=completionMessages(field.client);
+  const trees=w.trees.filter(b=>b.fruit);
+  hauler.a.x=trees[0].x;
+  await hauler.call('select_duty',{duty:'pick_apples',wait:false});
+  run(v.workTicks.pick);
+  assert.equal(hauler.a.cargo.duty,'pick_apples');
+  await field.call('select_duty',{duty:'harvest',wait:false});
+  const job=picker.client.callTool({name:'select_duty',arguments:{duty:'pick_apples'}});
+  await until(()=>picker.a.order?.clientWaiting);
+  const before=w.tick;
+  v.setSeasonMode(w,'north',new Date(2030,0,10));
+  v.setSeasonMode(w,'north',new Date(2030,4,10));
+  const failed=failedDuty(await job,'pick_apples');
+  assert.match(failed.reason,/winter.*apples/i);
+  assert.equal(failed.clock.tick,before);
+  await until(()=>messages.length===1);
+  assert.equal(messages[0].data.outcome,'failed');
+  assert.equal(messages[0].data.requestedDuty,'harvest');
+  assert.match(messages[0].data.reason,/winter/i);
+  assert.equal(hauler.a.task.job,'deliver');
+  run(400);
+  assert.equal(hauler.a.completedCycles.pick_apples,1);
+  assert.equal(picker.a.completedCycles.pick_apples,undefined);
+  assert.equal(field.a.completedCycles.harvest,undefined);
+  assert.equal(messages.length,1);
+});
+
+test('unavailable rescue routes and nighttime funerals fail without waiting for conditions to change',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Fern');
+  const attempt=async duty=>failedDuty(await client.callTool({name:'select_duty',arguments:{duty}}),duty);
+  const grave={id:999,x:-448,name:'Fenn',pending:true,t:0};
+  w.family.graves.push(grave);
+  w.tick=12;w.timeLock.seconds=0;
+  assert.match((await attempt('attend_funeral')).reason,/daylight/);
+  w.timeLock.seconds=10*3600;
+  const foe=Object.assign(monster(w),{x:-260});
+  w.actors.push(foe);
+  assert.match((await attempt('attend_funeral')).reason,/monster/i);
+  const p=Object.assign(v.joinVillage(w,'Bram'),{x:-450,life:0,down:v.woundTicks,travel:undefined});
+  assert.match((await attempt('rescue')).reason,/safe.*Bram/i);
+  w.actors=w.actors.filter(b=>b!==foe);
+  a.life=2;
+  assert.match((await attempt('rescue')).reason,/injured/i);
+  w.houses[0].fire=60;
+  assert.match((await attempt('fight_fire')).reason,/injured/i);
+  a.life=10;delete w.houses[0].fire;
+  run(1);
+  assert.equal(p.tendedAt,undefined);
+  assert.equal(a.duty,'sleep');
+  await call('select_duty',{duty:'rescue',wait:false});
+  run(1);
+  assert.equal(a.task.id,p.id);
+});
+
 test('a worker taking the last iron stops an incoming builder on that same tick',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,client}=await join('Aspen'),other=await join('Pine');
@@ -1630,7 +1739,7 @@ test('a rescue already claimed fails at selection unless another patient is open
   assert.equal(w.stats.rescues,2);
 });
 
-test('a late response to a resolved fall fails once, then deliberate standby can serve the next patient',{timeout:5000},async t=>{
+test('a late rescue fails even on retry until a new patient needs help',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const helper=await join('Holly'),late=await join('Wren');
   const p=Object.assign(v.joinVillage(w,'Elm'),{x:0,life:0,down:v.woundTicks,travel:undefined});
@@ -1644,14 +1753,16 @@ test('a late response to a resolved fall fails once, then deliberate standby can
   const missed=failedDuty(await late.client.callTool({name:'select_duty',arguments:{duty:'rescue'}}),'rescue');
   assert.match(missed.reason,/Elm.*no longer/);
   assert.equal(missed.elapsedSeconds,0);
-  const standby=late.call('select_duty',{duty:'rescue'});
-  await until(()=>late.a.duty==='rescue');
+  const empty=failedDuty(await late.client.callTool({name:'select_duty',arguments:{duty:'rescue'}}),'rescue');
+  assert.match(empty.reason,/nobody/i);
   run(30);
-  assert.equal(late.a.duty,'rescue');
+  assert.equal(late.a.duty,'sleep');
   Object.assign(p,{down:v.woundTicks,life:0});
+  const fresh=late.call('select_duty',{duty:'rescue'});
+  await until(()=>late.a.duty==='rescue');
   for(let i=0;i<100&&p.down;i++)run(1);
   assert.equal(p.down,0);
-  assert.equal((await standby).completedDuty,'rescue');
+  assert.equal((await fresh).completedDuty,'rescue');
   assert.equal(late.a.completedCycles.rescue,1);
 });
 
@@ -1683,31 +1794,30 @@ test('a background rescue overtaken by another helper reports failure and preser
   assert.equal(p.down,0);
 });
 
-test('an automatic repair ends on the final strike for a waiting visitor and a late observer',{timeout:7000},async t=>{
+test('a busy repair fails before the next tick and an empty repair fails on every retry',{timeout:7000},async t=>{
   const {w,join,run}=await manualValley(t);
   const first=await join('Elm'),next=await join('Ash',true),late=await join('Fern');
   const h=w.houses[0];
   h.health=98;first.a.x=h.x;
   await first.call('select_duty',{duty:'repair',wait:false});
-  const pending=next.client.callTool({name:'select_duty',arguments:{duty:'repair'}});
-  await until(()=>next.a.conflict?.owner==='Elm');
-  assert.ok((await late.call('get_resources')).projects.some(p=>p.job==='repair'));
-  run(19);
-  assert.equal(next.a.duty,'repair');
-  run(1);
-  const stopped=failedDuty(await pending,'repair');
-  assert.equal(stopped.clock.tick,20);
-  assert.match(stopped.reason,/no cottages need repairs/i);
+  const request={name:'select_duty',arguments:{duty:'repair'}};
+  const stopped=failedDuty(await next.client.callTool(request),'repair');
+  assert.equal(stopped.clock.tick,0);
+  assert.equal(stopped.conflict.owner,'Elm');
+  assert.match(stopped.reason,/cottage 1.*Elm/i);
   assert.ok(stopped.villager.idle);
   assert.equal((await next.call('get_status')).lastFailure.reason,stopped.reason);
+  assert.ok((await late.call('get_resources')).projects.some(p=>p.job==='repair'));
+  run(20);
   assert.equal(first.a.completedCycles.repair,1);
-  const request={name:'select_duty',arguments:{duty:'repair',wait:false}};
-  const missed=failedDuty(await late.client.callTool(request),'repair');
-  assert.equal(missed.elapsedSeconds,0);
-  assert.equal((await late.call('select_duty',request.arguments)).assignment.state,'waiting');
+  for(const wait of [false,true]){
+    const missed=failedDuty(await late.client.callTool({name:'select_duty',arguments:{duty:'repair',wait}}),'repair');
+    assert.match(missed.reason,/no cottages need repairs/i);
+    assert.equal(missed.elapsedSeconds,0);
+  }
 });
 
-test('a covered fire ending releases a blocked call, a background visitor and a late alert response',{timeout:6000},async t=>{
+test('a covered fire fails on selection and a resolved fire never starts a standby order',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
   const first=await join('Kit'),next=await join('Ash'),extra=await join('Hazel'),late=await join('Sol');
   const h=Object.assign(w.houses[0],{fire:30,fireAge:0,spread:true});
@@ -1717,25 +1827,20 @@ test('a covered fire ending releases a blocked call, a background visitor and a 
   assert.equal(first.a.fireTarget,h.id);
   assert.equal((await late.call('get_status')).alerts[0].type,'fire');
   const request={name:'select_duty',arguments:{duty:'fight_fire'}};
-  const pending=next.client.callTool(request);
-  await until(()=>next.a.duty==='fight_fire');
-  await extra.call('select_duty',{duty:'fight_fire',wait:false});
+  for(const [p,wait] of [[next,true],[extra,false]]){
+    const stopped=failedDuty(await p.client.callTool({name:'select_duty',arguments:{duty:'fight_fire',wait}}),'fight_fire');
+    assert.equal(stopped.clock.tick,1);
+    assert.match(stopped.reason,/fire.*Kit/i);
+    assert.equal(p.a.duty,'sleep');
+    assert.doesNotMatch(stopped.villager.activity,/Watching/);
+  }
   for(let i=0;i<210&&h.fire;i++)run(1);
   assert.equal(first.a.completedCycles.fight_fire,1);
-  assert.equal(next.a.duty,'sleep');
-  const stopped=failedDuty(await pending,'fight_fire');
-  assert.equal(stopped.clock.tick,w.tick);
-  assert.match(stopped.reason,/fire.*ended/i);
-  assert.doesNotMatch(stopped.villager.activity,/Watching/);
-  await until(()=>messages.length);
-  assert.equal(messages.length,1);
-  assert.equal(messages[0].data.outcome,'failed');
-  assert.equal(messages[0].data.reason,stopped.reason);
+  assert.equal(messages.length,0);
   const missed=failedDuty(await late.client.callTool(request),'fight_fire');
   assert.equal(missed.elapsedSeconds,0);
-  const standby=await late.call('select_duty',{duty:'fight_fire',wait:false});
-  assert.equal(standby.assignment.state,'waiting');
-  assert.equal(standby.villager.duty,'fight_fire');
+  assert.match(missed.reason,/fire.*ended/i);
+  assert.match(failedDuty(await late.client.callTool(request),'fight_fire').reason,/no fires/i);
 });
 
 test('a job completed between list and selection fails once, even when the weeded crop can grow further',async t=>{
@@ -1762,7 +1867,7 @@ test('a claimed job ending during an earlier haul fails without losing or double
   run(28);
   const h=w.houses[0];
   h.health=99;other.a.x=h.x;
-  for(const p of [other,carrier])await p.call('select_duty',{duty:'repair',wait:false});
+  for(const p of [carrier,other])await p.call('select_duty',{duty:'repair',wait:false});
   run(10);
   assert.equal(carrier.a.duty,'sleep');
   assert.equal(carrier.a.cargo.duty,'harvest');
@@ -1775,7 +1880,7 @@ test('a claimed job ending during an earlier haul fails without losing or double
   assert.equal(carrier.a.completedCycles.repair,undefined);
 });
 
-test('a material shortage fails an order while a seasonal interruption remains resumable',{timeout:5000},async t=>{
+test('a material shortage and winter frost both fail an active order',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Hazel');
   const messages=completionMessages(client),site=w.houses[1];
@@ -1794,15 +1899,14 @@ test('a material shortage fails an order while a seasonal interruption remains r
   assert.equal((await call('get_status')).lastFailure.reason,result.reason);
   assert.equal((await call('get_resources')).claims.length,0);
   assert.equal(site.build,6);
-  const second=call('select_duty',{duty:'harvest'});
+  const second=client.callTool({name:'select_duty',arguments:{duty:'harvest'}});
   await until(()=>a.duty==='harvest');
   run(2);
   v.setSeasonMode(w,'north',new Date('2030-01-01T12:00:00Z'));
   run(1);
-  const frozen=await second;
-  assert.equal(frozen.outcome,'interrupted');
+  const frozen=failedDuty(await second,'harvest');
   assert.match(frozen.reason,/Winter/);
-  assert.equal(frozen.villager.duty,'harvest');
+  assert.equal(frozen.villager.duty,'sleep');
   await call('select_duty',{duty:'guard',wait:false});
   w.wood=10;
   run(250);
@@ -1811,20 +1915,21 @@ test('a material shortage fails an order while a seasonal interruption remains r
   assert.equal(site.build,6);
 });
 
-test('a lost sleeping place reports the cause, then the same sleep order resumes',{timeout:5000},async t=>{
+test('loss of the last sleeping place fails explicit sleep and allows normal idle rest later',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
-  const {a,call}=await join('Linn');
+  const {a,client,call}=await join('Linn');
   a.rest=v.restMax/2;a.x=w.houses[0].x;
-  const order=call('select_duty',{duty:'sleep',reason:'Rest now'});
+  const order=client.callTool({name:'select_duty',arguments:{duty:'sleep',reason:'Rest now'}});
   await until(()=>a.order?.reason==='Rest now');
   run(22);
   assert.ok(a.inside);
   w.houses[0].fire=60;
   run(1);
-  const result=await order;
-  assert.equal(result.outcome,'interrupted');
-  assert.match(result.reason,/Cottage 1.*fire/);
+  const result=failedDuty(await order,'sleep');
+  assert.match(result.reason,/safe cottage/);
   assert.equal(result.villager.duty,'sleep');
+  assert.equal(a.order,undefined);
+  assert.equal((await call('get_status')).lastFailure.reason,result.reason);
   delete w.houses[0].fire;
   run(500);
   assert.equal(a.completedCycles.sleep,1);
@@ -1971,7 +2076,7 @@ for(const stdio of [false,true]){
   });
 }
 
-test('two tunnel claims are exclusive and pass in request order without a second selection',async t=>{
+test('busy tunnels fail immediately, name both owners and require a fresh selection',async t=>{
   const {w,join,run}=await manualValley(t);
   const first=await join('Thyme 8'),last=await join('Sky'),next=await join('Nova',true);
   const west=await join('Hazel');
@@ -1983,24 +2088,33 @@ test('two tunnel claims are exclusive and pass in request order without a second
   assert.equal(other.assignment.claim.site,'west tunnel');
   assert.equal(other.assignment.conflict,undefined);
   const start=(await next.call('get_events')).nextAfter;
-  const waiting=await claim(next);
   const tunnels={east:'Thyme 8',west:'Hazel'};
-  assert.deepEqual(waiting.assignment.conflict,{site:'mine',duty:'mine',tunnels});
-  await claim(last);await claim(next);
+  for(const [p,wait] of [[next,true],[last,false]]){
+    const failure=failedDuty(await p.client.callTool({name:'select_duty',arguments:{duty:'mine',wait}}),'mine');
+    assert.equal(failure.clock.tick,0);
+    assert.match(failure.reason,/east.*Thyme 8.*west.*Hazel/i);
+    assert.deepEqual(failure.conflict,{site:'mine',duty:'mine',tunnels});
+    assert.equal(p.a.order,undefined);
+  }
   run(10);
   const resources=await first.call('get_resources');
   assert.equal(resources.claims.filter(c=>c.duty==='mine').length,2);
   assert.deepEqual(resources.mine.tunnels,tunnels);
-  assert.deepEqual(resources.mine.queue,['Nova','Sky']);
+  assert.deepEqual(resources.mine.queue,[]);
   const {events}=await last.call('get_events',{after:start,category:'claims'});
   assert.equal(events.length,2);
   assert.match(events[0].text,/Nova.*mine.*Thyme 8.*Hazel/);
   assert.equal(w.events.filter(e=>e.conflict).length,2);
   await first.call('logout');
+  assert.equal(next.a.duty,'sleep');
+  assert.equal(last.a.duty,'sleep');
+  assert.equal(v.mineTunnels(w).east,null);
+  await claim(next);
   assert.equal(next.a.task.job,'mine');
-  assert.equal((await next.call('get_status')).assignment.conflict,undefined);
-  assert.deepEqual((await last.call('get_status')).assignment.conflict.tunnels,{east:'Nova',west:'Hazel'});
+  assert.equal((await next.call('get_status')).lastFailure,undefined);
   await next.call('select_duty',{duty:'guard',wait:false});
+  assert.equal(last.a.duty,'sleep');
+  await claim(last);
   assert.equal(last.a.task.job,'mine');
   assert.equal(next.a.order.reason,undefined);
   assert.equal(w.actors.filter(a=>a.task?.job==='mine').length,2);
@@ -2021,7 +2135,8 @@ test('worksite ownership, optional public reasons and estimate errors follow one
   }
   const start=await one.call('select_duty',{duty:'harvest',reason,wait:false});
   assert.match(start.assignment.claim.site,/plot/);
-  assert.equal((await two.call('select_duty',{duty:'harvest',wait:false})).assignment.conflict.owner,'Reed');
+  const busy=failedDuty(await two.client.callTool({name:'select_duty',arguments:{duty:'harvest',wait:false}}),'harvest');
+  assert.equal(busy.conflict.owner,'Reed');
   assert.equal(one.a.order.reason,reason);
   run(28);
   assert.equal(one.a.task.job,'deliver');
@@ -2054,10 +2169,11 @@ test('visitors can claim one nest at night and earn food only on delivery',async
   const job=(await first.call('select_duty',order)).assignment;
   assert.equal(job.state,'active');
   assert.equal(job.claim.site,'nest at '+nest.x);
-  const other=(await second.call('select_duty',order)).assignment;
+  const other=(await second.call('list_duties')).duties.find(d=>d.id===order.duty);
   assert.equal(other.state,'waiting');
   assert.equal(other.context.nests[0].worker,'Hazel');
-  assert.equal(other.conflict.owner,'Hazel');
+  const rejected=failedDuty(await second.client.callTool({name:'select_duty',arguments:order}),order.duty);
+  assert.equal(rejected.conflict.owner,'Hazel');
   await second.call('select_duty',{duty:'sleep',wait:false});
   for(let i=0;i<100&&!first.a.cargo;i++)run(1);
   assert.deepEqual((await first.call('get_status')).villager.carrying,{item:'eggs',amount:3});
@@ -2225,8 +2341,8 @@ test('MCP reports birthdays, ends the pending order on natural death and allows 
   assert.equal((await call('get_status')).villager.age,25);
   run(yearTicks);
   assert.equal((await call('get_status')).villager.age,26);
-  const waiting=call('select_duty',{duty:'fight_fire'});
-  await until(()=>a.duty==='fight_fire');
+  const waiting=call('select_duty',{duty:'mine'});
+  await until(()=>a.duty==='mine');
   a.age=a.lifespan-1;a.birthday=w.tick+10-a.lifespan*yearTicks;
   run(10);
   const result=await waiting;
@@ -2307,10 +2423,11 @@ test('incompatible cottage requests leave the pending job intact',async t=>{
 
 for(const pinned of [false,true])test('a '+(pinned?'numbered':'default')+' repair reports a fire at its site before other cottages’ shortages',async t=>{
   const {w,join,run}=await manualValley(t);
-  const {a,call}=await join('Wren');
+  const {a,client,call}=await join('Wren');
   const [site,other]=w.houses;
   site.health=75;other.build=10;w.mine.ore=1;a.x=site.x;
-  const order=call('select_duty',{duty:'repair',...(pinned?{cottage:1}:{})});
+  const request={duty:'repair',...(pinned?{cottage:1}:{})};
+  const order=client.callTool({name:'select_duty',arguments:request});
   await until(()=>a.task?.id===site.id);
   run(2);
   assert.ok(site.ironPaid);
@@ -2318,14 +2435,15 @@ for(const pinned of [false,true])test('a '+(pinned?'numbered':'default')+' repai
   other.health=88;
   Object.assign(site,{fire:60,fireAge:0,spread:true});
   run(1);
-  const result=await order;
-  assert.equal(result.outcome,'interrupted');
+  const result=failedDuty(await order,'repair');
   assert.equal(result.reason,'Cottage 1 caught fire.');
   assert.equal(result.clock.tick,3);
   run(5);
-  assert.equal(a.failedDuty,undefined);
-  assert.equal(a.duty,'repair');
-  delete site.fire;run(305);
+  assert.equal(a.failedDuty.reason,result.reason);
+  assert.equal(a.duty,'sleep');
+  delete site.fire;
+  await call('select_duty',{...request,wait:false});
+  run(305);
   assert.equal(site.health,100);
   assert.equal(other.health,88);
   assert.equal(a.completedCycles.repair,1);
@@ -2360,16 +2478,14 @@ test('two visitors cannot double-book a specific repair or switch to an unreques
   home.health=98;Object.assign(other,{build:10,health:20});
   first.a.x=home.x;
   await first.call('select_duty',{duty:'repair',cottage:1,wait:false});
-  const pending=second.client.callTool({name:'select_duty',arguments:{duty:'repair',cottage:1}});
-  await until(()=>second.a.duty==='repair');
-  const {assignment}=await second.call('get_status');
-  assert.equal(assignment.state,'waiting');
-  assert.equal(assignment.x,home.x);
-  assert.equal(assignment.conflict.owner,'Sable');
-  assert.equal(assignment.conflict.site,'cottage 1');
+  const stopped=failedDuty(await second.client.callTool({name:'select_duty',arguments:{duty:'repair',cottage:1}}),'repair');
+  assert.equal(stopped.cottage,1);
+  assert.equal(stopped.clock.tick,0);
+  assert.equal(stopped.conflict.owner,'Sable');
+  assert.equal(stopped.conflict.site,'cottage 1');
+  assert.match(stopped.reason,/cottage 1.*Sable/i);
+  assert.equal(second.a.duty,'sleep');
   run(21);
-  const stopped=failedDuty(await pending,'repair');
-  assert.match(stopped.reason,/Cottage 1 needs no repairs/);
   assert.equal(second.a.completedCycles.repair,undefined);
   assert.equal(other.health,20);
 });
@@ -2804,7 +2920,7 @@ test('a fire losing its last responder warns immediately, even while another fir
   run(1);
   const start=await observer.call('get_status');
   assert.deepEqual(start.alerts.map(b=>b.helper),['Kit','Fern']);
-  await first.call('select_duty',{duty:'sleep',wait:false});
+  await first.call('select_duty',{duty:'auto',wait:false});
   run(1);
   const lost=await observer.call('get_status');
   assert.deepEqual(lost.alerts.map(b=>b.tick),[2,1]);

@@ -23,7 +23,8 @@ function watchDuty(w,a,request,reply){
     clearInterval(progressTimer);
     signal?.removeEventListener('abort',cancel);
     const completedDuty=outcome==='completed'?requestedDuty:undefined;
-    reply({outcome,requestedDuty,completedDuty,reason,elapsedSeconds:Math.round(elapsed()/1000)});
+    const conflict=outcome==='failed'?a.failedDuty?.conflict:undefined;
+    reply({outcome,requestedDuty,completedDuty,reason,conflict,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');
   function check(atTick=false,alert){
@@ -52,7 +53,7 @@ function watchDuty(w,a,request,reply){
     const state=w.paused?'paused':a.fear?'taking cover':job.state;
     const duty=job.activity?requestedDuty+' / '+job.activity:requestedDuty;
     const {secondsUntilExhaustion,secondsUntilStarvation}=needs(w,a);
-    const message=[duty,state,a.action,...(a.conflict?[v.claimText(a.conflict)]:[]),seconds+'s elapsed',
+    const message=[duty,state,a.action,seconds+'s elapsed',
       ...(active?['~'+job.estimatedSeconds+'s remaining']:[]),
       secondsUntilExhaustion+'s until exhaustion while awake',secondsUntilStarvation+'s until starvation'].join(' · ');
     try{

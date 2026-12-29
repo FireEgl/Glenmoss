@@ -103,18 +103,18 @@ const GlenmossOrders = (() => {
       delete a.order;
     }
     a.completedCycles[id]=(a.completedCycles[id]||0)+1;
-    if(id==='sleep')return;
+    if(id==='sleep'){delete a.workSince;return}
     a.lastCompletedDuty=id;
     // A delivery can finish after the client has queued a different order.
     if(a.duty===id)idle(a);
   }
   // Protect the last portion for each starving patient while aid is on the way.
-  function reservedMeals(w){
+  function reservedMeals(w,stock=w.food){
     let count=0;
     for(const p of w.actors)if(p.downCause==='hunger'&&p.down&&!p.dead)count++;
-    return Math.min(count,w.food);
+    return Math.min(count,stock);
   }
-  const mealAvailable=w=>w.food>0&&w.food>reservedMeals(w);
+  const mealAvailable=(w,incoming=0)=>w.food+incoming>reservedMeals(w,w.food+incoming);
   const deliveryX=(w,x)=>nearestHome(w,x)?.x??220;
   function carry(w,a,load,amount,grain=0,duty=a.cargo?.duty){
     a.load=load;a.cargo={amount,grain};

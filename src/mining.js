@@ -4,7 +4,7 @@ const GlenmossMining = (() => {
   const {step,speed,workTicks,restLoss}=Work;
   const {nearest,safeHome,pitX,mining,tunnelNames,walk,hostile}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {dutyHold,deliveryX,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {deliveryX,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
 
   const mineLabel=index=>'Heading to the '+tunnelNames[index]+' tunnel';
   // Both faces of the original lowest level are open from the first tick.
@@ -61,15 +61,9 @@ const GlenmossMining = (() => {
     }
     return tunnels;
   }
-  function mineLine(w){
-    return w.actors.filter(p=>p.agent&&p.duty==='mine'&&!p.dead&&p.task?.job!=='mine'&&!dutyHold(p))
-      .sort((a,b)=>a.ticket-b.ticket);
-  }
   function miningTask(w,a,directed=false){
     const mine=w.mine,{east,west}=mineTunnels(w);
     if(east&&west)return false;
-    const first=mineLine(w)[0];
-    if(first&&first!==a)return false;
     // Only automatic workers take breaks between shifts or defer to other trades.
     if(!directed){
       if(a.style===3||w.tick<mine.next)return false;
@@ -176,7 +170,7 @@ const GlenmossMining = (() => {
     if(!a.depth)delete a.mineIndex;
   }
 
-  return {newMine,restoreMine,tunnelIndex,mineTunnels,mineLine,miningTask,startShift,mineWork,
+  return {newMine,restoreMine,tunnelIndex,mineTunnels,miningTask,startShift,mineWork,
     leaveMine};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossMining;

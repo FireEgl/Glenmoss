@@ -5,7 +5,7 @@ const GlenmossSurvival = (() => {
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,danger,responds,minNap,idle,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,danger,responds,minNap,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
 
   // Pack one real portion on the way out. Going past the door underground,
   // sleeping, eating and unloading at the door never draw another portion.
@@ -248,7 +248,7 @@ const GlenmossSurvival = (() => {
     if(!p){
       const patient=w.actors.find(b=>b.id===t.id&&!b.dead);
       releaseTask(a,patient?patient.kind+' no longer needs help.':'The patient died before help arrived.');
-      if(a.agent)idle(a);
+      // Order review will report a failure if nobody else needs help.
       return false;
     }
     if(p.downCause==='hunger'&&!w.food){releaseTask(a,'No food remains to treat starvation.');return false}

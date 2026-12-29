@@ -324,7 +324,7 @@ for(const agent of [false,true]){
     const w=quiet(),p=agent?v.joinVillage(w,'Linden'):w.actors[0];
     w.actors=[p];delete p.travel;
     Object.assign(p,{rest:0,hunger:20,life:7,x:100});
-    if(agent)v.selectDuty(w,p,'fight_fire');
+    if(agent)v.selectDuty(w,p,'harvest');
     v.tick(w);
     assert.equal(p.down,990);
     assert.equal(p.life,7);
@@ -348,7 +348,7 @@ for(const agent of [false,true]){
       assert.equal(a.story.rescues,0);
       if(agent){
         assert.deepEqual(a.completedCycles,{});
-        assert.equal(a.duty,'fight_fire');
+        assert.equal(a.duty,'harvest');
       }
     }
   });
@@ -464,7 +464,7 @@ test('a rescuer descends the shaft, reaches a fallen miner and both return via t
 test('everyone spends a quarter of a rest bar and gains 40 hunger in 120 seconds outdoors',()=>{
   const w=quiet(),resident=w.actors[0];
   const visitor=v.joinVillage(w,'Maple');
-  v.selectDuty(w,visitor,'fight_fire');
+  v.selectDuty(w,visitor,'harvest');
   w.actors=[resident,visitor];
   for(const p of w.actors)Object.assign(p,{x:0,travel:undefined,hunger:0,wait:400});
   run(w,1200);
@@ -479,7 +479,7 @@ test('a full rest bar lasts exactly 480 seconds awake at normal speed with a mea
   const w=quiet(),a=v.joinVillage(w,'Maple');
   w.actors=[a];
   delete a.travel;a.x=0;
-  v.selectDuty(w,a,'fight_fire');
+  v.selectDuty(w,a,'harvest');a.wait=500;
   run(w,2400);
   assert.equal(a.rest,v.restMax/2);
   assert.equal(a.hunger,80);
@@ -496,7 +496,7 @@ test('a full meal lasts exactly 300 seconds outdoors or asleep in a cottage',()=
   for(const inside of [false,true]){
     const w=quiet(),a=v.joinVillage(w,'Maple');
     w.actors=[a];delete a.travel;a.x=w.houses[0].x;a.inside=inside;
-    if(!inside)v.selectDuty(w,a,'fight_fire');
+    if(!inside){v.selectDuty(w,a,'harvest');a.wait=400}
     run(w,1500);
     assert.equal(a.hunger,50);
     assert.equal(!!a.inside,inside);

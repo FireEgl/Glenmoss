@@ -19,7 +19,7 @@ function workshop(){
   return {w,a};
 }
 
-test('duty time includes the trip and final handoff but excludes idle rest and standby',()=>{
+test('duty time includes the trip and final handoff but excludes idle rest and failed requests',()=>{
   const {w,a}=workshop();
   run(w,50);
   assert.ok(a.inside);
@@ -33,9 +33,10 @@ test('duty time includes the trip and final handoff but excludes idle rest and s
   assert.equal(a.completedCycles.harvest,1);
   assert.equal(a.dutyTicks,elapsed);
   run(w,100);
-  v.selectDuty(w,a,'rescue');
+  assert.equal(v.selectDuty(w,a,'rescue'),false);
   run(w,100);
-  assert.equal(a.duty,'rescue');
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/nobody.*rescu/i);
   assert.equal(a.dutyTicks,elapsed);
 });
 
@@ -74,11 +75,18 @@ const lastJob={
   pick_apples:w=>{w.trees=w.trees.filter(t=>t.fruit).slice(0,1);return w.trees[0]},
   chop_wood:w=>{w.trees=w.trees.filter(t=>!t.protected).slice(0,1);return w.trees[0]}
 };
-for(const [duty,setup] of Object.entries(lastJob))test('the last '+duty+' job ends the other visitor’s wait',()=>{
+for(const [duty,setup] of Object.entries(lastJob))test('the last '+duty+' claim immediately rejects competing work',()=>{
   const {w,a}=workshop(),site=setup(w),b=v.joinVillage(w,'Fern');
   a.x=b.x=site.x;delete b.travel;
   assert.ok(v.selectDuty(w,a,duty));
-  assert.ok(v.selectDuty(w,b,duty));
+  if(duty==='fight_fire')v.tick(w); // Bucket carriers claim on dispatch.
+  const before=w.tick;
+  assert.equal(v.selectDuty(w,b,duty),false);
+  assert.equal(w.tick,before);
+  assert.equal(b.failedDuty.conflict.owner,a.kind);
+  assert.match(b.failedDuty.reason,/Nova/);
+  assert.equal(b.duty,'sleep');
+  assert.equal(b.task,null);
   for(let i=0;i<300&&!a.cargo&&!a.completedCycles[duty];i++)v.tick(w);
   assert.ok(a.cargo||a.completedCycles[duty]);
   assert.equal(b.duty,'sleep');
@@ -114,7 +122,13 @@ test('a partial collection leaves a real job and simultaneous bucket carriers bo
     if(duty==='collect_eggs')site.eggs=4;
     else site.fire=60;
     a.x=b.x=site.x;delete b.travel;
-    for(const p of [a,b])assert.ok(v.selectDuty(w,p,duty));
+    assert.ok(v.selectDuty(w,a,duty));
+    if(duty==='collect_eggs'){
+      assert.equal(v.selectDuty(w,b,duty),false);
+      run(w,v.workTicks.gather);
+      assert.equal(site.eggs,1);
+    }
+    assert.ok(v.selectDuty(w,b,duty));
     run(w,300);
     for(const p of [a,b]){
       assert.equal(p.failedDuty,undefined);
@@ -130,10 +144,13 @@ test('a visitor can still take over a released repair or go to another damaged c
     const first=lastJob.repair(w),other=w.houses[1];
     a.x=b.x=first.x;delete b.travel;
     v.selectDuty(w,a,'repair');
-    v.selectDuty(w,b,'repair');
+    assert.equal(v.selectDuty(w,b,'repair'),false);
     run(w,3);
     if(release)v.leaveVillage(w,a);
     else Object.assign(other,{build:10,health:97});
+    assert.equal(b.duty,'sleep');
+    assert.ok(v.selectDuty(w,b,'repair'));
+    assert.equal(b.task.id,release?first.id:other.id);
     run(w,400);
     assert.equal(b.completedCycles.repair,1);
     assert.equal(b.failedDuty,undefined);
@@ -142,18 +159,21 @@ test('a visitor can still take over a released repair or go to another damaged c
   }
 });
 
-test('an order without work can wait, but ends if another worker completes the first opportunity',()=>{
-  const {w,a}=workshop(),b=v.joinVillage(w,'Fern');
-  assert.ok(v.selectDuty(w,b,'repair'));
-  run(w,65);
-  assert.equal(b.duty,'repair');
-  a.x=lastJob.repair(w).x;
-  v.selectDuty(w,a,'repair');
-  run(w,20);
-  assert.equal(b.failedDuty.requestedDuty,'repair');
-  assert.ok(v.selectDuty(w,b,'repair'));
-  run(w,30);
-  assert.equal(b.duty,'repair');
+test('an empty repair order fails every time and never starts when damage appears later',()=>{
+  const {w,a}=workshop();
+  for(let i=0;i<2;i++){
+    assert.equal(v.selectDuty(w,a,'repair'),false);
+    assert.equal(a.duty,'sleep');
+    assert.match(a.failedDuty.reason,/no cottages need repairs/i);
+  }
+  const h=lastJob.repair(w);
+  run(w,100);
+  assert.equal(h.health,98);
+  assert.equal(a.completedCycles.repair,undefined);
+  assert.ok(v.selectDuty(w,a,'repair'));
+  run(w,100);
+  assert.equal(h.health,100);
+  assert.equal(a.completedCycles.repair,1);
 });
 
 test('a frost before the first tick is remembered through thaw but never carried into a retry',()=>{
@@ -166,16 +186,15 @@ test('a frost before the first tick is remembered through thaw but never carried
   v.setSeasonMode(w,'north',new Date('2030-01-10'));
   v.setSeasonMode(w,'north',new Date('2030-05-10'));
   assert.equal(a.task,null);
-  assert.equal(a.duty,'harvest');
-  assert.deepEqual(first(),{outcome:'interrupted',reason:'Winter froze the fields.'});
-  assert.equal(background(),undefined);
+  assert.equal(a.duty,'sleep');
+  assert.deepEqual(first(),{outcome:'failed',reason:'Winter froze the fields.'});
+  assert.deepEqual(background(),first());
   plot.growth=1;
   assert.ok(v.selectDuty(w,a,'harvest'));
   const retry=observeOrder(w,a);
   assert.equal(retry(),undefined);
   run(w,150);
   assert.deepEqual(retry(),{outcome:'completed'});
-  assert.deepEqual(background(),{outcome:'completed'});
   assert.equal(a.completedCycles.harvest,1);
 });
 
@@ -303,8 +322,9 @@ test('duty queries are read-only, competing workers recheck claims, and supplies
   assert.ok(v.dutyTasks(w,a).harvest&&v.dutyTasks(w,b).harvest);
   assert.equal(JSON.stringify(w),before);
   assert.ok(v.selectDuty(w,a,'harvest'));
-  assert.ok(v.selectDuty(w,b,'harvest'));
-  assert.equal(b.duty,'harvest');
+  assert.equal(v.selectDuty(w,b,'harvest'),false);
+  assert.equal(b.duty,'sleep');
+  assert.equal(b.failedDuty.conflict.owner,a.kind);
   assert.equal(b.task,null);
   assert.equal(duties(w,b,'harvest')[0].state,'waiting');
   assert.ok(!v.selectDuty(w,b,'constructor'));
@@ -412,7 +432,7 @@ test('rebuild minimizes missing timber and breaks ties by travel and work time',
   assert.equal(duties(w,a,'rebuild')[0].x,far.x);
 });
 
-test('a waiting rebuild resumes a paid section with empty stores when its worker leaves',()=>{
+test('a new rebuild can finish the only paid section after its worker leaves',()=>{
   const {w,a}=workshop(),[first,second]=w.houses;
   Object.assign(first,{burnedAt:0,build:2,health:20,ironPaid:true});
   Object.assign(second,{burnedAt:0,build:4,health:43,repairTicks:2,ironPaid:true});
@@ -421,10 +441,12 @@ test('a waiting rebuild resumes a paid section with empty stores when its worker
   const b=v.joinVillage(w,'Lark');
   v.selectDuty(w,b,'rebuild');
   assert.equal(b.task?.id,second.id);
-  v.selectDuty(w,a,'rebuild');
-  run(w,3);
-  assert.equal(a.action,'Waiting to rebuild');
+  assert.equal(v.selectDuty(w,a,'rebuild'),false);
+  assert.match(a.failedDuty.reason,/timber/);
+  assert.equal(a.duty,'sleep');
   v.leaveVillage(w,b);
+  assert.ok(v.selectDuty(w,a,'rebuild'));
+  assert.equal(a.task.id,second.id);
   run(w,40);
   assert.equal(second.health,50);
   assert.equal(first.health,20);
@@ -450,7 +472,8 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.equal(b.task.index,1);
   assert.equal(duties(w,b,'mine')[0].state,'active');
   const c=v.joinVillage(w,'Pine');
-  assert.ok(v.selectDuty(w,c,'mine'));
+  assert.equal(v.selectDuty(w,c,'mine'),false);
+  assert.match(c.failedDuty.reason,/Nova.*Quill/);
   assert.equal(c.task,null);
   assert.equal(duties(w,c,'mine')[0].state,'waiting');
   run(w,12);
@@ -463,6 +486,8 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.equal(a.task.job,'mine');
   for(let i=0;i<remaining/v.step&&!a.delivered.ore;i++)v.tick(w);
   assert.equal(a.delivered.ore,3);
+  assert.equal(c.duty,'sleep');
+  assert.ok(v.selectDuty(w,c,'mine'));
   assert.equal(c.task.index,0);
   v.leaveVillage(w,c);
   assert.equal(a.depth,0);
@@ -515,7 +540,7 @@ test('turning 65 on guard leaves the resident ranger vacancy open and keeps visi
   assert.equal(a.duty,'guard');
 });
 
-test('every duty is selectable even with no targets, a full pantry, storms and a locked night',()=>{
+test('all duties stay listed at night but only real work starts, even with a full pantry and storm',()=>{
   const {w,a}=workshop();
   w.timeLock.seconds=0;w.weather='Storm';w.food=65;w.wood=20;w.mine.ore=35;
   w.mine.next=1e6;
@@ -523,8 +548,10 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
   assert.equal(JSON.stringify(w),before);
   assert.equal(catalog.length,19);
   for(const job of catalog){
-    assert.ok(v.selectDuty(w,a,job.id));
-    assert.equal(a.duty,job.id);
+    const ready=job.state==='ready';
+    assert.equal(v.selectDuty(w,a,job.id),ready,job.id);
+    assert.equal(a.duty,ready?job.id:'sleep');
+    if(!ready)assert.ok(a.failedDuty.reason,job.id);
     assert.ok(job.estimatedSeconds>0);
   }
   for(const id of ['harvest','chop_wood','mine']){
@@ -532,11 +559,12 @@ test('every duty is selectable even with no targets, a full pantry, storms and a
     v.selectDuty(w,a,id);
     assert.equal(a.task.job,v.dutyJobs[id]);
   }
-  v.selectDuty(w,a,'plant');
+  assert.equal(v.selectDuty(w,a,'plant'),false);
   run(w,15);
-  assert.equal(a.task.job,'watch');
+  assert.equal(a.task.job,'sleep');
   w.crops[0].growth=0;
-  run(w,40);
+  assert.ok(v.selectDuty(w,a,'plant'));
+  run(w,60);
   assert.ok(w.crops[0].growth>0);
   assert.equal(a.completedCycles.plant,1);
 });
@@ -753,7 +781,8 @@ test('idle visitors read outside only while no cottage is safe and return as soo
   const {w,a}=workshop(),[home,other]=w.houses;
   home.build=0;a.x=home.x;a.rest=120;
   assert.ok(v.selectDuty(w,a,'guard'));
-  assert.ok(v.selectDuty(w,a,'sleep'));
+  assert.equal(v.selectDuty(w,a,'sleep'),false);
+  assert.match(a.failedDuty.reason,/safe cottage/i);
   assert.equal(a.action,'Looking for a reading spot');
   assert.equal(duties(w,a,'sleep')[0].state,'waiting');
   run(w,60);
@@ -882,6 +911,8 @@ test('the catalog still reports material costs and reservations after a failed o
   const b=v.joinVillage(w,'Petal');
   const occupied=duties(w,b,'build')[0];
   assert.equal(occupied.state,'waiting');
+  assert.equal(v.selectDuty(w,b,'build'),false);
+  assert.match(b.failedDuty.reason,/iron/);
   assert.equal(occupied.context.sites[0].worker,'Nova');
   assert.deepEqual(occupied.context.sites[0].remaining,{timber:4,iron:0});
   v.selectDuty(w,a,'mine');
@@ -1003,8 +1034,8 @@ test('old age follows the normal discovery and burial rules and releases the min
       v.selectDuty(w,a,'mine');
       a.depth=42;a.task.phase='up';a.load='ore';a.cargo={amount:2,grain:0};
       v.selectDuty(w,v.joinVillage(w,'Quill'),'mine');
-      v.selectDuty(w,b,'mine');
-      assert.equal(v.resources(w).mine.queue[0],'Sky');
+      assert.equal(v.selectDuty(w,b,'mine'),false);
+      assert.deepEqual(v.resources(w).mine.queue,[]);
     }
     v.tick(w);
     assert.ok(a.dead);
@@ -1012,7 +1043,11 @@ test('old age follows the normal discovery and burial rules and releases the min
     assert.equal(w.stats.deaths,1);
     assert.ok(!w.actors.includes(a));
     assert.equal(w.mine.ore,ore);
-    if(place==='mine')assert.equal(v.workClaim(w,b).site,'east tunnel');
+    if(place==='mine'){
+      assert.equal(v.mineTunnels(w).east,null);
+      assert.ok(v.selectDuty(w,b,'mine'));
+      assert.equal(v.workClaim(w,b).site,'east tunnel');
+    }
     if(place==='surface'){
       assert.equal(w.family.bodies[0].id,a.id);
       assert.equal(w.family.graves.length,0);
@@ -1157,4 +1192,40 @@ test('a shortage during a walk names the actual project even if others also need
   v.tick(w);
   assert.match(a.failedDuty.reason,/cottage 2.*iron/);
   assert.equal(a.duty,'sleep');
+});
+
+test('an order behind a delivery requires the right supplies and never discards the load',()=>{
+  const {w,a}=workshop();
+  w.food=0;w.mine.ore=0;
+  assert.ok(v.selectDuty(w,a,'harvest'));
+  run(w,v.workTicks.reap);
+  assert.equal(a.cargo.duty,'harvest');
+  assert.equal(v.selectDuty(w,a,'build'),false);
+  assert.match(a.failedDuty.reason,/iron/);
+  assert.equal(a.task.job,'deliver');
+  assert.equal(a.cargo.duty,'harvest');
+  assert.ok(v.selectDuty(w,a,'eat_supper'));
+  assert.equal(w.food,0);
+  // Check the pantry at supper, before the mill turns the wheat into flour.
+  for(let i=0;i<150&&!a.completedCycles.eat_supper;i++)v.tick(w);
+  assert.equal(a.completedCycles.harvest,1);
+  assert.equal(a.completedCycles.eat_supper,1);
+  assert.equal(a.delivered.food,1);
+  assert.equal(w.grain,1);
+  assert.equal(w.food,0);
+});
+
+test('a night clock change ends the funeral order even before the first gathering tick',()=>{
+  const {w,a}=workshop();
+  w.family.graves.push({id:999,x:-448,name:'Sol',pending:true,t:0});
+  w.tick=12;
+  assert.ok(v.selectDuty(w,a,'attend_funeral'));
+  w.paused=true;
+  v.setTimeLock(w,false);
+  v.setClockMode(w,'local',new Date('2030-05-10T23:00:00Z'),'UTC');
+  assert.equal(w.tick,12);
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/daylight/);
+  assert.equal(w.family.graves[0].pending,true);
+  assert.equal(a.completedCycles.attend_funeral,undefined);
 });

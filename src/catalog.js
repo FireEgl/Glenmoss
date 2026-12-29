@@ -44,7 +44,7 @@ const GlenmossCatalog=(()=>{
       label:'Plant crops',estimateFor:'one plot planted'
     },
     water:{
-      depleted:'No growing plots remain to water on this round.',
+      depleted:'No growing plots need watering on this round.',
       job:'water',reach:7,approach:field,
       sites:'crops',eligible:c=>c.water<1&&growing(c),exclusive:true,
       label:'Water crops',estimateFor:'one plot watered'
@@ -87,16 +87,16 @@ const GlenmossCatalog=(()=>{
     },
     fight_fire:{
       depleted:'The fire has ended. No other fires remain.',
-      job:'douse',shortLabel:'Fight fire',label:'Fight a cottage or tree fire',standby:'Watching for fires',
+      job:'douse',shortLabel:'Fight fire',label:'Fight a cottage or tree fire',standby:'Responding to a fire',
       estimateFor:'one fire, including repeat bucket trips'
     },
     rescue:{
       job:'rescue',exclusive:true,shortLabel:'Rescue a villager',label:'Help a wounded or collapsed villager up',
-      standby:'Standing by to help the fallen',estimateFor:'one villager rescued'
+      standby:'Responding to a call for help',estimateFor:'one villager rescued'
     },
     attend_funeral:{
       depleted:'The funeral ended before arrival.',
-      job:'funeral',label:'Attend a funeral',standby:'Waiting for a funeral',
+      job:'funeral',label:'Attend a funeral',standby:'Joining the funeral',
       estimateFor:'the end of a service reached in time'
     },
     light_lantern:{
@@ -122,8 +122,12 @@ const GlenmossCatalog=(()=>{
     if(rule.standby)standby[id]=rule.standby;
   }
   const isProject=id=>!!catalog[id]?.project;
+  function winterIssue(id){
+    if(id==='pick_apples')return 'Winter cleared the orchard. There are no apples to pick.';
+    if(catalog[id]?.sites==='crops')return 'Winter froze the fields.';
+  }
   const waitingLabel=id=>standby[id]||'Waiting to '+id.replaceAll('_',' ');
   return {catalog,dutyJobs,byJob,exclusive,suitableSite,standby,isProject,waitingLabel,
-    appleCount,harvestGrowth,growing,standing,safeHome};
+    winterIssue,appleCount,harvestGrowth,growing,standing,safeHome};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossCatalog;

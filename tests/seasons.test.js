@@ -178,7 +178,8 @@ test('the first winter tick kills standing crops, releases claims and leaves the
   assert.ok(w.crops.every(c=>c.growth===0));
   assert.ok(w.trees.every(t=>!t.fruit&&!t.windfall));
   assert.ok(!farmer.cargo&&!a.cargo);
-  assert.equal(a.duty,'pick_apples');
+  assert.equal(a.duty,'sleep');
+  assert.match(a.failedDuty.reason,/winter.*apples/i);
   assert.equal(v.workClaim(w,a),undefined);
   assert.equal(w.stats.harvests,0);
   assert.deepEqual(v.resources(w).fields,{ripe:0,dry:0,empty:0,frozen:16});
@@ -189,14 +190,17 @@ test('the first winter tick kills standing crops, releases claims and leaves the
     if(id!=='pick_apples')assert.equal(d.context.frozen,true);
   }
   w.actors=[a];a.x=plot.x;
-  v.selectDuty(w,a,'plant');
+  assert.equal(v.selectDuty(w,a,'plant'),false);
   run(w,80);
-  assert.equal(a.duty,'plant');
+  assert.equal(a.duty,'sleep');
   assert.ok(w.crops.every(c=>c.growth===0));
   v.setSeasonMode(w,'north',local(3));
   assert.equal(v.resources(w).fields.empty,16);
   assert.ok(w.crops.every(c=>c.growth===0));
   run(w,60);
+  assert.equal(a.completedCycles.plant,undefined);
+  assert.ok(v.selectDuty(w,a,'plant'));
+  run(w,80);
   assert.equal(a.completedCycles.plant,1);
   assert.ok(plot.growth>0&&plot.growth<.2);
 });

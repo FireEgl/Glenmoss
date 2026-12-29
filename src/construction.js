@@ -40,12 +40,11 @@ const GlenmossConstruction = (() => {
       const h=cottageByNumber(w,cottage);
       return h&&suitableSite[id](h)?[h]:[];
     }
-    const sites=w.houses.filter(suitableSite[id]);
-    if(id==='build')sites.splice(1); // Automatic expansion starts at the first open plot.
-    return sites;
+    return w.houses.filter(suitableSite[id]);
   }
   const nextSection=h=>({timber:h.repairTicks===undefined?1:0,iron:h.ironPaid?0:1});
-  const siteOpen=(w,a,b)=>!w.actors.some(p=>p!==a&&p.task?.id===b.id);
+  const siteOwner=(w,a,b)=>w.actors.find(p=>!p.dead&&p!==a&&p.task?.id===b.id);
+  const siteOpen=(w,a,b)=>!siteOwner(w,a,b);
   // Prefer a rebuild we can finish now. If none is affordable, minimize
   // the timber still needed. Include travel when breaking ties.
   function rebuildTarget(w,a,ruins,directed){
@@ -66,9 +65,9 @@ const GlenmossConstruction = (() => {
     const open=b=>siteOpen(w,a,b);
     const ruins=w.houses.filter(h=>suitableSite.rebuild(h)&&matchesSite(a,'rebuild',h)&&open(h));
     const rebuild=rebuildTarget(w,a,ruins,directed);
-    const site=directed?w.houses.find(h=>suitableSite.build(h)&&matchesSite(a,'build',h)):
-      !ruins.length&&w.houses.find(h=>h.build<10);
     const supplied=h=>h.ironPaid||w.mine.ore>=1;
+    const site=directed?w.houses.find(h=>suitableSite.build(h)&&matchesSite(a,'build',h)&&open(h)&&supplied(h)):
+      !ruins.length&&w.houses.find(h=>h.build<10);
     const ready=site&&supplied(site)&&site.burnedAt===undefined&&(directed||site.build>0||w.food>=7);
     // Minor damage can be repaired on request, but residents wait until
     // the wall needs attention unless roof damage or paid work remains.
@@ -87,16 +86,18 @@ const GlenmossConstruction = (() => {
     const repairFirst=repair&&(breach||!ready||!open(site)||(a.role==='Carpenter'&&!finishFirst));
     return {hasRuin:ruins.length>0,repairFirst};
   }
-  function projectShortage(w,a){
-    if(w.wood&&w.mine.ore)return;
+  function projectShortage(w,a,sites=projectSites(w,a.duty,a.dutyCottage)){
+    // Credit a pending load only for deciding whether the order can
+    // proceed after delivery. The stockpile itself changes on unloading.
+    const wood=w.wood>0||a.load==='wood'&&!!a.cargo;
+    const ore=w.mine.ore>0||a.load==='ore'&&!!a.cargo||a.task?.job==='mine';
+    if(wood&&ore)return;
     let blocked;
-    for(const h of projectSites(w,a.duty,a.dutyCottage)){
-      if(h.fire)continue;
+    for(const h of sites){
+      if(h.fire||!siteOpen(w,a,h))continue;
       const cost=nextSection(h);
-      const timber=cost.timber>w.wood,iron=cost.iron>w.mine.ore;
-      // An affordable site can still have a worker. That is a claim wait.
+      const timber=!!cost.timber&&!wood,iron=!!cost.iron&&!ore;
       if(!timber&&!iron)return;
-      if(!siteOpen(w,a,h))continue;
       if(!blocked||h.id===a.projectId||
           blocked.h.id!==a.projectId&&blocked.timber&&blocked.iron)blocked={h,timber,iron};
     }
@@ -387,7 +388,7 @@ const GlenmossConstruction = (() => {
   }
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
-    siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
+    siteOwner,siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
     flammable,ignite,collapse,burn,fireTarget,fightFire,workOnCottage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossConstruction;

@@ -1,6 +1,7 @@
 /* Clock controls, seasons, weather, population events and festivals. */
 const GlenmossEnvironment = (() => {
-  const {releaseTask}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {failDuty,releaseTask}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,edge,clamp,daySeconds,secondsPerTick,cycleSeconds,clockSeconds,day,dark,nightHours,
     extended,daylightLeft,wet,seasons,season,clearApples,pick,rand,nearest,ground,effect,
@@ -9,7 +10,7 @@ const GlenmossEnvironment = (() => {
   const {log,rollDay,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {monsterPressure,wickTick,lanterns,burnWicks}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
-  const {nextName,initLife,vacantTrade,archiveGraves,pauseFuneral,generations,immigrant}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
+  const {nextName,initLife,vacantTrade,archiveGraves,pauseFuneral,funeralIssue,generations,immigrant}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {scheduleRaid,raid}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
 
   // An explicit zone applies to both calendar settings. Without one the
@@ -141,15 +142,17 @@ const GlenmossEnvironment = (() => {
     if(current!=='Winter')return;
     for(const tree of w.trees)clearApples(tree);
     for(const plot of w.crops)plot.growth=0;
-    // Release field and orchard claims immediately, even while paused.
-    // Keep visitor orders queued and let any baskets already in transit arrive.
+    // Calendar changes can happen between ticks, even while paused. Stop
+    // outdoor work immediately, but a picked basket still belongs to its trip.
     for(const a of w.actors){
+      const reason=a.agent&&winterIssue(a.duty);
+      if(reason&&a.cargo?.duty!==a.duty){
+        failDuty(a,reason);
+        if(!a.task&&!a.fear&&!a.down){a.move=false;a.action='Leaving the frozen fields'}
+      }
       if(['sow','reap','water','tend','pick'].includes(a.task?.job)){
         releaseTask(a,a.task.job==='pick'?'Winter cleared the orchard.':'Winter froze the fields.');
         a.move=false;a.wait=0;a.action='Leaving the frozen fields';
-      }
-      if(['plant','harvest','water','weed','pick_apples'].includes(a.duty)){
-        delete a.conflict;delete a.workSince;
       }
     }
   }
@@ -399,6 +402,10 @@ const GlenmossEnvironment = (() => {
     if(night&&!dark(w))log(w,'Dawn broke over Glenmoss.','sky');
     if(!night&&dark(w)){
       pauseFuneral(w);
+      // A clock sync can end daylight before the next simulation tick.
+      for(const p of w.actors)if(p.agent&&!p.dead&&p.duty==='attend_funeral'){
+        failDuty(p,funeralIssue(w,p,w.family.graves.findLast(g=>g.pending)));
+      }
       // Consolidate a daytime backlog when night falls. Reloading at night
       // must leave the same graves and the same service waiting for dawn.
       if(w.family?.archive)archiveGraves(w);

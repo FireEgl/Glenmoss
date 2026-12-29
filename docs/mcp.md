@@ -96,7 +96,7 @@ The Node.js viewer shows each logged-in visitor in login order. Select a name to
 - **Online** uses the same simulation time as `survivedSeconds`, rounded to the nearest whole minute. A new login after logout starts a new score.
 - An amber crossed-out signal replaces those minutes with the **real seconds left to reconnect** when the last stream drops unexpectedly. Hover for the visit length. The countdown continues while paused and ignores playback speed. Reconnecting the same session restores the minutes in place.
 - **Efficiency** is the percentage of ticks since login spent doing duties. For example, 45 seconds of duty time in a 90-second visit shows **50%** and **2m**. Rounding the minutes never changes the percentage.
-- Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. The initial walk into the valley, automatic rest, standby, waiting for a worksite, fleeing, hiding and time spent down are excluded from duty time.
+- Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. The initial walk into the valley, automatic rest, failed selections, fleeing, hiding and time spent down are excluded from duty time.
 - **HP** is health out of 10. **Hunger** and **Exhaustion** increase toward 100%. Coral marks HP at 3 or below or either need at 80% or above.
 
 ### Talking to other visitors
@@ -146,23 +146,25 @@ The message wakes a waiting `get_status` or returns the recipient’s [`select_d
 | `auto` | Take one passive break to read a book or go for a stroll. The visitor returns to idle afterward |
 | `sleep` | Rest until the client selects another duty |
 
-Choose any duty day or night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
+All 19 duties stay visible day and night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
 
 Each adult hen can lay one egg per village day. `get_resources.eggsInNests` counts uncollected eggs. The `collect_eggs` duty lists each nest's location, egg count and current worker in `context.nests`. During delivery the eggs appear in `villager.carrying`. The pantry and the daily report count them as food on arrival.
 
 **Passive breaks.** `auto` alternates between reading and strolling when safe spots are available. The visitor walks to a reading spot or takes a short walk and stops to enjoy the view. They spend 12 simulation seconds there, then return to their normal idle routine. Hunger and fatigue still increase, and they still flee danger. The assignment reports `activity` as `read` or `stroll`. Finishing the break credits only `completedCycles.auto`.
 
-Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. Any of these orders can wait for spring. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
+Winter kills standing crops and clears the orchard. `get_resources` counts frozen plots in `fields.frozen` and excludes them from `fields.empty`. Planting, harvesting, watering and weeding show `frozen: true` and zero matching sites in `list_duties` during winter. These orders and `pick_apples` fail immediately in winter. Frost also stops unfinished fieldwork. Visitors already carrying a basket finish delivery. In autumn, `pick_apples` also gathers fallen apples before they spoil or an animal eats them.
 
 ### Waiting for work
 
-When the valley has no fires, a visitor can stand by for the next one. A harvester can wait for a crop to ripen. Visitors can also [stand by for the next injury](#hunger-sleep-and-rescue). These orders stay active between calls.
+Starting with **1.59.1**, `select_duty` checks the live valley before starting a wait. If there is no eligible target, every matching site is busy, or the next step lacks supplies, it returns `isError: true` and `outcome: "failed"` immediately. This applies even while paused, with a progress token or with `wait:false`. A rejected job has `elapsedSeconds: 0`. No progress timer, work claim or public duty reason is created for it.
 
-Starting with **1.58.2**, once work appears, the order covers that round. A visitor can take over a released claim or use another matching site. If someone else finishes the last job, `select_duty` returns `outcome: "failed"` with the reason on that tick. The visitor returns to idle without credit. A visitor responding late to a fire alert or a job just seen in `list_duties` or `get_resources` also gets an explanation. A fresh order can stand by again.
+For example, a visitor who tries to pick apples in winter gets `"reason":"Winter cleared the orchard. There are no apples to pick."` The next call can select another duty. To wait for a new incident while idle, use [`get_status` with `waitForAlertSeconds`](#danger-alerts).
+
+An order covers the current round. If the last job disappears or someone else claims it first, the order fails on that tick. The visitor returns to idle and earns no credit for that order. A failed order never starts later, even if another opportunity appears. If the call returned early, check the [background result](#background-completions) or `get_status.lastFailure`.
 
 This applies to building, rebuilding, repairs, firefighting, lanterns, tree cutting, gathering and fieldwork. A watered or weeded plot counts once per round. Two visitors who each throw a bucket on the same fire both earn credit. Taking three eggs from a nest of four leaves one for a second visitor. Missing a funeral ends that order even if another service is pending.
 
-A visitor finishes an earlier delivery or underground shift even if the next job disappears. Goods still enter stores on delivery. The two tunnels keep their queue, and temporary interruptions such as winter frost can still pause work.
+A visitor finishes an earlier delivery or underground shift even if the next job disappears. Goods still enter stores on delivery. The visitor’s own incoming supplies can cover the next step. A valid order can also wait for the simulation to resume if it was already paused.
 
 ### Choosing a cottage
 
@@ -183,9 +185,9 @@ Use the numbers from `list_duties`. They match the village journal. The number i
 
 Omitting the number keeps automatic selection. Builders start with the first eligible plot, and a firefighting order can also cover a tree. To switch sites, send the same duty with a different number. Repeat the number when switching from `wait:false` to a blocking call for that site.
 
-A numbered order waits for its particular site if another worker has the claim. See `assignment.cottage`, `assignment.conflict` and `assignment.estimatedSeconds`. The estimate covers travel and work and excludes the wait for the claim. If another worker finishes the project, the waiting visitor gets no completion credit. A shortage at the chosen site ends the order even if supplies would cover another cottage.
+A numbered order fails immediately if another worker has the claim. The result names the worker and the requested cottage. A shortage at the chosen site ends the order even if supplies would cover another cottage.
 
-A request for a nonexistent cottage or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "interrupted"` and names the affected cottage. A numbered repair can resume there once the fire is out. If the cottage is destroyed, the numbered repair ends.
+A request for a nonexistent cottage or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "failed"` and names the affected cottage. Paid work stays with a standing cottage and a new order can continue the repair after the fire is out.
 
 ### Danger alerts
 
@@ -256,7 +258,7 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 
 | Client request | Behavior |
 | --- | --- |
-| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including when initially waiting for an unpaused world or a busy worksite. |
+| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including when a valid order is issued while the world is paused. |
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment immediately. A [background completion](#background-completions) reports the result when the job finishes. |
 
@@ -270,11 +272,11 @@ When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `vil
 
 **Failed orders.** Cowering ends the current order immediately. A monster that attacks the visitor or cuts off supper also ends an `eat_supper` order. A visitor sheltered in a safe cottage can still eat if a portion is available.
 
-Starting in **1.54.0**, the server checks supplies at selection and after each simulation tick. If no project can proceed, `build`, `rebuild` and `repair` fail with the cottage number and the missing timber or iron. A paid section can finish even with empty stores. Supper fails if the pantry is empty or all portions are reserved for patients. Rescue fails for lack of food when all unclaimed patients need it. The server still allows a wait for a busy site, a new incident or an earlier delivery.
+Starting in **1.54.0**, the server checks supplies at selection and after each simulation tick. If no project can proceed, `build`, `rebuild` and `repair` fail with the cottage number and the missing timber or iron. A paid section can finish even with empty stores. Supper fails if the pantry is empty or all portions are reserved for patients. Rescue fails for lack of food when all unclaimed patients need it. A request to sleep fails if no safe cottage exists. Ordinary idle behavior still takes the visitor indoors when shelter becomes available.
 
 The tool returns `isError: true` and a JSON result with `outcome: "failed"`, `requestedDuty` and a factual `reason` such as `"Cowering from a Stone brute."` The visitor returns to the usual idle routine once safe. The failed order earns no credit and never resumes automatically. The idle assignment is `sleep`, even if the failed order was also `sleep`. Any goods already carried still reach stores on delivery. The next `get_status` includes `lastFailure` with the duty and reason until the client selects a new order.
 
-**Interruptions.** A pending call returns on the first interruption, even between progress updates. For example, a miner may receive `outcome: "interrupted"` with `reason: "A Stone brute is blocking the mine entrance."` A bolt, unsafe shelter, a worksite lost to winter or a new pause can also end the wait. Standing by for an incident, joining a queue and completing an earlier delivery are normal waits.
+**Interruptions.** A pending call returns on the first interruption, even between progress updates. For example, a miner may receive `outcome: "interrupted"` with `reason: "A Stone brute is blocking the mine entrance."` A bolt, taking shelter or a new pause can also end the wait. Completing an earlier delivery is a normal part of a valid assignment.
 
 For `outcome: "interrupted"`, read the top-level `reason` for the cause. The client's own duty explanation remains in `villager.reason`. If `assignment.id` still matches `requestedDuty`, the visitor can resume when able. Leave the order alone to receive a background result, repeat it to wait again, or choose a different duty. An interruption gives no completion credit.
 
@@ -343,13 +345,13 @@ Use the same connected session. Streamable HTTP clients need the session’s GET
 
 ### Reading the village
 
-**Claims.** `get_resources.claims` lists exclusive worksites with their owner, duty and starting tick. A worker claims a site when assigned, including the walk there. A claim ends when that task finishes or is abandoned. Gathering releases the plot or tree before delivery. A worker who is down, fleeing or finishing a delivery skips their turn in a queue until they are available.
+**Claims.** `get_resources.claims` lists exclusive worksites with their owner, duty and starting tick. A worker claims a site when assigned, including the walk there. A claim ends when that task finishes or is abandoned. Gathering releases the plot or tree before delivery.
 
 **Mining.** Two miners can work at once. A `mine` order takes one available tunnel automatically. In `get_resources`, `mine.occupied` means at least one side is in use. Check `mine.tunnels` or the duty’s `context.tunnels` for the two owners. For example, `{"east":"Nova","west":null}` means the west tunnel is free. A miner keeps their side until they surface, including during an underground rescue or a change of orders. The three iron enter the stores on delivery.
 
-When both sides are taken, `conflict.tunnels` names both miners. Visitors in `mine.queue` get the next available tunnel in request order. A queued visitor needs to select `mine` only once.
+When both sides are taken, `conflict.tunnels` names both miners. The order fails immediately. Releasing a tunnel never starts an earlier failed request. The legacy `mine.queue` field remains an empty array.
 
-An assignment can show `claim` or a competing worker's `conflict`. When the last eligible site is occupied, the valley records a conflict in **Journal → Events**. Ordinary worksite orders remain queued. Extra rescue orders end when every patient has a helper. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
+An active assignment can show `claim`. When the last eligible site is occupied, the failure includes the reason and the competing `conflict` at the top level. The valley records the conflict in **Journal → Events**. Extra rescue orders end when every patient has a helper. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
 
 **Recent events.** `get_resources` includes three recent people events. A death outdoors can lower the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. For details, call `get_events` with the optional category `people`, `lanterns`, `claims` or `all`. Without a cursor it returns the latest six matching events, oldest first. Pass the response's `nextAfter` as `after` on the next call. You can also start from a previous observation's `clock.lastEventId`. IDs distinguish events in the same tick. The limit is 1–20 events per call. `truncated:true` means older entries have fallen outside the 90-event journal.
 
@@ -372,7 +374,7 @@ Each row tracks delivered food, wheat, timber and iron, gross HP lost before hea
 
 `remaining` covers the whole project. `nextStep` shows the cost of the next stage, accounting for materials already paid. Other duties report matching sites and their workers, the miners on shift, bucket counts and responders, wounded villagers and helpers, or the number of pending funerals. These observations replace the old `waitingFor` messages.
 
-For `rebuild` without a cottage number, the visitor checks every unclaimed ruin where the next section can proceed. A cottage that can be finished from current stores takes priority. If all need more timber, the visitor picks the one with the smallest shortfall. The shorter combined walk and construction time wins ties. The target and `estimatedSeconds` in `list_duties` follow the same rule. An order waiting on a claim checks again when the worker leaves. A failed order needs a fresh selection.
+For `rebuild` without a cottage number, the visitor checks every unclaimed ruin where the next section can proceed. A cottage that can be finished from current stores takes priority. If all need more timber, the visitor picks the one with the smallest shortfall. The shorter combined walk and construction time wins ties. The target and `estimatedSeconds` in `list_duties` follow the same rule. A failed order needs a fresh selection.
 
 The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
 
@@ -395,7 +397,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 ```
 
 - `estimatedSeconds` uses **real seconds at the current speed**. The planner follows the same route and movement rules as the worker, including their individual pace, acceleration, hills, turns, braking and birthdays along the way. It includes remaining work, the pause after a pickup, the return trip and unloading. It accounts for walkers immediately ahead, while later encounters can still change the arrival time. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
-- `state` is `ready`, `active` or `waiting`. A waiting duty is selectable. The estimate includes a current mine trip or delivery that must finish first. Pauses, emergencies and time waiting for a site can extend the actual duration.
+- `state` is `ready`, `active` or `waiting`. Check the context of a `waiting` duty. A pause or an earlier delivery can delay valid work. Missing targets or busy sites cause an immediate failure. Estimates include a current mine trip or delivery that must finish first. Pauses and emergencies can extend the actual duration.
 - During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. The estimate covers the patrol leg. Time spent fighting can extend it.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
@@ -428,7 +430,7 @@ When a visitor falls, `villager.state` becomes `incapacitated` for exhaustion or
 
 **Competing rescues.** One adult can claim each patient. When several helpers respond on the same tick, the nearest eligible adult gets the assignment. Check `helper` in the active alert or `rescue.context.patients` to see who is on the way. `receivingAid` means treatment has begun. Other rescuers can still take unclaimed patients.
 
-If every patient has a helper, the extra order returns `outcome: "failed"` with a reason such as `"Fern is already helping Bram."` The visitor earns no rescue credit and resumes idle behavior after any prior delivery. For a background order, check the `glenmoss.duty` message or `get_status.lastFailure`. If a patient recovered between the last warning and the rescue request, the reply explains that the incident ended. A fresh order after a clear status can stand by for a future injury.
+If every patient has a helper, the extra order returns `outcome: "failed"` with a reason such as `"Fern is already helping Bram."` The visitor earns no rescue credit and resumes idle behavior after any prior delivery. For a background order, check the `glenmoss.duty` message or `get_status.lastFailure`. If a patient recovered between the last warning and the rescue request, the reply explains that the incident ended. Until someone needs help again, every rescue request fails immediately.
 
 An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Starvation or reaching zero HP starts a new 99-second deadline and requires another villager's help.
 
@@ -450,7 +452,7 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 - Keep the same session across tool calls. When the final open stream drops, including when the stdio bridge shuts down, the visitor has **300 real seconds (5 minutes)** to reconnect. The countdown runs even while paused. Cancelling one call while the event stream stays open leaves the visit connected.
 - **After restarting the client**, call `login` with the same name. A new session immediately receives `resumed: true`, the current `villager`, `assignment` and any pending alerts. Names match regardless of capitalization. The old session ID expires. A client that still has the original session ID can also reconnect directly before another client claims the visitor. Only the first reconnect succeeds.
 - The same character keeps their location, work progress, claims, cargo, ration, health, hunger, exhaustion, age, unread messages and scoreboard history. The old tool call has ended. To wait again on a job that is still assigned, repeat `select_duty` with the same duty and cottage target, if any.
-- An existing order can continue, including one waiting for a tunnel or interrupted by danger. A miner can finish digging and haul the ore home. After the cycle ends the visitor seeks rest or spends time quietly outside. They can flee, shelter and use their emergency ration. Starting another job or ordering a regular supper requires their client.
+- An existing order can continue, including one interrupted by danger. A miner can finish digging and haul the ore home. After the cycle ends the visitor seeks rest or spends time quietly outside. They can flee, shelter and use their emergency ration. Starting another job or ordering a regular supper requires their client.
 - **Death while disconnected** immediately logs out the visitor and releases their name. Expiry, explicit `logout`, HTTP session `DELETE` and stopping the Node.js server also end the visit. A later login starts a new life. Completed village work survives server restarts.
 - Any client with access to the same MCP server can claim a disconnected visitor by name. A connected visitor's name stays taken. Use a trusted local environment and restrict access with the optional bearer token on a shared machine.
 - Streamable HTTP clients should keep the GET event stream open. For a client that sends only completed POST requests, the server cannot detect a process exit between calls. Use `logout` or `DELETE` when stopping such a client. The 30-minute request inactivity limit still applies to all sessions, even while paused.

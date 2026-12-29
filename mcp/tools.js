@@ -3,8 +3,7 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
-const {catalog}=require('../src/catalog');
-const {workSites}=require('../src/duties');
+const {matchingSites}=require('../src/duties');
 const {condition,sleeping}=require('../src/villagers');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
@@ -24,7 +23,7 @@ const waitExplanations={
 const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
   'After a disconnect, call login with the same name within five minutes to resume that visitor. Death or logout ends your run. '+
-  'Choose any duty, even at night. select_duty waits for one job and reports progress every 20 seconds when requested. '+
+  'select_duty waits for one job and reports progress every 20 seconds when requested. Missing work and fully claimed sites fail immediately with a reason. There is no queue. '+
   'Without a progress token, a long job returns in_progress after 50 seconds and keeps running. '+
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
@@ -52,12 +51,12 @@ const tools={
     input:{message:publicText.describe('Public message, one line up to 120 characters. Leave out private information.')}
   },
   list_duties:{
-    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. Estimates exclude pauses and unpredictable waits. Waiting duties can still be selected.',
+    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. Estimates exclude pauses and interruptions. Check state and context. Orders without usable targets fail immediately.',
     readOnly:true
   },
   select_duty:{
-    description:'Choose one job, day or night. Waits for completion or interruption, including initial waits for a worksite or an unpaused world. '+
-      'You can stand by before work appears. If the last matching job ends first, the order fails with a reason. Rescue also fails if every patient has a helper. '+
+    description:'Choose one job. Waits for completion or interruption, including earlier deliveries and an initially paused world. '+
+      'If no matching work is possible or all sites are busy, the order fails immediately with a reason, even with wait:false. This also applies when a target disappears. Failed orders never restart. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
       'Warnings in alerts and other visitors’ say or duty_reason messages in recentAlerts can return in_progress early. The order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
@@ -70,7 +69,7 @@ const tools={
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Leave out private information.')}
   },
   get_resources:{
-    description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), mine queue, site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
+    description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
     readOnly:true
   },
   get_events:{
@@ -190,8 +189,8 @@ function villageSession(getWorld,departures){
 // timers and completion notices must stay with the same actor.
 function createVisit(server,getWorld){
   let visitor,pending,alerts,waiting,speechTimer;
-  // A job can finish between inspecting the valley and selecting a duty.
-  // Remember only the last offer for this session and the next selection.
+  // A tended plot keeps growing and starts drying again. Remember the
+  // last observed round of crop care until the next selection.
   const offered=new Map();
   function sendAlerts(level,alerts){
     server.sendLoggingMessage({level,logger:'glenmoss.alert',data:{alerts}},server.server.transport?.sessionId)
@@ -232,10 +231,10 @@ function createVisit(server,getWorld){
   function notifyOnCompletion(w){
     const {duty,dutyCottage:cottage}=visitor;
     if(duty==='sleep'&&visitor.rested&&visitor.inside&&visitor.rest===v.restMax)return;
-    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason})=>{
+    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason,conflict})=>{
       background.delete(duty);
       if(!completedDuty&&outcome!=='failed')return;
-      const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason};
+      const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason,conflict};
       const data={...result,cottage,...needs(w,visitor)};
       server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
         .catch(err=>console.error('MCP duty message failed:',err.message));
@@ -280,13 +279,9 @@ function createVisit(server,getWorld){
     if(name==='list_duties'||resources){
       offered.clear();
       if(visitor&&!visitor.dead){
-        for(const [id,rule] of Object.entries(catalog)){
-          // Fires have their own live alert. Resource totals only show
-          // dry plots and full apple baskets, and say nothing about weeds.
-          if(!rule.depleted||id==='fight_fire'||visitor.duty===id||visitor.cargo?.duty===id)continue;
-          if(resources&&(id==='weed'||id==='water'&&!resources.fields.dry||
-            id==='pick_apples'&&!resources.trees.appleBaskets))continue;
-          if(workSites(w,id).length)offered.set(id,w.tick);
+        for(const id of ['weed','water']){
+          if(visitor.duty===id||resources&&(id==='weed'||!resources.fields.dry))continue;
+          if(matchingSites(w,id).length)offered.set(id,w.tick);
         }
       }
       if(resources)return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});

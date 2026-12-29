@@ -48,7 +48,7 @@ function duties(w,visitor,only){
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,cottage,activity:id==='auto'?target.activity:undefined,
-      claim:active?v.workClaim(w,a):undefined,conflict:id===a.duty?a.conflict:undefined,
+      claim:active?v.workClaim(w,a):undefined,
       description:describeDuty?label:showActivity?a.action:target?.label||label,x:site?.x??target?.x,estimatedSeconds,
       estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state,context:context(w,a,id)};

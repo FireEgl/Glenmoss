@@ -79,7 +79,7 @@ test('a resident and a visitor can work side by side and hand off a free tunnel 
   const second=visitor(w,'Oak'),third=visitor(w,'Willow');
   assert.equal(second.task.index,1);
   assert.equal(duties(w,third,'mine')[0].state,'waiting');
-  assert.deepEqual(v.resources(w).mine.queue,['Willow']);
+  assert.deepEqual(v.resources(w).mine.queue,[]);
   const waiting=reload(w);
   for(let i=0;i<500+extractionTicks&&resident.task?.job==='mine';i++){
     v.tick(w);v.tick(waiting);
@@ -89,6 +89,12 @@ test('a resident and a visitor can work side by side and hand off a free tunnel 
   assert.equal(resident.load,'ore');
   assert.equal(w.mine.delivered,0);
   assert.ok(second.depth>0);
+  assert.equal(third.duty,'sleep');
+  assert.deepEqual(v.mineTunnels(w),{east:null,west:'Oak'});
+  for(const world of [w,waiting]){
+    const p=world.actors.find(b=>b.kind==='Willow');
+    assert.ok(v.selectDuty(world,p,'mine'));
+  }
   assert.equal(third.task.index,0);
   assert.equal(third.conflict,undefined);
   assert.deepEqual(v.mineTunnels(w),{east:'Willow',west:'Oak'});
@@ -110,11 +116,14 @@ test('rescue holds just the injured miner’s tunnel until they reach the surfac
   for(let i=0;i<290&&first.depth;i++){
     assert.equal(v.workClaim(w,first).site,'east tunnel');
     assert.notEqual(third.task?.job,'mine');
-    assert.deepEqual(v.resources(w).mine.queue,['Willow']);
+    assert.deepEqual(v.resources(w).mine.queue,[]);
     v.tick(w);
   }
   assert.ok(!first.down&&!first.depth);
   assert.equal(w.stats.rescues,1);
+  assert.equal(third.duty,'sleep');
+  assert.match(third.failedDuty.reason,/Fern.*Oak/);
+  assert.ok(v.selectDuty(w,third,'mine'));
   assert.equal(third.task.index,0);
   assert.deepEqual(v.mineTunnels(w),{east:'Willow',west:'Oak'});
 });

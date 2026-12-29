@@ -1,7 +1,6 @@
 /* Villager priorities. Residents choose their own work and visitors follow orders. */
 const GlenmossBehavior = (() => {
   const {onShift}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
-  const {waitingLabel}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {edge,dark,extended,nearest,safeHome,game,winterPatrol,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
@@ -61,8 +60,9 @@ const GlenmossBehavior = (() => {
   }
   function chooseVisitor(w,a){
     if(a.duty==='guard')return planPatrol(w,a);
-    // Recheck standby and occupied sites without reserving unavailable work.
-    a.task=dutyTasks(w,a)[a.duty]||{job:'watch',x:a.x,work:35,label:waitingLabel(a.duty)};
+    // A missing target is checked at the end of this tick. Leave the
+    // worker free for dispatch instead of assigning a stationary watch.
+    a.task=dutyTasks(w,a)[a.duty]??null;
   }
   function chooseResident(w,a,home){
     if(a.hunger>60&&mealAvailable(w))return a.task=supperTask(home);
@@ -251,8 +251,10 @@ const GlenmossBehavior = (() => {
     if(!directed&&!needsFood(w)&&['fish','hunt','pick','reap','gather'].includes(a.task?.job))a.task=null;
     // Replace older stationary watch orders and fixed end-to-end patrols.
     if(!a.task||guard&&(a.task.job==='watch'||a.task.job==='patrol'&&!a.route)){
-      if(directed)chooseVisitor(w,a);
-      else chooseResident(w,a,home);
+      if(directed){
+        chooseVisitor(w,a);
+        if(!a.task){a.move=false;return}
+      }else chooseResident(w,a,home);
     }
     performTask(w,a,home,wasInside,guard);
   }

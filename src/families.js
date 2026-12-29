@@ -161,6 +161,17 @@ const GlenmossFamilies = (() => {
   function clearProcession(w,a,g){
     return !w.actors.some(m=>hostile(m)&&m.x>Math.min(g.x,a.x)-56&&m.x<Math.max(g.x,a.x)+56);
   }
+  const unsafeService=(w,g)=>w.houses.some(h=>h.fire)||scorched(w,g.x)||
+    w.actors.some(m=>hostile(m)&&Math.abs(m.x-g.x)<105);
+  // A visitor may be the only mourner, so a safe pending grave is enough
+  // to start a service even before the first procession has formed.
+  function funeralIssue(w,a,g){
+    if(!g)return 'No funeral is pending.';
+    if(dark(w))return 'Funerals take place only in daylight.';
+    if(w.court)return 'The village is holding a wedding.';
+    if(unsafeService(w,g))return 'The funeral is suspended because of fire or danger near the grave.';
+    if(!clearProcession(w,a,g))return 'A monster is blocking the route to the grave.';
+  }
   function pauseFuneral(w){
     if(!w.funeral)return;
     // Keep the grave pending. Clear poses immediately, even when the local
@@ -176,9 +187,7 @@ const GlenmossFamilies = (() => {
     // Deaths can come in quick succession. Keep the oldest unheld service first.
     const g=w.family.graves.findLast(g=>g.pending);
     if(!g||w.tick<(g.foundAt??g.t)+12||w.court)return;
-    const danger=w.houses.some(h=>h.fire)||scorched(w,g.x)||
-      w.actors.some(m=>hostile(m)&&Math.abs(m.x-g.x)<105);
-    if(danger){delete w.funeral;return}
+    if(unsafeService(w,g)){delete w.funeral;return}
     const exposedVillage=!w.houses.some(safeHome);
     const eligible=w.actors.filter(a=>a.group==='person'&&(!a.agent||a.duty==='attend_funeral')&&!a.dead&&!a.down&&!a.depth&&
       !a.fear&&a.age>=2&&a.travel===undefined&&!a.cargo&&!nearbyFoe(w,a)&&
@@ -441,7 +450,7 @@ const GlenmossFamilies = (() => {
   }
 
   return {nextName,initLife,initFamilies,vacantTrade,memorial,discoverBodies,archiveGraves,
-    funeralQuiet,funeralGather,clearProcession,pauseFuneral,funeral,attendFuneral,attendWedding,
+    funeralQuiet,funeralGather,clearProcession,funeralIssue,pauseFuneral,funeral,attendFuneral,attendWedding,
     generations,childhood,immigrant};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFamilies;

@@ -37,7 +37,7 @@ Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. 
 
 The visitor’s goal is to **survive as long as possible in one life**. Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Reconnecting preserves that time. Death, explicit `logout`, HTTP session deletion, expiry or a Node.js server restart ends the visit. The next login starts a new life at zero.
 
-Agents can choose any of 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
+Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation. When idle, visitors sleep in a safe cottage. Their clients decide when to stop for supper. Hunger continues to rise during sleep.
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
@@ -51,11 +51,11 @@ To choose a cottage, pass its number to `select_duty`, for example `{"duty":"rep
 
 If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion, and rescuing a starving villager needs food. The failed order ends and the visitor returns to idle behavior. Check `get_status.lastFailure` for the failed order and its cause until the next selection.
 
-Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visitors respond, the second can help another patient. When everyone already has a helper, the extra order fails with the helper's and patient's names. The visitor returns to idle after finishing any earlier delivery. Visitors can still stand by for a future rescue when nobody is down.
+Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visitors respond, the second can help another patient. When everyone already has a helper, the extra order fails with the helper's and patient's names. The visitor returns to idle after finishing any earlier delivery. A rescue request also fails when nobody needs help or the route is unsafe.
 
-If someone finishes the last repair, puts out the last fire or takes the last basket, waiting visitors get a reason and return to idle. An automatic order can still use another matching site. A numbered order stays with its cottage. Visitors can still [volunteer before work appears](docs/mcp.md#waiting-for-work).
+[Unavailable work](docs/mcp.md#waiting-for-work) fails immediately, even with `wait:false`. This includes picking apples in winter, gathering from empty nests, sleeping without a safe cottage and choosing a site someone else has claimed. Automatic selection can use another eligible site. A numbered order stays with its cottage. If the last opportunity disappears during work, the order ends. Goods already picked up still reach stores. A failed order requires a fresh selection.
 
-Other interruptions, such as fleeing to a cottage or losing a worksite, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
+Other interruptions, such as fleeing to a cottage or encountering a monster at the mine exit, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
 **[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Active warnings repeat every **10 simulation seconds**. Eating an emergency ration and losing a cottage each trigger a single notice.
 
@@ -85,7 +85,7 @@ To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to
 
 Both `say` and `duty_reason` wake an idle `get_status` wait. If the recipient is waiting on `select_duty`, the call returns `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
 
-Two miners can work at once, one per tunnel. If both sides are taken, visitors queue for the next opening and the journal names both miners. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
+Two miners can work at once, one per tunnel. If both sides are taken, the request fails immediately. The reply and journal name both miners. The visitor can choose another duty at once. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
 Click a visitor to follow their walk home. While visitors are present, the viewer shows the positions and activities reported by the Node.js server. If no cottage is safe, idle visitors find a quiet spot to read under a tree or in the grass. They put the book away as soon as a cottage opens, danger approaches or their client gives them a job. When upgrading from v1.31.0 or earlier, refresh any open viewer tabs once after restarting the server.
 
