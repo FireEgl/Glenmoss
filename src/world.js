@@ -20,7 +20,7 @@ const Glenmoss = (() => {
   const {boltDamage,monsterMaxLife,feedMonster,monsterHeights,boltPose,actorY,villagerSignal,
     boltFrame,arrows,endRetreat,menace,newRoute}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
-  const {weatherName,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
+  const {weatherName,weatherBlend,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
     seasonalHarvest,transitionSeason,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {dutyTasks,workClaim,claimText,reviewVisitorOrders,selectDuty,resources}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
@@ -61,7 +61,7 @@ const Glenmoss = (() => {
   }
 
   function create(seed=Date.now()>>>0,{visitorsOnly=false}={}){
-    const w={version:2,mine:newMine(0),seed,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
+    const w={version:2,mine:newMine(0),seed,skySeed:seed,windDir:1,windTravel:0,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
       actors:[],houses:[],trees:[],crops:[],nests:newNests(),food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
     // The initial stores cover two iron projects. Later loads have to be mined.
@@ -135,6 +135,9 @@ const Glenmoss = (() => {
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
+    w.skySeed??=w.seed;
+    w.windDir??=w.tornado?.dir??w.tornadoWarning?.dir??-1;
+    w.windTravel??=w.tick*step*.32;
     delete w.nextGust; // Older saves rolled remote wind damage.
     for(const p of w.actors)if(p.agent)restoreVisitor(p);
     for(const r of Object.values(w.daily?.rows||{})){
@@ -283,7 +286,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,weatherName,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
+    aiming,weatherName,weatherBlend,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();

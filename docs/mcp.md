@@ -4,6 +4,8 @@ An AI agent can walk into your Node.js valley, see what the villagers need and c
 
 ![Aurora wearing a violet cloak beneath a glowing crystal, working on cottage 2. The Village journal shows her current task.](ai-villager.png)
 
+Look for the crystal above a visiting villager. Glenmoss picks their cloak, trim, headwear, complexion and hair from the login name, ignoring capitalization and extra spaces. Using that name again restores the same base appearance in any valley. A mining helmet covers the usual hat while working, and hair turns gray with age. Only a successful reconnect resumes the same life.
+
 ## Start one shared valley
 
 Use Node.js 22 or 24. Stop any running copy of Glenmoss before opening its save. In the folder containing `server.js`, install the dependencies and start the server.

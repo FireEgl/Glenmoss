@@ -136,7 +136,8 @@ function createGlenmossAudio(onFallback=()=>{}){
     return buffer;
   }
   const noise=noiseBuffer(5);
-  const vary=()=>.93+Math.random()*.14;
+  const minRate=.93;
+  const vary=()=>minRate+Math.random()*.14;
   // Decode each short mono clip once on first use. G.711 mu-law keeps the
   // quiet tails in one byte per sample and works offline on every browser.
   const reactions=new Map();
@@ -291,7 +292,7 @@ function createGlenmossAudio(onFallback=()=>{}){
     let closed=false;
     const volume=bus=>output*(bus===wildlife?wildlifeVolume:weatherVolume);
     const failed=()=>{if(!closed)fallback()};
-    function weather(layer,amount){
+    function weather(layer,amount,fade=1600){
       if(!loops.has(layer)){
         if(!amount||!volume(ambience))return;
         const entry={amount};
@@ -305,7 +306,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       const entry=loops.get(layer);
       if(entry.amount===amount)return;
       entry.amount=amount;
-      entry.track?.volume(amount*volume(ambience),1600);
+      entry.track?.volume(amount*volume(ambience),fade);
     }
     function release(shot){
       shots.delete(shot);shot.track?.close();
@@ -404,7 +405,15 @@ function createGlenmossAudio(onFallback=()=>{}){
         break;
     }
   }
+  // Measured against the frog call. A nearby bee or a distant owl should
+  // stay under the sound of a hen in the foreground.
+  const wildlifeLevels={
+    Frog:.52,Hen:.42,Sheep:.52,Boar:.55,Fox:.36,Deer:.51,Squirrel:.31,
+    Rabbit:.28,Bluebird:.24,Bee:.19,Butterfly:.12,Trout:.34,
+    plip:.22,wings:.28,osprey:.25,dawn:.12,owl:.17,cricket:.063
+  };
   function compose(key,speed,{note,rush,call,reed,reaction}){
+    if(Object.hasOwn(wildlifeLevels,key))return reaction(key.toLowerCase(),wildlifeLevels[key]);
     const v=vary();
     switch(key){
       case 'plank':
@@ -583,72 +592,6 @@ function createGlenmossAudio(onFallback=()=>{}){
         rush(2200,430,.18,.29);
         note(185*v,61,.21,.24);
         break;
-      // Wildlife. The call, breath and movement of each animal share its position.
-      case 'Frog':
-        reaction('frog',.52);
-        break;
-      case 'Hen':
-        for(const delay of [0,.14,.4]){
-          const f=(delay===.4?570:441)*v;
-          reed(f,f*1.21,f*.74,1210,.135,.15,delay);
-          rush(1700,590,.14,.069,delay);
-        }
-        break;
-      case 'Sheep':
-        reed(161*v,233*v,158*v,1160,.86,.24,0,5.7);
-        call(321*v,465*v,316*v,.84,.035,0,5.7);
-        rush(1210,600,.35,.041,.52,'bandpass',.09);
-        break;
-      case 'Boar':
-        for(const delay of [0,.28]){
-          reed(91*v,119*v,68*v,510,.23,.292,delay,4);
-          rush(1150,340,.24,.284,delay,'bandpass',.04,2);
-        }
-        break;
-      case 'Fox':
-        reed(418*v,874*v,460*v,1780,.27,.14);
-        call(422*v,888*v,455*v,.28,.034);
-        rush(2200,930,.19,.074,.09);
-        break;
-      case 'Deer':
-        rush(470,2140,.53,.38,0,'bandpass',.078,1.6);
-        rush(830,390,.37,.28,.19);
-        reed(163,142,103,640,.27,.179,.2);
-        break;
-      case 'Squirrel':
-        for(const d of [0,.083,.15,.32])note(2040*v,939*v,.089,.137,d,'triangle');
-        break;
-      case 'Rabbit':
-        note(131*v,59,.18,.092);
-        rush(2100,512,.16,.092);
-        break;
-      case 'Bluebird':
-        call(1910*v,2930*v,2110*v,.19,.049);
-        call(2340*v,1880*v,1590*v,.15,.043,.18);
-        call(1690*v,2670*v,2230*v,.24,.047,.29,3);
-        break;
-      case 'osprey':
-        call(1410*v,1910*v,2130*v,.27,.038);
-        call(1510*v,2190*v,1630*v,.22,.03,.28);
-        break;
-      case 'Bee':
-        reed(202*v,237*v,189*v,540,.84,.149,0,3.5);
-        call(410*v,466*v,394*v,.82,.021,0,3);
-        break;
-      case 'Butterfly':
-      case 'wings':{
-        const small=key==='Butterfly';
-        for(const d of [0,.13,.26]){
-          rush(small?4000:1600,610,.135,small?.094:.216,d,'bandpass',.043);
-        }
-        break;
-      }
-      case 'Trout':
-      case 'plip':
-        note(440*v,948*v,.079,.091);
-        rush(3150,1110,.19,.163);
-        if(key==='Trout')rush(1420,355,.29,.149,.06,'bandpass',.025);
-        break;
       case 'catch':
         rush(2200,530,.063,.187);
         note(943,327,.069,.093,.016);
@@ -728,8 +671,6 @@ function createGlenmossAudio(onFallback=()=>{}){
   // Motion tracking is local to this listener. Looking around, replaying a
   // snapshot or muting a channel must never consume the world's random seed.
   const motion=new Map(),due=new Map();
-  const shortClips={plip:.22,Rabbit:.21,wings:.43,Frog:1.1,
-    Butterfly:.43,catch:.13,Trout:.39,crunch:.38,Fox:.32,Bluebird:.58,osprey:.55};
   let millPhase;
   const clock=()=>media?performance.now()/1000:now();
   function ready(key,t,interval){
@@ -746,7 +687,10 @@ function createGlenmossAudio(onFallback=()=>{}){
     const weight=amount*(1-.54*d)/Math.max(1,Math.sqrt(speed*.67));
     if(bus===footsteps)return footfall(key,voices(bus,pan,weight,at));
     if(wild&&media){
-      media.phrase(wildlife,pan,shortClips[key]||1,s=>compose(key,speed,s),weight);
+      // Leave room for the slowest playback rate, including long wingbeats and calls.
+      const seconds=Object.hasOwn(wildlifeLevels,key)?
+        reactionBuffer(key.toLowerCase()).duration/minRate+.02:key==='catch'?.13:.38;
+      media.phrase(wildlife,pan,seconds,s=>compose(key,speed,s),weight);
     }else compose(key,speed,voices(bus,pan,weight,at));
   }
   function movement(w,a,t,emit,wild,foot,cam,width){
@@ -934,6 +878,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       play(need.key,need.a,effects,need.a.depth?.66:1);
     }
   }
+  const rainLevel=f=>f.weather==='Storm'?(f.severe?.25:.205):f.weather==='Rain'?.131:0;
   function scene(w,cam=0,width=548){
     const t=clock();
     if(!enabled||(!weatherVolume&&!wildlifeVolume&&!actionVolume)||t<lastAmbience+.18||(!media&&ctx.state!=='running'))return;
@@ -946,35 +891,19 @@ function createGlenmossAudio(onFallback=()=>{}){
     const gust=Math.max(0,1-distance/(width*.5+150));
     const breeze=w.severe?.42+.21*gust:breezy?.36:storm?.32:.125;
     const rustle=w.severe?.072+.052*gust:breezy?.058:night?.009:.022;
-    const rainfall=storm?(w.severe?.25:.205):wet?.131:0;
+    const {old,mix}=Glenmoss.weatherBlend(w);
+    const rainfall=rainLevel(old)*(1-mix)+rainLevel(w)*mix;
     if(media){
-      media.weather(wind,breeze);media.weather(leaves,rustle);media.weather(rain,rainfall);
+      media.weather(wind,breeze);media.weather(leaves,rustle);media.weather(rain,rainfall,300);
     }else{
-      wind(breeze,1.35);leaves(rustle,1.1);rain(rainfall,1.05);
+      wind(breeze,1.35);leaves(rustle,1.1);rain(rainfall,.27);
     }
     // Keep distant birds softer than the calls of the nearby flock.
     if(!wildlifeVolume||wet||t+(media?0:.5)<nextChirp)return;
     const at=media?t:Math.max(t+lead,nextChirp),pan=Math.random()*1.55-.77;
-    const level=night?1:.5;
+    const key=night?(Math.random()<.26?'owl':'cricket'):'dawn';
     nextChirp=at+2.8+Math.random()*5;
-    if(media)media.phrase(wildlife,pan,1.35,v=>birdsong(v,night),level);
-    else birdsong(voices(wildlife,pan,level,at),night);
-  }
-  function birdsong({call},night){
-    if(night){
-      if(Math.random()<.26){
-        call(338,379,285,.78,.032);
-        call(325,349,306,.62,.02,.64);
-      }else{
-        const f=3300+Math.random()*500;
-        call(f*.96,f,f*1.035,.72+Math.random()*.35,.009,0,8+Math.random()*4);
-      }
-    }else{
-      const f=1480+Math.random()*740;
-      call(f,f*1.31,f*1.4,.26,.021);
-      call(f*1.32,f*1.18,f*1.06,.21,.017,.19);
-      if(Math.random()>.38)call(f*.95,f*1.32,f*1.26,.27,.015,.38);
-    }
+    cue(key,cam+pan*width/2,cam,width,1,at,wildlife);
   }
   let weatherVolume,actionVolume,waterVolume=0,wildlifeVolume,footVolume,enabled;
   // Buffered ambience alone deliberately leaves the real-time mixer asleep.

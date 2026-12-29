@@ -241,7 +241,8 @@ test('the mine and bridge reuse the same artwork across loads, seasons and saves
   const cached=scene=>{
     const layer=(x,y)=>scene.layers.find(({args})=>args[0]===x&&args[1]===y).image;
     const mine=layer(Glenmoss.pitX-175-34,-26),bridge=layer(-24,-24);
-    assert.ok(mine.colors.has('#ffd394')&&mine.colors.has('#181625'));
+    assert.ok(mine.colors.has('#887369')&&mine.colors.has('#181625'));
+    assert.ok(!mine.colors.has('#ffd394'),'buried iron lacks the highlights of loose metal');
     assert.ok(!mine.colors.has('#fe9123')&&!mine.colors.has('#fff890'),'no fixed mine lanterns');
     assert.ok(mine.colors.has('#05061895'),'the tunnel itself is shaded');
     assert.ok(bridge.colors.has('#27484a'));
@@ -332,5 +333,79 @@ test('changing eggs, lanterns and resting animals choose the matching sprite',()
     assert.notEqual(changed[i],first[i]);
     assert.equal(changed[i],full[i]);
     assert.equal(first[i],again[i]);
+  }
+});
+
+test('visitor portraits follow normalized login names independently of valley and login order',()=>{
+  function portrait(name,seed){
+    const w=Glenmoss.create(seed),screen=canvas();
+    w.next+=seed;
+    const a=Glenmoss.joinVillage(w,name),saved=JSON.stringify(a);
+    paint.portrait(screen,a);
+    assert.equal(JSON.stringify(a),saved);
+    return JSON.stringify([[...screen.colors],screen.layers.map(l=>[...l.image.colors])]);
+  }
+  const original=portrait('Renée Moss',1);
+  const names=['Aurora','Finch','Moss','Thistle','Birch','Larkspur','Ada','Oak','Thyme','Gale','Pip','Ember','Ivy'];
+  assert.equal(new Set(names.map(portrait)).size,names.length);
+  assert.equal(portrait('RENE\u0301E   MOSS',34),original);
+});
+
+test('the same chimney drifts downwind, with a different rhythm for each cottage',()=>{
+  const w=Glenmoss.create(15);
+  w.actors=[];w.weather='Wind';
+  const puffs=()=>render(w,8).layers.filter(l=>l.image.width===20&&l.image.height===16).map(l=>l.args);
+  w.windDir=-1;
+  const left=puffs();
+  w.windDir=1;
+  const right=puffs();
+  assert.ok(left.length>=8);
+  assert.ok(right.every(([x,y],i)=>x>=left[i][0]&&y===left[i][1]));
+  assert.ok(right.some(([x],i)=>x-left[i][0]>25));
+  const [first,second]=w.houses;
+  first.build=0;second.build=10;
+  assert.notDeepEqual(puffs().map(p=>p[2]),right.map(p=>p[2]));
+});
+
+test('rain, flakes and low mist fade at both ends, including fractional frames',()=>{
+  const {changeWeather}=require('../src/weather');
+  for(const [weather,color] of [['Rain','#caeefb42'],['Snow','#dae9ffb0'],['Mist',null]]){
+    const w=Glenmoss.create(22);
+    w.actors=[];w.timeLock={seconds:14*3600};
+    function opacity(dt){
+      const screen=canvas(),ctx=screen.getContext();
+      let opacity=0;
+      ctx.fillRect=()=>{if(color&&ctx.fillStyle===color)opacity=Math.max(opacity,ctx.globalAlpha)};
+      ctx.drawImage=image=>{
+        if(!color&&image.width===128&&image.height===32)opacity=Math.max(opacity,ctx.globalAlpha);
+      };
+      paint.render(screen,w,w.changed*Glenmoss.step+dt,0);
+      return opacity;
+    }
+    changeWeather(w,weather,300);
+    assert.equal(opacity(0),0);
+    assert.ok(opacity(1)<opacity(3.5)&&opacity(3.5)<opacity(3.55)&&opacity(3.55)<opacity(7));
+    w.tick=100;
+    changeWeather(w,'Clear',300);
+    assert.ok(opacity(0)>opacity(3.5)&&opacity(3.5)>opacity(6)&&opacity(6)>0);
+    assert.equal(opacity(7),0);
+  }
+});
+
+test('a meteor and a flock hold their course on repaint and take new paths on later crossings',()=>{
+  for(const [hour,color,t,period] of [[0,'#bddafa',23.6,29],[13,'#345a7c',11,86]]){
+    const w=Glenmoss.create(101);
+    w.timeLock={seconds:hour*3600};w.actors=[];
+    function path(time){
+      const screen=canvas(),ctx=screen.getContext(),points=[];
+      ctx.fillRect=(x,y)=>{if(ctx.fillStyle===color)points.push([x,y])};
+      paint.render(screen,w,time,0);
+      return points;
+    }
+    const course=path(t);
+    assert.ok(course.length>0);
+    assert.notDeepEqual(path(t+period),course);
+    w.seed+=3245;
+    assert.deepEqual(path(t),course);
   }
 });

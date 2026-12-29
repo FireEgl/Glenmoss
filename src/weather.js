@@ -2,7 +2,7 @@
    visitor warnings can all sample it without making another random roll. */
 const GlenmossWeather=(()=>{
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted,treeHeight}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {entry,clamp,wet,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted,treeHeight}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
@@ -28,7 +28,30 @@ const GlenmossWeather=(()=>{
     log(w,'The tornado lifted back into the clouds.','sky',{x});
     delete w.tornado;
   }
+  // One seven-second crossfade for the sky, wind and sound. Gameplay uses
+  // the new forecast immediately, including lightning and tornado warnings.
+  function breeze(f){
+    const speed=f.severe?1.3:f.weather==='Wind'||f.weather==='Storm'?1:
+      f.weather==='Rain'?.68:f.weather==='Mist'?.18:.32;
+    return (f.windDir??-1)*speed;
+  }
+  function transition(w,t){
+    const u=w.previousWeather?clamp((t-w.changed*step)/7,0,1):1;
+    return u*u*(3-2*u);
+  }
+  function windAt(w,mix){
+    return mix===1?breeze(w):(1-mix)*breeze(w.previousWeather)+mix*breeze(w);
+  }
+  function weatherBlend(w,t=w.tick*step){
+    const mix=transition(w,t),old=mix<1?w.previousWeather:w;
+    const blend=(a,b)=>a+(b-a)*mix;
+    return {old,mix,wind:windAt(w,mix),severe:blend(+!!old.severe,+!!w.severe),
+      wet:blend(+wet(old),+wet(w)),snow:blend(+(old.weather==='Snow'),+(w.weather==='Snow'))};
+  }
   function changeWeather(w,weather,duration,severe=false){
+    w.previousWeather={weather:w.weather,severe:!!w.severe,windDir:w.windDir};
+    // Use a bit of the last roll without consuming another simulation roll.
+    w.windDir=w.seed&0x10000?1:-1;
     if(w.tornado)lift(w);
     if(w.tornadoWarning){
       delete w.tornadoWarning;
@@ -49,6 +72,7 @@ const GlenmossWeather=(()=>{
     if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
       const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
       const start=w.tick+warningSeconds/step;
+      w.windDir=dir;
       w.tornadoWarning={id:w.next++,start,dir,duration,peak:76+Math.floor(rand(w)*43)};
       w.nextTornado=w.tick+1800;
       w.forecast=Math.max(w.forecast,start+duration+25);
@@ -151,6 +175,8 @@ const GlenmossWeather=(()=>{
     }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
   }
   function weatherTick(w){
+    // Accumulate distance so clouds turn without jumping to a new position.
+    w.windTravel+=step*windAt(w,transition(w,w.tick*step));
     // Promote the saved track without rolling a new direction or strength.
     // Only an active funnel is drawn, heard, followed or allowed to hit.
     if(w.tornadoWarning&&w.tick>=w.tornadoWarning.start){
@@ -164,6 +190,6 @@ const GlenmossWeather=(()=>{
     if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
     burn(w);
   }
-  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
+  return {weatherName,weatherBlend,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWeather;

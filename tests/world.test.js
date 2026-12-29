@@ -56,7 +56,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley still sees an injury before the first founder reaches
   // old age with archers checking for bystanders before release.
-  const w=v.create(2), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(4), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -593,6 +593,21 @@ test('embers survive a save, spread via a tree, and leave a stump that regrows',
   run(w,30);
   assert.ok(tree.size>0&&!tree.fire);
   assert.equal(far.health,100);
+});
+
+test('saplings take 1,334 dry or 667 wet seconds to mature, even with a locked sky',()=>{
+  const {nature}=require('../src/environment');
+  for(const [weather,seconds] of [['Clear',1334],['Rain',667],['Snow',667]]){
+    const w=v.create(9),tree=w.trees[0];
+    v.setTimeLock(w,true);
+    w.weather=weather;tree.size=0;
+    for(let i=1;i<=seconds;i++){
+      w.tick+=10;nature(w);
+      if(i===300)assert.ok(Math.abs(tree.size-(weather==='Clear'?.225:.45))<1e-10);
+      if(i===seconds-1)assert.ok(tree.size<1);
+    }
+    assert.equal(tree.size,1);
+  }
 });
 
 test('a bucket saves a burning tree and leaves it soaked',()=>{

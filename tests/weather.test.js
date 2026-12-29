@@ -3,7 +3,44 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
-const {weatherTick,forecast}=require('../src/weather');
+const {weatherTick,forecast,changeWeather}=require('../src/weather');
+
+test('the previous forecast crossfades for seven seconds across a save, independently of the sky clock',()=>{
+  const w=v.create(42);
+  v.setTimeLock(w,true);
+  Object.assign(w,{tick:110,weather:'Storm',severe:true,windDir:-1,seed:65536});
+  changeWeather(w,'Snow',420);
+  assert.equal(w.windDir,1);
+  assert.equal(v.weatherBlend(w).wind,-1.3);
+  assert.equal(v.weatherBlend(w).severe,1);
+  w.tick+=35;
+  const copy=v.restore(structuredClone(w)),air=v.weatherBlend(copy);
+  assert.deepEqual(air,v.weatherBlend(w));
+  assert.equal(air.mix,.5);
+  assert.equal(air.snow,.5);
+  assert.equal(air.severe,.5);
+  assert.equal(air.wet,1);
+  copy.tick+=35;
+  assert.equal(v.weatherBlend(copy).snow,1);
+  assert.equal(v.weatherBlend(copy).severe,0);
+  assert.ok(v.weatherBlend(copy).wind>0);
+  changeWeather(copy,'Clear',420);
+  assert.equal(v.wet(copy),false);
+  assert.equal(v.weatherBlend(copy).wet,1);
+  copy.tick+=70;
+  assert.equal(v.weatherBlend(copy).wet,0);
+});
+
+test('an older valley keeps the direction of its tornado and starts with a settled sky',()=>{
+  const w=v.create(15);
+  delete w.skySeed;delete w.windDir;delete w.windTravel;
+  w.tornado={dir:1,start:0,duration:200,peak:90};w.weather='Storm';
+  const saved=v.restore(w);
+  assert.ok(Number.isInteger(saved.skySeed));
+  assert.ok(Number.isFinite(saved.windTravel));
+  assert.equal(saved.windDir,1);
+  assert.equal(v.weatherBlend(saved).mix,1);
+});
 
 function valley(keep=()=>false){
   const w=v.create(11);

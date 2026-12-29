@@ -94,8 +94,8 @@ test('ambient layers stay running independently across changes of weather and ca
     ctx.currentTime+=7;
     audio.scene({weather,tick:1200},Math.sin(ctx.currentTime)*350,548);
   }
-  assert.equal(sources.length,4);
-  assert.ok(sources.every(s=>s.started&&!s.stopped));
+  assert.equal(sources.filter(s=>s.loop).length,4);
+  assert.ok(sources.filter(s=>s.loop).every(s=>s.started&&!s.stopped));
 });
 
 test('the waterfall plays steady stereo through weather, camera movement and loud effects',()=>{
@@ -117,17 +117,21 @@ test('the waterfall plays steady stereo through weather, camera movement and lou
   assert.notDeepEqual(flow.buffer.getChannelData(0),flow.buffer.getChannelData(1));
 });
 
-test('wildlife calls fade smoothly from and to silence',()=>{
+function checkCall(source){
+  const {buffer,playbackRate}=source;
+  assert.equal(buffer.sampleRate,12000);
+  assert.ok(playbackRate.value>=.93&&playbackRate.value<=1.07);
+  const data=buffer.getChannelData(0);
+  assert.ok(data.some(x=>Math.abs(x)>.15));
+  assert.equal(data[0],0);
+  assert.equal(data.at(-1),0);
+}
+test('distant wildlife calls fade smoothly from and to silence',()=>{
   for(const tick of [1,1200]){
-    const {audio,curves}=recorder();
+    const {audio,sources,times}=recorder();
     audio.scene({weather:'Clear',tick},15,548);
-    assert.ok(curves.length>=1);
-    for(const {data,at,len} of curves){
-      assert.ok(at>0&&len>=.2);
-      assert.equal(data[0],0);
-      assert.equal(data.at(-1),0);
-      assert.ok(data.slice(1,-1).every(v=>v>0&&Number.isFinite(v)));
-    }
+    assert.ok(times.at(-1)>0);
+    checkCall(sources.at(-1));
   }
 });
 
@@ -285,16 +289,16 @@ test('buffered playback preserves the waterfall sample rate, length and stereo o
 });
 
 test('the wildlife and weather sliders mute independently',()=>{
-  const {audio,ctx,sources,curves,times}=recorder();
+  const {audio,ctx,sources,times}=recorder();
+  const calls=()=>sources.filter(s=>s.buffer?.sampleRate===12000);
   audio.setVolumes(0,0,0,.4);
   audio.scene({tick:1,weather:'Clear'});
-  assert.ok(curves.length>0);
-  assert.ok(sources.slice(1).every(s=>s.stopped));
-  const before=curves.length;
+  assert.equal(calls().length,1);
+  assert.ok(sources.slice(1).filter(s=>s.loop).every(s=>s.stopped));
   ctx.currentTime=12;
   audio.setVolumes(.6,0,0,0);
   audio.scene({tick:1200,weather:'Wind'});
-  assert.equal(curves.length,before);
+  assert.equal(calls().length,1);
   assert.ok(sources.slice(-3).every(s=>s.started&&!s.stopped));
   times.length=0;
   audio.step({tick:1201,lightning:1201,actors:[],fx:[],speed:1},0,548);
@@ -312,6 +316,24 @@ test('tornado wind rises nearby and recedes on the existing weather loops',()=>{
   assert.ok(wind[1]>wind[0]&&wind[2]===wind[0]);
   assert.equal(sources.length,4);
   assert.ok(sources.every(s=>s.started&&!s.stopped));
+});
+
+test('rain sound follows both sides of the visual crossfade on one loop',()=>{
+  const {changeWeather}=require('../src/weather');
+  const {audio,ctx,sources}=recorder();
+  const rain=sources[2].output.output.gain.targets;
+  const w=Glenmoss.create(1);
+  w.actors=[];
+  audio.setVolumes(.6,0,0,0);
+  for(const weather of ['Rain','Clear']){
+    changeWeather(w,weather,400);
+    for(let i=0;i<2;i++){
+      w.tick+=35;ctx.currentTime+=3.5;
+      audio.scene(w,0,548);
+    }
+  }
+  assert.deepEqual(rain,[.0655,.131,.0655,0]);
+  assert.equal(sources.length,4);
 });
 
 test('steady weather never schedules repeating gain changes',()=>{
@@ -481,6 +503,21 @@ test('a night frog calls once from its bank on the wildlife slider, even when ac
   audio.setVolumes(0,.8,0,0);
   audio.step(w,0,200);
   assert.equal(panners.length,1);
+});
+
+test('each animal has its own cached audio clip with quiet endpoints',()=>{
+  const {audio,sources}=recorder(),clips=new Map();
+  audio.setVolumes(0,0,0,.7);
+  let tick=0;
+  for(const kind of [...Glenmoss.animals,...Glenmoss.animals]){
+    tick++;
+    audio.step({tick,actors:[],fx:[{t:tick,x:0,sound:kind}],speed:1},0,548);
+    const source=sources.at(-1);
+    checkCall(source);
+    if(clips.has(kind))assert.equal(source.buffer,clips.get(kind));
+    clips.set(kind,source.buffer);
+  }
+  assert.equal(new Set(clips.values()).size,Glenmoss.animals.length);
 });
 
 test('all animal and monster species produce an audible response on their own channel',()=>{

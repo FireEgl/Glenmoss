@@ -256,6 +256,8 @@ const GlenmossEnvironment = (() => {
 
   function nature(w){
     const seasonNow=season(w),winter=seasonNow==='Winter';
+    // One growth step per simulation second. Rain and snow still double it.
+    const treeGrowth=wet(w)?.0015:.00075;
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
       w.grain--;w.milled++;w.food+=2;
       effect(w,{x:220},'pollen',21,'grain');
@@ -273,7 +275,7 @@ const GlenmossEnvironment = (() => {
         delete t.burnedAt;
       }
       t.age++;
-      if(t.size<1)t.size=Math.min(1,t.size+(wet(w)?.006:.003));
+      if(t.size<1)t.size=Math.min(1,t.size+treeGrowth);
       if(t.type!=='Apple'||t.size<.8||winter)continue;
       // A single autumn harvest, even with a frozen clock. Stagger drops
       // by tree, leaving time to gather each apple before it spoils.

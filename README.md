@@ -31,7 +31,7 @@ The simulation **pauses automatically while the valley is empty**. The first suc
 
 This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use `npm run mcp` to return to your regular `valley.json`. If you set `GLENMOSS_SAVE`, use a different path for each mode.
 
-Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a violet cloak and a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**.
+Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**. Each login name picks a consistent cloak, headwear, trim, hair and complexion across visits.
 
 **Restarting an MCP client?** Call `login` with the same name within **300 real seconds (5 minutes)** of disconnecting. The first client to [reconnect](docs/mcp.md#sessions-and-access) gets control of the same living visitor immediately. A new session receives `resumed: true` and the current assignment. The visitor keeps living and working while the world runs. Connected visitors keep exclusive control of their characters.
 
@@ -199,6 +199,8 @@ With the time zone set to **Automatic**, seasons use your device’s local date 
 
 The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Both timber and stone cottages keep the same low roof pitch year-round, with their chimneys above the gables.
 
+A new tree takes about **22 minutes** to reach full size in dry weather at 1×. Rain, storms and snow double the growth rate. Burned trees spend another 35 seconds as charred stumps first. The clock lock leaves growth running.
+
 Apple trees ripen their last fruit early in autumn. After 36 seconds at 1×, the trees start dropping apples one by one at different times. Each fallen apple lasts 30 seconds unless a villager gathers it or an animal eats it first. A locked autumn still has just one harvest.
 
 Winter clears the branches and the ground of apples and kills every standing crop. The plots stay frozen even on clear days. Villagers need to sow again in spring. The first frost leaves food in storage, grain at the mill and baskets already on their way home untouched. These rules also apply when switching seasons in Settings or opening an old winter save.
@@ -236,6 +238,8 @@ Nearby sounds follow the camera in stereo and fade with distance. Glenmoss space
 | Footsteps | Villagers and monsters walking or running, ladder rungs, animal paws, hooves and hops |
 
 **Footsteps** starts at 15%. If you previously set Action sounds below 15%, footsteps start at that lower level. Listen for soft scuffs that change as villagers cross grass, wood, mud, stone and snow. Turn Footsteps down to zero to silence footfalls while keeping tools, doors and animal calls audible.
+
+The **Wildlife** channel uses short, embedded sounds for all twelve animal species. Listen for the clucking hens, a rabbit thumping and the wingbeats of a passing bird. The same samples work offline and with Buffered ambience.
 
 For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife and action sounds still work. If all five channels are at zero and Master volume is up, pressing M brings back only Wildlife and Action sounds. New installations start with Waterfall at 18% and Weather at 22%. Saved levels are preserved.
 
@@ -306,6 +310,8 @@ Exhausted residents and visitors fall asleep where they collapse and keep their 
 The nearest available adult runs to help once the route is safe. Rescuers can climb down the ladder to reach a fallen miner. The heart turns mint and the countdown pauses when treatment begins. If danger interrupts the rescue, the timer resumes and another adult can take over. After 2.5 seconds of care the villager gets back up with at least half a rest bar and 4 HP, or at least 8 HP if the village can spare two portions of food. The journal records rescues and deaths.
 
 Residents finish their trip to supper before starting a lantern round. A villager who collapses from hunger needs one portion of food as well as help. The pantry holds that portion for the patient until treatment finishes. If the pantry is empty, workers can gather food while the clock runs down. Wounds and exhaustion can still be treated without food.
+
+**Watching the sky.** Rain, snowfall and low mist take seven simulation seconds to roll in or clear. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
 
 **Severe weather.** Thunderstorms can bring hail and more frequent lightning. In winter, blizzards drive snow across the valley and residents seek shelter. Regular wind still turns the mill and carries embers. Only a tornado deals direct wind damage to cottages.
 

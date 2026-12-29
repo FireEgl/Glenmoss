@@ -215,7 +215,8 @@ const GlenmossConstruction = (() => {
       const distance=Math.abs(b.x-source.x);
       const reach=isTree(b)?(windy?150:110):isTree(source)?(windy?190:110):(windy?270:185);
       if(distance>reach||w.fx.some(f=>f.type==='ember'&&f.id===b.id))continue;
-      const score=(windy&&b.x<source.x?1.6:1)*(isTree(b)?1:2)/(45+distance);
+      const downwind=(b.x-source.x)*w.windDir>0;
+      const score=(windy&&downwind?1.6:1)*(isTree(b)?1:2)/(45+distance);
       weight+=score;
       if(rand(w)*weight<score)target=b;
     }

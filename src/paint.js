@@ -118,7 +118,7 @@ const Paint=(()=>{
     ctx.save();ctx.globalAlpha=.16+.81*light;
     for(let i=0;i<6;i++){
       const span=942;
-      const x=(i*157+span*2+t*.76-cam*.22+85)%span-475-(i===1?26:0);
+      const x=(i*157+span*2+t*.76%span-cam*.22+85)%span-475-(i===1?26:0);
       const scale=[.83,.68,.45,1.03,.46,.81][i];
       const y=[.16,.014,.105,.013,.26,.12][i];
       // Repeat beyond the camera edges so the wrap is invisible at Fit.
@@ -127,7 +127,7 @@ const Paint=(()=>{
     }
     seed=7782;ctx.fillStyle='#ffffff75';
     for(let i=0;i<46;i++){
-      const x=(int(0,999)+t*.46-cam*.19+1000)%1000-500+W*.5;
+      const x=(int(0,999)+t*.46%1000-cam*.19+2000)%1000-500+W*.5;
       ctx.fillRect(x,int(R(H*.33),R(H*.56)),int(4,32),1);
     }
     ctx.restore();
@@ -283,7 +283,43 @@ const Paint=(()=>{
     }
     ctx.restore();
   }
-  function sky(w,t,cam,W,H,Y,daylight,dusk,h){
+  function ease(value){
+    const u=clamp(value,0,1);
+    return u*u*(3-2*u);
+  }
+  // Pick a course once per crossing, independent of simulation rolls and frame rate.
+  function meteor(w,t,W,H){
+    const pass=(t+6)/29,age=(pass-F(pass))*29;
+    if(age>=1.2)return;
+    seed=nextSeed(w.skySeed+Math.imul(F(pass),2654435761));
+    const dir=rand()<.5?-1:1,slope=.23+.39*rand();
+    const start=.08+.84*rand(),speed=55+20*rand();
+    const x=(dir>0?start:1-start)*Math.max(0,W-92)+(dir>0?0:92)+dir*speed*age;
+    const y=H*(.045+.19*rand())+speed*age*slope;
+    const fade=ease(age*7)*ease((1.2-age)*4);
+    for(let j=18;j>0;j--){
+      ctx.globalAlpha=fade*(1-j/19);
+      dot(x-dir*j,y-j*slope,'#bddafa');
+    }
+    ctx.globalAlpha=fade;dot(x,y,'#fff9df',2);ctx.globalAlpha=1;
+  }
+  function flock(w,t,cam,W,Y,light){
+    if(light<=.5)return;
+    const pass=(t+32)/86;
+    seed=nextSeed(w.skySeed+Math.imul(F(pass),2246822519));
+    const dir=rand()<.5?-1:1;
+    // Allow for parallax and the trailing birds before choosing a new flight.
+    const x0=cam*.87+dir*(pass-F(pass)-.5)*(W+252);
+    const y0=-Y*(.60+.23*rand()),spread=10+6*rand(),tilt=rand()<.5?-1:1;
+    ctx.globalAlpha=ease((light-.5)*3);
+    for(let i=0;i<3;i++){
+      const x=x0-i*spread*dir,y=y0+S(i*.35+t*.6)*5+i*4*tilt;
+      const wing=R(S(i+t*6)*2);
+      line(x-3,y-wing,x,y,'#345a7c');line(x,y,x+3,y-wing,'#345a7c');
+    }
+    ctx.globalAlpha=1;
+  }
+  function sky(w,t,cam,W,H,Y,daylight,dusk,h,air){
     const day=landscape[Glenmoss.season(w)].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
     grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
     if(daylight<.88){
@@ -291,32 +327,28 @@ const Paint=(()=>{
       for(let i=0;i<225;i++){
         const x=(int(0,1023)-cam*.05+1024)%1024-512+W/2,y=int(0,R(H*.59));
         if(x<-3||x>W+3)continue;
-        ctx.globalAlpha=(1-daylight)*(.66+.32*S(i+t*2));
+        ctx.globalAlpha=(1-daylight/.88)*(.66+.32*S(i+t*2));
         dot(x,y,'#fffce2');if(i%17===0){rect(x-1,y,3,1,'#fffcd5');rect(x,y-1,1,3,'#fffcd5')}
       }
       ctx.globalAlpha=1;
     }
-    const moon=h<5.9||h>18.5,p=moon?((h+6)%24)/12:(h-6)/12.5;
+    const moon=h<6||h>=18.5,p=moon?((h+5.5)%24)/11.5:(h-6)/12.5;
     const sunX=(.13+p*.74)*W-cam*.025,sunY=H*(.47-.309*Math.pow(Math.max(0,S(PI*p)),.49));
     const transform=ctx.getTransform();
     // Allow fractional motion only on the distant, softly lit sky layers.
     ctx.save();ctx.imageSmoothingEnabled=true;
+    ctx.globalAlpha=ease(Math.min(p,1-p)*15);
     ctx.drawImage(get(moon?'moon':'sun',128,128,()=>disk(moon,64,64)),sunX-64,sunY-64);
-    if(moon&&daylight<.45){
-      glow(sunX,sunY,34,'#bedaed7b');
-      const a=(t+6)%29;
-      if(a<1.2){
-        const x=W*.53+a*62,y=H*.105+a*22;
-        for(let j=1;j<19;j++)dot(x-j,y-j*.36,'#a1c3e2');
-        dot(x,y,'#fff9df',2);
-      }
-    }
-    clouds(cam,t,W,H,daylight);
-    if(w.severe)overcast(t,W,H,cam,clamp((t-w.changed*.1)/2,0,1)*(.46+.54*daylight));
+    if(moon)glow(sunX,sunY,34,'#bedaed7b');
+    ctx.globalAlpha=1;
+    if(moon&&daylight<.45)meteor(w,t,W,H);
+    const drift=w.windTravel+(t-w.tick*Glenmoss.step)*air.wind;
+    clouds(cam,drift/.32,W,H,daylight);
+    if(air.severe)overcast(-drift,W,H,cam,air.severe*(.46+.54*daylight));
     ctx.restore();
     // Snow clouds shade the sky only. Leave the village and its lamps clear.
-    if(w.weather==='Snow'&&daylight){
-      ctx.globalAlpha=daylight*clamp((w.tick-w.changed)*.036,0,1);
+    if(air.snow&&daylight){
+      ctx.globalAlpha=daylight*air.snow;
       grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
       ctx.globalAlpha=1;
     }
@@ -724,7 +756,7 @@ const Paint=(()=>{
     });
   }
   // Petals and leaves start at mature, living trees, even after felling or regrowth.
-  function driftingLeaves(w,t,left,right,season){
+  function driftingLeaves(w,t,left,right,season,wind){
     const petals=season==='Spring';
     if(!petals&&season!=='Autumn')return;
     const windy=w.weather==='Storm'||w.weather==='Wind';
@@ -736,7 +768,7 @@ const Paint=(()=>{
       for(let j=0;j<(petals?3:5);j++){
         const phase=id*1.31+j*7.43;
         const age=(t*(windy ? .23 : .119)+phase)%1;
-        const u=x+S(phase)*height*.24+S(phase+t*1.8)*4+age*(windy?36:9);
+        const u=x+S(phase)*height*.24+S(phase+t*1.8)*4+age*36*wind;
         const y=G(u)-(1-age)*height*(.63+.1*C(phase))+S(t*2+j);
         const c=petals?(j%2?'#ffc7c1':'#ffe8d4'):(j%2?'#c08852':'#dfae60');
         rect(u,y,1+(C(t*5+j)>0),1,c);
@@ -1211,13 +1243,15 @@ const Paint=(()=>{
   }
 
   // The entire mine is fixed. Only the light, winch and surface stock change.
-  function oreRock(x,y,size){
+  const looseIron=['#666379','#aaa5a5','#ffd394','#fff8db','#d78546'];
+  const buriedIron=['#413645','#66535a','#887369','#a18a75','#714737'];
+  function oreRock(x,y,size,colors=looseIron){
     oval(x,y,size,size*.7,'#1d1829');
-    oval(x,y-1,size-1,Math.max(1,size*.7-1),'#666379');
-    rect(x-size+2,y-2,size,2,'#aaa5a5');
-    rect(x-1,y-2,size,1,'#ffd394');
-    dot(x-2,y-3,'#fff8db');
-    dot(x+1,y,'#d78546');
+    oval(x,y-1,size-1,Math.max(1,size*.7-1),colors[0]);
+    rect(x-size+2,y-2,size,2,colors[1]);
+    rect(x-1,y-2,size,1,colors[2]);
+    dot(x-2,y-3,colors[3]);
+    dot(x+1,y,colors[4]);
   }
   function post(x,y,k){
     rect(x,y,4,k,wood[0]);rect(x+1,y,2,k-1,wood[2]);
@@ -1251,10 +1285,10 @@ const Paint=(()=>{
         for(let s of [-1,1])line(u,y-17,u+6*s,y-24,wood[2],2);
         rect(u-9,y-26,19,3,wood[1]);rect(u-9,y-26,19,1,wood[3]);
       }
-      // Iron veins in the far wall.
+      // Recess the ore in the rock. Keep loose iron bright on the cart and at the hoist.
       for(let i=0;i<9;i++){
         const u=vein+side*(R(3*S(i*2.31))+F(i*.8));
-        oreRock(u,y-4-i*2,i%3+3);
+        oreRock(u,y-4-i*2,i%3+3,buriedIron);
       }
       rect(left,y-29,length,33,'#05061895');
     }
@@ -1334,6 +1368,47 @@ const Paint=(()=>{
     ['#684031','#a25734','#b64446','#ec8b73','#522e34','#c78037'],
     ['#472533','#713a40','#316967','#8dc4a5']
   ];
+  // Visitors keep a crystal and a split travelling cloak. Their colors and
+  // silhouette depend only on the login name, even on a different server.
+  const cloaks=[
+    ['#7943a7','#ce91e3','#472863','#9853b6'],['#227a80','#86ded3','#174458','#3ca8a6'],
+    ['#ad3847','#ff9981','#61243c','#d85755'],['#3063ae','#98cbff','#203b77','#5587ca'],
+    ['#58823b','#cbdf79','#2a4936','#80aa49'],['#b56124','#ffce76','#70362c','#e18b39'],
+    ['#a23c78','#ffa2ce','#622859','#cf5d9b'],['#54657b','#c2d9e7','#2d334d','#7e94a9'],
+    ['#29795b','#92e5a6','#153f3d','#42aa79'],['#6754ae','#b3a6ff','#392e68','#8778de']
+  ];
+  const headwear=[
+    ['....######....','...#lAAatt#...','..#AAAttaat#..','.#Atttaccggo#.',
+     '.#tvaacovvvv#.','#taavo#.....#.','#aavc#.......','#avvc#.......',
+     '#avvc#.......','.#vvc#.......','.#vvc#.......','..###........'],
+    ['.#lcc#..###...','..#cc##AAt#...','...#cAAtatt#..',
+     '..#aaataaat#..','.##vcccccgg##.','#taaaaaaaaatt#','.############.'],
+    ['..####........','.#tAaa####....','.#av#tAaat#...','#av#tAaaatt#..',
+     '#v##aaavvvv#..','.##cccccccgo#.','..##########..'],
+    ['.....#lcc#....','....##ccv#....','...#tAatt##...',
+     '..#AAtatata#..','..#taaavvaa#..','.#cAccccccgc#.','..##########..'],
+    ['....#######...','...#AtAAtaa#..','..#Ataaataaa#.','..#aatavvvvv#.',
+     '..#ccccccggo#.','.#av########..','#aa#..........','#vc#..........','.##...........']
+  ];
+  const visitorLooks=new Map();
+  function visitorLook(name){
+    if(visitorLooks.has(name))return visitorLooks.get(name);
+    let state=2166136261;
+    for(const ch of name.normalize('NFC').trim().replace(/ +/g,' ').toLowerCase()){
+      state=Math.imul(state^ch.codePointAt(0),16777619);
+    }
+    function pick(list){
+      state=nextSeed(state);
+      return list[F(state*list.length/4294967296)];
+    }
+    const [a,A,v,t]=pick(cloaks);
+    const [s,S]=pick([['#ae5136','#eb9753'],['#d57949','#ffc37e'],['#88442f','#c77949'],['#d38061','#ffcf97']]);
+    const c=pick(['#ffbc50','#a2ffe5','#fff4b5','#ffa7c0','#80cfff','#d4f483']);
+    const look={colors:{a,A,v,t,s,S,c},hair:pick(outfits),hat:pick(headwear)};
+    if(visitorLooks.size>=12)visitorLooks.delete(visitorLooks.keys().next().value);
+    visitorLooks.set(name,look);
+    return look;
+  }
   function youngster(a,t,steps){
     const [hair,shine]=outfits[a.look??0];
     const baby=a.age<2;
@@ -1541,8 +1616,9 @@ const Paint=(()=>{
   function person(a,t,steps=0){
     if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
-    const k=a.agent?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
-    const [hair,light]=a.age>=60?['#998387','#ffe1be']:outfits[a.look??k];
+    const visitor=a.agent?visitorLook(a.kind):null;
+    const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
+    const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
@@ -1559,7 +1635,7 @@ const Paint=(()=>{
       w:'#fff7d7',J:'#381e2b',o:'#e18e36',y:'#ffe184',
       p:'#e88658',s:tan?'#ae5136':'#d57949',S:tan?'#eb9753':'#ffc37e'
     };
-    if(a.agent)Object.assign(pal,{a:'#7943a7',A:'#ba75ce',v:'#472863',t:'#9853b6',c:'#ffbc50',C:'#fffbb4'});
+    if(visitor)Object.assign(pal,visitor.colors);
     // The planted boot travels backwards relative to the body by exactly
     // the distance walked. The other boot lifts until the next footfall.
     const ladder=a.move&&a.depth&&!a.vx;
@@ -1582,7 +1658,7 @@ const Paint=(()=>{
     const reading=a.agent&&a.resting;
     const bow=a.vigil?2+R(S(t*2+a.id)*.65):reading?1:0;
     if(a.agent){
-      // A violet travelling cloak with a gold hem and two tails.
+      // Keep the hem visible as the two tails swing past the boots.
       const sway=a.move?R(1.5*S(pace)):0;
       sprite(['.....#####','....#Ataa#','....#taav#','...#Aaaav#','...#aavvv#',
         '..#tavvaa#','..#aavva#.', '.#cooccc#.','#vav##va#.','###...##..'],pal,-4+sway,9);
@@ -1620,12 +1696,8 @@ const Paint=(()=>{
     if(a.age>=50){rect(2,4,2,3,'#c1bcca');dot(3,4,'#fff2db')}
     if(a.age>=60){line(4,5,8,5,'#eee0c4');dot(7,6,ink);dot(6,7,'#c4745c')}
     if(k===5)sprite(['....####....','..##oooo##..','.#oyyyyyo#..','.#ooooooo##.','############'],pal,0,-2);
-    if(a.agent){
-      if(a.task?.job!=='mine')sprite([
-        '....######....','...#lAAatt#...','..#AAAttaat#..','.#Atttaccggo#.',
-        '.#tvaacovvvv#.','#taavo#.....#.','#aavc#.......','#avvc#.......',
-        '#avvc#.......','.#vvc#.......','.#vvc#.......','..###........'
-      ],pal,-1,-3);
+    if(visitor){
+      if(a.task?.job!=='mine')sprite(visitor.hat,pal,-1,-3);
       rect(2,10,8,2,ink);rect(3,10,6,1,pal.c);dot(7,10,pal.o,2);dot(7,10,'#8effef');dot(5,10,pal.a);
     }
     if(a.cause){
@@ -2085,9 +2157,9 @@ const Paint=(()=>{
       if(u<.54&&r>1)rect(mid-r/2,y-j,r,1,u>.28?'#ffe343':'#fffbd0');
     }
   }
-  function fire(h,t,windy){
+  function fire(h,t,wind){
     const {x,y}=Glenmoss.firePoint(h),tree=h.size!==undefined;
-    const size=tree?.95*h.size:.45+.55*h.fire/60,drift=windy?33:13;
+    const size=tree?.95*h.size:.45+.55*h.fire/60,drift=-33*wind;
     ctx.save();
     for(let j=0;j<15;j++){
       const u=(t*.27+j/15)%1;
@@ -2099,17 +2171,17 @@ const Paint=(()=>{
     glow(x,y+17,53*size,'#ff421581');
     for(let i=-3;i<=3;i++){
       const k=Math.abs(i);
-      flame(x+i*5*size,y+k*6*size,t+i*2.4,(30-k*4)*size,windy?8:3);
+      flame(x+i*5*size,y+k*6*size,t+i*2.4,(30-k*4)*size,-8*wind);
     }
     if(tree){
       for(let j=-1;j<=1;j++){
         const u=x+j*14*size,v=y-(j===0?17:6)*size;
-        flame(u,v,t+j*4,24*size,windy?7:2);
-        flame(x+j*5,G(x)-6,t*1.33+j,17*size,3);
+        flame(u,v,t+j*4,24*size,-7*wind);
+        flame(x+j*5,G(x)-6,t*1.33+j,17*size,-3*wind);
       }
       glow(x,G(x)-9,30*size,'#ff690aa3');
     }else if(h.health<50){
-      for(let j of [-1,1])flame(h.x+j*22,G(h.x)-14,t+j*3,21*size,5);
+      for(let j of [-1,1])flame(h.x+j*22,G(h.x)-14,t+j*3,21*size,-5*wind);
     }
     for(let i=0;i<14;i++){
       const u=(i*.37+t*.65)%1;
@@ -2228,60 +2300,77 @@ const Paint=(()=>{
       dot(u,y,'#e1f6ffc9',i%3?1:2);
     }
   }
-  function weather(w,t,W,H,Y,cam,flash){
-    if(Y<=0)return;
-    seed=98112;
-    const storm=w.weather==='Storm',wet=Glenmoss.wet(w);
-    const alpha=clamp((w.tick-w.changed)*.036,0,1);
-    if(wet||w.weather==='Mist'){
-      // Thin the mist before dawn, then blend back to regular fog around noon.
-      // Fade both the sky veil and the overlapping banks near the ground.
-      const h=Glenmoss.time(w),morning=clamp(Math.min(h-4.5,12.5-h),0,1);
-      ctx.globalAlpha=alpha*(w.weather==='Mist'?1-.8*morning:1);
-      if(w.weather!=='Snow'){
-        const night=Glenmoss.dark(w);
-        grad(0,Y,night?['#050b2466','#101c3933','#10213b00']:['#2029516a','#49658c66','#acc7dd33','#aac5ff00'],0,W);
-      }
-      if(w.severe){
-        grad(0,Y,['#16213b66','#24304762','#36425935'],0,W);
-      }
-      if(w.weather==='Snow'){
-        for(let i=0;i<475;i++){
-          const drift=w.severe?-t*(83+i%45)+17*S(t*2+i%5):t*5;
-          const x=(int(0,W+14)+S(t*1.5+i)*6+drift%(W+14)+W+14)%(W+14)-7;
-          const y=(int(0,Y)+t*((w.severe?34:12)+i%19))%Math.max(1,Y-int(-6,7));
-          if(w.severe&&i%2===0)rect(x,y,3+i%4,1,'#dfecfd8c');
-          else dot(x,y,i%3?'#dae9ffb0':'#f6fbfff2',i%6?1:2);
-        }
-      }else if(w.weather==='Mist'){
-        for(let j=0;j<15;j++)oval((int(0,W+400)+t*7)%(W+400)-200,int(Y-84,Y-8),int(60,162),int(6,24),Glenmoss.dark(w)?'#55719b18':'#e7fbff2e');
-      }else{
-        const dir=w.tornado?.dir??-1,drift=t*(w.severe?122:storm?68:39)*dir;
-        for(let j=0;j<(storm?530:345);j++){
-          const x=(int(0,W)+drift%W+W)%W;
-          const y=(int(0,Y)+t*(202+j%35))%Math.max(1,Y+int(-4,15));
-          streak(x,y,x+dir*(w.severe?3:storm?2:1),y+int(3,8),'#caeefb42');
-        }
-        if(w.severe)hail(t,W,Y,cam,dir);
-        if(flash&&storm&&w.lightning&&w.tick-w.lightning<4){
-          // The same bolt touches the same point at every zoom level.
-          const x0=W/2+(w.strikeX??0)-cam,y0=Y+(w.strikeY??-56);
-          seed=w.lightning;
-          let x=x0;
-          for(let y=y0;y>0;y-=10){
-            const u=x+int(-11,12);
-            line(x-1,y,u-1,y-10,'#a1ccff94',4);
-            line(x,y,u,y-10,'#f8ffff',2);
-            if(rand()<.17)line(x,y,x+int(-22,21),y+19,'#dbfaff');
-            x=u;
-          }
-          glow(x0,y0,38,'#ecfbffeb');
-          rect(0,0,W,H,'#e6ffff'+['80','55','30','15'][w.tick-w.lightning]);
-        }
-      }
-      ctx.globalAlpha=1;
+  function fogBanks(t,W,Y,dir,light,alpha){
+    // Stretch one feathered patch into low, overlapping banks. Leave enough
+    // room on both sides for an entire bank to drift out before it wraps.
+    const bank=get('mistBank',128,32,()=>{
+      ctx.scale(1,.25);
+      glow(64,64,64,'#e1f6ff');
+    });
+    ctx.save();ctx.imageSmoothingEnabled=true;
+    for(let j=0;j<15;j++){
+      const span=W+420,speed=dir*(4+j%6);
+      const x=(int(0,span)+t*speed%span+span)%span-210;
+      const y=int(Y-84,Y-8)+2*S(j+t*.26),r=int(80,197),height=int(10,30);
+      ctx.globalAlpha=alpha*(.067+.17*light)*(.83+.17*S(t*.45+j));
+      ctx.drawImage(bank,x-r,y-height,r*2,height*2);
     }
-    if(Glenmoss.dark(w)&&!wet&&Glenmoss.season(w)!=='Winter'){
+    ctx.restore();
+  }
+  function precipitation(front,t,W,Y,cam,h,light,alpha){
+    if(!alpha||(!Glenmoss.wet(front)&&front.weather!=='Mist'))return;
+    seed=98112;
+    const {weather,severe,windDir:dir}=front,storm=weather==='Storm';
+    if(weather==='Mist')alpha*=1-.8*ease(Math.min(h-4.5,12.5-h));
+    if(weather!=='Snow'){
+      ctx.globalAlpha=alpha*(1-light);
+      if(light<1)grad(0,Y,['#050b2466','#101c3933','#10213b00'],0,W);
+      ctx.globalAlpha=alpha*light;
+      if(light)grad(0,Y,['#2029516a','#49658c66','#acc7dd33','#aac5ff00'],0,W);
+    }
+    ctx.globalAlpha=alpha;
+    if(severe)grad(0,Y,['#16213b66','#24304762','#36425935'],0,W);
+    if(weather==='Snow'){
+      for(let i=0;i<475;i++){
+        const drift=dir*(severe?t*(83+i%45)+17*S(t*2+i%5):t*5);
+        const x=(int(0,W+14)+S(t*1.5+i)*6+drift%(W+14)+W+14)%(W+14)-7;
+        const y=(int(0,Y)+t*((severe?34:12)+i%19))%Math.max(1,Y-int(-6,7));
+        if(severe&&i%2===0)rect(x,y,3+i%4,1,'#dfecfd8c');
+        else dot(x,y,i%3?'#dae9ffb0':'#f6fbfff2',i%6?1:2);
+      }
+    }else if(weather==='Mist'){
+      fogBanks(t,W,Y,dir,light,alpha);
+    }else{
+      const drift=t*(severe?122:storm?68:39)*dir;
+      for(let j=0;j<(storm?530:345);j++){
+        const x=(int(0,W)+drift%W+W)%W;
+        const y=(int(0,Y)+t*(202+j%35))%Math.max(1,Y+int(-4,15));
+        streak(x,y,x+dir*(severe?3:storm?2:1),y+int(3,8),'#caeefb42');
+      }
+      if(severe)hail(t,W,Y,cam,dir);
+    }
+    ctx.globalAlpha=1;
+  }
+  function weather(w,t,W,H,Y,cam,flash,air,light,h){
+    if(Y<=0)return;
+    precipitation(air.old,t,W,Y,cam,h,light,1-air.mix);
+    precipitation(w,t,W,Y,cam,h,light,air.mix);
+    if(flash&&w.weather==='Storm'&&w.lightning&&w.tick-w.lightning<4){
+      // The same bolt touches the same point at every zoom level.
+      const x0=W/2+(w.strikeX??0)-cam,y0=Y+(w.strikeY??-56);
+      seed=w.lightning;
+      let x=x0;
+      for(let y=y0;y>0;y-=10){
+        const u=x+int(-11,12);
+        line(x-1,y,u-1,y-10,'#a1ccff94',4);
+        line(x,y,u,y-10,'#f8ffff',2);
+        if(rand()<.17)line(x,y,x+int(-22,21),y+19,'#dbfaff');
+        x=u;
+      }
+      glow(x0,y0,38,'#ecfbffeb');
+      rect(0,0,W,H,'#e6ffff'+['80','55','30','15'][w.tick-w.lightning]);
+    }
+    if(Glenmoss.dark(w)&&air.wet<1&&Glenmoss.season(w)!=='Winter'){
       // Local swarms trace overlapping, non-repeating arcs above the water and hedges.
       // Anchor them to the landscape so panning never pushes them across the screen.
       const fade=clamp(Math.min((Glenmoss.time(w)+5.4)%24,11-(Glenmoss.time(w)+5.4)%24)*2,0,1);
@@ -2293,7 +2382,7 @@ const Paint=(()=>{
           const x=base+17*S(t*f*.48+p)+10*C(t*.92+p*4)+4*S(t*1.42+p*.36);
           const y=Y+G(anchor)-28+12*C(t*f*.73+p*2)+9*S(t*.35+p)+4*C(t*1.36+p*7);
           const pulse=clamp(.4+.51*S(t*f*1.89+p)+.26*C(p*2+t*.68),0,1);
-          ctx.globalAlpha=pulse*fade;
+          ctx.globalAlpha=pulse*fade*(1-air.wet);
           glow(x,y,5+pulse*2,'#cefa607c');dot(x,y,'#f9ff96');
         }
       }
@@ -2527,6 +2616,29 @@ const Paint=(()=>{
     }
   });
 
+  function chimneySmoke(h,y,t,wind){
+    const {chimney,top}=profile(h),phase=h.style*2.39;
+    const count=10+h.style%4,rise=43+10*S(phase)-9*Math.abs(wind);
+    const flow=t*(.155+.025*C(phase))+h.style*.38;
+    // Young smoke rises vertically. The older wisps widen and bend in the breeze.
+    ctx.save();ctx.imageSmoothingEnabled=true;
+    for(let j=0;j<count;j++){
+      const age=(flow+j/count)%1,swirl=phase+t*1.57-age*9;
+      const drift=wind*age*age*(43+6*S(t*.83+phase));
+      const x=h.x+chimney+5+drift+age*(5*S(swirl)+2*C(1.8*swirl));
+      const v=y+top-3-rise*age+age*2*C(swirl);
+      const size=4+age*(12+3*S(j*4+phase)+4*Math.abs(wind));
+      const puff=get('smoke'+j%3,20,16,()=>{
+        oval(10,9,8,5,'#c3c4cf9c');
+        oval(7+j%3*3,6,5,5,'#f5eadbc0');
+        oval(7,9,5,4,'#fffce58c');
+      });
+      ctx.globalAlpha=(.49+.1*S(phase+j))*ease(age*16)*(1-ease(age));
+      ctx.drawImage(puff,x-size*.6,v-size/2,size*1.2,size);
+    }
+    ctx.restore();
+  }
+
   function render(canvas,w,t,cam,positions,flash=true,baseline=canvas.height*.741,scale=1){
     ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
     // Extra horizontal samples let the camera pan a screen pixel at a time
@@ -2536,14 +2648,15 @@ const Paint=(()=>{
     const origin=R(-left*scale)/scale;
     const elapsed=w.paused?0:Math.max(0,t-w.tick*Glenmoss.step);
     const h=(Glenmoss.time(w)+(w.timeLock||w.localClock?0:elapsed/Glenmoss.hour))%24;
-    const light=clamp((6.65-Math.abs(h-12.1))/2.1,0,1);
-    const dusk=Math.max(0,1-Math.abs(Math.abs(h-12.25)-5.9)*.68);
+    const light=ease((7.6-Math.abs(h-12.1))/4);
+    const dusk=ease(1-Math.abs(Math.abs(h-12.25)-5.9)/2.2);
+    const air=Glenmoss.weatherBlend(w,t);
     // Keep the horizon above the treetops in the overview. The foreground stays at
     // one canvas pixel per landscape pixel, including in tall, narrow windows.
     const skyHeight=Math.max(130,Y/.741);
     const backdrop=Math.max(1,skyHeight/455);
     ctx.save();ctx.scale(backdrop,backdrop);
-    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h);
+    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h,air);
     ctx.restore();
     rect(0,Y+180,W,Math.max(0,H-Y-180),'#171727');
     ctx.save();ctx.translate(origin,Y);
@@ -2629,12 +2742,7 @@ const Paint=(()=>{
           for(let j=0;j<6;j++)rect(h.x-7+j*4,y-4-j%2*2,6,5,wood[1+j%3]);
         }
       }
-      if(safe)for(let j=0;j<8;j++){
-        const d=(t*6+j*4)%32,p=profile(h);
-        ctx.globalAlpha=.65*(1-d/33);
-        oval(h.x+p.chimney+5+d*.48+S(d*.4+t)*2,y+p.top-2-d,1+d*.14,1+d*.11,'#fff9e1');
-      }
-      ctx.globalAlpha=1;
+      if(safe)chimneySmoke(h,y,t,air.wind);
     }
     crops(w,t,left,right);
     for(const l of w.lighting.posts){
@@ -2658,18 +2766,12 @@ const Paint=(()=>{
       const f=tree.windfall;
       if(f&&tree.x>=left-60&&tree.x<=right+60)apple(tree,f.slot,t-f.tick*Glenmoss.step);
     }
-    driftingLeaves(w,t,left,right,season);
+    driftingLeaves(w,t,left,right,season,air.wind);
     for(const n of w.nests)if(n.x>=left-10&&n.x<=right+10)nest(n);
     for(const g of w.family.graves)grave(g);
     mine(w.mine,t,left,right);
     for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
-    for(let i=0;i<3;i++){
-      if(light<.5)break;
-      const x=((t*6-cam*.13+1480)%580)+[0,14,26,42,48][i]-345+cam;
-      const y=-Y*.68+S(i*.35+t*.6)*5+[1,-4,-8,1,7][i];
-      const wing=R(S(i+t*6)*2);
-      line(x-3,y-wing,x,y,'#345a7c');line(x,y,x+3,y-wing,'#345a7c');
-    }
+    flock(w,t,cam,W,Y,light);
     ctx.restore();
     const torches=light<1?nightShade(w,t,positions,left,Y,W,H,1-light,homes,flash):null;
     // Keep sunrise color in the sky without washing out the foreground.
@@ -2698,7 +2800,7 @@ const Paint=(()=>{
       ctx.globalAlpha=1;
     }
     for(const group of [w.trees,w.houses]){
-      for(const h of group)if(h.fire&&h.x>left-85&&h.x<right+85)fire(h,t,w.weather==='Storm'||w.weather==='Wind');
+      for(const h of group)if(h.fire&&h.x>left-85&&h.x<right+85)fire(h,t,air.wind);
     }
     for(const p of w.actors){
       if(p.group!=='person'||p.age>=2||!p.inside)continue;
@@ -2736,7 +2838,7 @@ const Paint=(()=>{
     missiles(w,t);
     effects(w,t);
     ctx.restore();
-    weather(w,t,W,H,Y,cam,flash);
+    weather(w,t,W,H,Y,cam,flash,air,light,h);
   }
   function portrait(canvas,a){
     ctx=canvas.getContext('2d');ctx.clearRect(0,0,32,32);
