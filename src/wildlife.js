@@ -282,10 +282,12 @@ const GlenmossWildlife = (() => {
   // Alternate breaks per visitor. Previews can predict the destination
   // without reserving a reading spot or advancing the world's random stream.
   const strollStops=[16,...hedges].map(x=>({x}));
-  function leisureTask(w,a){
+  function leisureTask(w,a,inCottage=a.inside){
     const turn=(a.id??w.next)+(a.completedCycles?.auto||0);
-    const seat=turn%2===0&&chooseBed(w,a);
-    if(seat)return {job:'leisure',activity:'read',x:seat.x,label:standby.sleep,work:0};
+    if(turn%2===0){
+      const x=inCottage?a.x:chooseBed(w,a)?.x;
+      if(x!==undefined)return {job:'leisure',activity:'read',x,label:standby.sleep,work:0};
+    }
     const goal=nearest(strollStops,a.x,p=>Math.abs(p.x-a.x)>=55&&!scorched(w,p.x));
     return {job:'leisure',activity:'stroll',x:goal?.x??a.x,label:'Taking a stroll',work:0};
   }

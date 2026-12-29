@@ -95,7 +95,9 @@ test('older snapshots distinguish an automatic nap, an ordered nap and sleeping 
     sim.tick(copy);
     assert.equal(p.order,undefined);
     assert.equal(p.completedCycles.sleep,1);
-    assert.equal(p.inside,state!=='automatic');
+    assert.ok(p.inside);
+    assert.equal(status(p,copy).sleeping,state!=='automatic');
+    if(state==='automatic')assert.equal(p.action,'Reading a book');
     assert.equal(p.dutyTicks,state==='ordered'?1:0);
   }
 });

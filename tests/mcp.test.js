@@ -1081,9 +1081,19 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     assert.equal(order.assignment.state,'active');
     run(Math.ceil(order.assignment.estimatedSeconds*speed/v.step));
     assert.equal(a.completedCycles.eat_supper,1);
+    const {villager,assignment}=await call('get_status');
+    assert.equal(villager.state,'indoors');
+    assert.ok(villager.idle&&!villager.sleeping);
+    assert.equal(villager.activity,'Reading a book');
+    assert.equal(assignment.description,villager.activity);
     assert.equal((await supper()).state,'waiting');
     await tooEarly(false);
     assert.equal(w.food,food-1);
+    run(1);
+    assert.ok(a.inside&&a.resting);
+    await call('select_duty',{duty:'mine',wait:false});
+    run(1);
+    assert.ok(!a.inside&&!a.resting&&a.move);
   });
 }
 

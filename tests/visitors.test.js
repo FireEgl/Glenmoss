@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
-const {yearTicks}=require('../src/work');
+const {yearTicks,workTicks}=require('../src/work');
 const duties=require('../mcp/duties');
 const watchDuty=require('../mcp/watch');
 const monster=require('./monster');
@@ -760,10 +760,11 @@ test('a supper order fails with an empty pantry and a fresh order can consume on
   run(w,30);
   assert.equal(w.food,1);
   assert.equal(a.completedCycles.eat_supper,1);
-  assert.ok(a.resting&&!a.inside&&!a.order);
+  assert.ok(a.resting&&a.inside&&!a.order);
+  assert.equal(a.action,'Reading a book');
 });
 
-test('idle readers stay where they are through exactly half rest, then finish a nap and read again',()=>{
+test('idle readers stay put through half rest, then nap and read inside the same cottage',()=>{
   const {w,a}=workshop();
   const x=a.x=w.houses[0].x+40;
   run(w,60);
@@ -792,8 +793,17 @@ test('idle readers stay where they are through exactly half rest, then finish a 
   run(w,200);
   assert.deepEqual(a.completedCycles,{sleep:1});
   assert.equal(a.x,door);
-  assert.ok(a.resting&&!a.inside&&!a.task);
+  assert.ok(a.resting&&a.inside&&!a.task);
+  assert.equal(a.action,'Reading a book');
+  const rest=a.rest;
+  v.tick(w);
+  assert.equal(a.rest,rest-v.restLoss);
   assert.equal(a.dutyTicks,0);
+  a.rest=v.restMax/2-1;
+  v.tick(w);
+  assert.ok(a.inside&&!a.resting&&!a.move);
+  assert.equal(a.task.job,'sleep');
+  assert.equal(a.x,door);
 });
 
 test('visitors can order sleep while reading above half rest or partway through an idle nap',()=>{
@@ -817,7 +827,7 @@ test('visitors can order sleep while reading above half rest or partway through 
   }
 });
 
-test('an idle reader takes shelter and stays there until danger passes',()=>{
+test('an idle reader takes shelter and resumes reading indoors after danger passes',()=>{
   const {w,a}=workshop(),foe=monster(w);
   a.x=w.houses[0].x+15;
   run(w,2);
@@ -831,8 +841,47 @@ test('an idle reader takes shelter and stays there until danger passes',()=>{
     assert.ok(a.fear&&a.inside&&!a.resting&&!a.task);
   }
   w.actors=[a];run(w,45);
-  assert.ok(!a.fear&&!a.inside&&a.resting);
+  assert.ok(!a.fear&&a.inside&&a.resting);
+  assert.equal(a.action,'Reading a book');
   assert.equal(a.dutyTicks,0);
+});
+
+test('indoor readers lose shelter when their own cottage becomes unsafe',()=>{
+  for(const damage of [{health:5},{build:0},{fire:30}]){
+    const {w,a}=workshop(),[home,other]=w.houses;
+    other.build=10;
+    Object.assign(a,{x:home.x+3,inside:true});
+    v.tick(w);
+    assert.ok(a.inside&&a.resting);
+    Object.assign(home,damage);
+    v.tick(w);
+    assert.ok(!a.inside);
+    assert.ok(Math.abs(a.x-home.x)<6);
+    if(home.fire)assert.ok(!a.resting&&a.move);
+  }
+});
+
+test('a reading break uses the current cottage, then a stroll takes the visitor outside',()=>{
+  const {w,a}=workshop();
+  a.x=w.houses[0].x;a.inside=true;
+  a.completedCycles.auto=a.id%2; // Next break is reading.
+  const plan=duties(w,a,'auto')[0];
+  assert.equal(plan.activity,'read');
+  assert.equal(plan.x,a.x);
+  assert.ok(v.selectDuty(w,a,'auto'));
+  for(let i=0;i<workTicks.leisure;i++){
+    v.tick(w);
+    assert.ok(a.inside&&!a.move);
+    if(a.order)assert.equal(a.action,'Reading a book');
+  }
+  assert.ok(!a.order);
+  run(w,10);
+  assert.ok(a.inside&&a.resting);
+  assert.equal(a.dutyTicks,workTicks.leisure);
+  assert.equal(duties(w,a,'auto')[0].activity,'stroll');
+  assert.ok(v.selectDuty(w,a,'auto'));
+  v.tick(w);
+  assert.ok(!a.inside&&!a.resting&&a.move);
 });
 
 test('a tired idle visitor commits to a safe door even if another opens during the walk',()=>{
