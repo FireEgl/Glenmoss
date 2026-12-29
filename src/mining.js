@@ -5,6 +5,7 @@ const GlenmossMining = (() => {
   const {nearest,safeHome,pitX,mining,tunnelNames,walk,hostile}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {deliveryX,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
   const mineLabel=index=>'Heading to the '+tunnelNames[index]+' tunnel';
   // Both faces of the original lowest level are open from the first tick.
@@ -142,11 +143,11 @@ const GlenmossMining = (() => {
         if(walk(w,a,pitX,speed.haul,0))t.phase='up';
         break;
       case 'up':{
-        const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
+        const danger=a.depth<=25&&(approachingTornado(w,pitX)||nearest(w.actors,pitX,hostile,51));
         if(danger){
           t.blockedBy=danger.kind;
           a.action='Hiding below the entrance';
-          danger.warned=w.tick+80;
+          if(danger.group==='monster')danger.warned=w.tick+80;
           a.move=false;
           return;
         }
@@ -165,6 +166,7 @@ const GlenmossMining = (() => {
   function leaveMine(w,a){
     a.action='Returning to the ladder';
     if(!walk(w,a,pitX,speed.home,0))return;
+    if(a.depth<=25&&approachingTornado(w,pitX)){a.action='Hiding below the entrance';return}
     a.action='Climbing out of the mine';a.move=true;
     a.depth=Math.max(0,a.depth-mining.ladderStep);
     if(!a.depth)delete a.mineIndex;

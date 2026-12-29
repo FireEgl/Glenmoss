@@ -74,9 +74,20 @@ const GlenmossSurvival = (() => {
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
     if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
+  // A door behind us is a bad escape route if the funnel will get there
+  // first. Use the same sprint and braking distance as the actual walk.
+  function beatsFunnel(w,a,h,wind){
+    if((h.x-a.x)*wind.dir>=0)return true;
+    const ticks=Work.travelTicks(w,a,a.x,h.x,villagerRunSpeed,{stop:3});
+    return (h.x-wind.x)*wind.dir>ticks*wind.stride+wind.radius;
+  }
   function escapeDanger(w,a,threat,wasInside){
+    const funnel=threat?.group==='weather';
     // Remember the last sighting so reaching the edge of sight doesn't reverse a sprint.
-    if(threat){
+    if(funnel){
+      if(a.fear?.kind!==threat.kind)a.fear={kind:threat.kind,since:w.tick};
+      a.fear.x=threat.x;
+    }else if(threat){
       if(!a.fear){
         a.fear={since:w.tick};
         if(!wasInside&&w.tick>=(w.lastAlarm||0)){
@@ -107,11 +118,20 @@ const GlenmossSurvival = (() => {
     // Wait for a clear opening before leaving cover for a previously blocked door.
     const margin=a.fear.mode==='cower'?12:0;
     const refuge=nearest(w.houses,a.x,h=>safeHome(h)&&
-      (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
+      (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin&&
+        (!funnel||beatsFunnel(w,a,h,threat)))));
     if(refuge){
       a.fear.mode='shelter';
-      if(walk(w,a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
-      else a.action='Fleeing to cottage '+(refuge.style+1);
+      if(!enterCottage(w,a,refuge,villagerRunSpeed,a.rest<=sleepReserve(a)))
+        a.action='Fleeing to cottage '+(refuge.style+1);
+    }else if(funnel){
+      // Never double back into the funnel or run through a monster.
+      const goal=threat.dir>0?right:left;
+      if((goal-a.x)*threat.dir>0&&!walk(w,a,goal,villagerRunSpeed,0)){
+        a.fear.mode='run';a.action='Fleeing the tornado';
+      }else{
+        a.fear.mode='brace';a.move=false;a.action='Bracing for the tornado';
+      }
     }else if(a.style===3){
       // If trapped, the ranger can still cover the evacuation with the crossbow.
       a.fear=null;return false;

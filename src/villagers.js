@@ -40,8 +40,8 @@ const GlenmossVillagers=(()=>{
     if(a.down||a.cargo||a.depth||onShift(a)||a.task?.job==='collect')return true;
     if(!a.fear)return false;
     if(a.fear.friendly)return true;
-    // Healthy guards can fight. People can eat or sleep under cover.
-    if(duty==='guard')return a.life<guardRecovery;
+    // A healthy guard can confront a monster. Everyone shelters from a funnel.
+    if(duty==='guard')return a.fear.kind==='tornado'||a.life<guardRecovery;
     const indoors=!duty||duty==='sleep'||duty==='eat_supper';
     return !a.inside||!indoors;
   }

@@ -643,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.61.0</footer>
+    <footer id="version">Glenmoss v1.62.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1244,8 +1244,8 @@ const GlenmossVillagers=(()=>{
     if(a.down||a.cargo||a.depth||onShift(a)||a.task?.job==='collect')return true;
     if(!a.fear)return false;
     if(a.fear.friendly)return true;
-    // Healthy guards can fight. People can eat or sleep under cover.
-    if(duty==='guard')return a.life<guardRecovery;
+    // A healthy guard can confront a monster. Everyone shelters from a funnel.
+    if(duty==='guard')return a.fear.kind==='tornado'||a.life<guardRecovery;
     const indoors=!duty||duty==='sleep'||duty==='eat_supper';
     return !a.inside||!indoors;
   }
@@ -1486,7 +1486,7 @@ const GlenmossOrders = (() => {
     if(a.fear?.mode==='cower'&&dutyHold(a,duty))return 'Cowering from a '+a.fear.kind+'.';
     if(duty!=='eat_supper')return;
     if(a.task?.blockedBy)return 'Cannot reach supper. A '+a.task.blockedBy+' is blocking the mine entrance.';
-    if(!a.fear||a.fear.friendly)return;
+    if(!a.fear||a.fear.friendly||a.fear.kind==='tornado')return;
     if(!a.inside||!w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))
       return 'Cannot reach supper while under attack by a '+a.fear.kind+'.';
     if(!mealAvailable(w))return 'Hiding from a '+a.fear.kind+'. No food is available for supper.';
@@ -1560,185 +1560,6 @@ const GlenmossOrders = (() => {
     completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;
-
-</script>
-<script>
-/* Tunnel reservations and the stages of a mining shift. */
-const GlenmossMining = (() => {
-  const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {step,speed,workTicks,restLoss}=Work;
-  const {nearest,safeHome,pitX,mining,tunnelNames,walk,hostile}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {deliveryX,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
-
-  const mineLabel=index=>'Heading to the '+tunnelNames[index]+' tunnel';
-  // Both faces of the original lowest level are open from the first tick.
-  function newMine(tick,old){
-    const depth=118;
-    const drives=[155,-175].map(offset=>({
-      level:depth,offset,dug:Math.abs(offset),
-      loads:old?.drives?.find(d=>d.offset===offset)?.loads??0
-    }));
-    return {depth,ore:old?.ore??0,delivered:old?.delivered??0,used:old?.used??0,
-      next:old?.next??tick+86,drives};
-  }
-  function restoreMine(w){
-    const old=w.mine,m=w.mine=newMine(w.tick,old);
-    // Keep progress along the ladder. Anyone on a retired horizontal
-    // tunnel moves to the same x on the open level, including rescue pairs.
-    for(const a of w.actors){
-      if(a.group!=='person')continue;
-      if(a.depth&&a.x!==pitX)a.depth=m.depth;
-      const t=a.task;
-      if(t?.job!=='mine'){
-        if(a.depth&&a.down&&old?.drives?.length>2)a.mineIndex=a.x<pitX?1:0;
-        continue;
-      }
-      const route=old?.drives?.[t.index];
-      t.index=route?.offset<0?1:0;
-      const d=m.drives[t.index];
-      t.label=mineLabel(t.index);
-      delete t.caveDepth;delete t.fallTick;
-      // A save during falling rock still has a living miner with a load.
-      if(t.phase==='collapse'){
-        t.phase='up';a.action='Climbing with iron ore';
-      }else if(t.phase==='dig'||(t.phase==='extract'&&a.x!==pitX+d.offset)){
-        t.phase='tunnel';t.work=0;a.action='Walking to the ore face';
-      }else if(old?.blockage||old?.drives?.length!==m.drives.length){
-        if(t.phase==='approach')a.action=t.label;
-        if(t.phase==='down'){t.work=0;a.action='Climbing down the ladder'}
-      }
-      if(['tunnel','extract','return'].includes(t.phase))a.depth=m.depth;
-    }
-  }
-  // A claim follows its miner from approach to surfacing. A fallen miner
-  // keeps that side during rescue. Helpers can share the ladder freely.
-  function tunnelIndex(a){
-    if(a.dead)return;
-    if(a.task?.job==='mine')return a.task.index;
-    if(a.depth)return a.mineIndex;
-  }
-  function mineTunnels(w){
-    const tunnels={east:null,west:null};
-    for(const a of w.actors){
-      const index=tunnelIndex(a);
-      if(index!==undefined)tunnels[tunnelNames[index]]=a.kind;
-    }
-    return tunnels;
-  }
-  function miningTask(w,a,directed=false){
-    const mine=w.mine,{east,west}=mineTunnels(w);
-    if(east&&west)return false;
-    // Only automatic workers take breaks between shifts or defer to other trades.
-    if(!directed){
-      if(a.style===3||w.tick<mine.next)return false;
-      // Account for both tunnels and returning loads, exactly once. A village
-      // without shelter needs only enough iron to start the first job.
-      let iron=mine.ore;
-      for(const p of w.actors)if(!p.dead){
-        if(p.load==='ore')iron+=p.cargo.amount;
-        else if(p.task?.job==='mine')iron+=mining.load;
-      }
-      if(iron>=2*w.houses.length||(!w.houses.some(safeHome)&&
-          (iron||w.houses.some(h=>h.ironPaid&&!h.fire))))return false;
-      if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
-      if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
-    }
-    // When both are free, prefer the seam with fewer previous loads.
-    const preferWest=mine.drives[1].loads<mine.drives[0].loads;
-    const index=east||(!west&&preferWest)?1:0;
-    return {job:'mine',phase:'approach',index,label:mineLabel(index),x:pitX,claimedAt:w.tick};
-  }
-  function startShift(w,a){
-    const task=miningTask(w,a);
-    if(!task)return false;
-    // The resident planner reserves energy for a round trip and a meal.
-    // Direct orders leave that decision to the visitor.
-    const trip=Work.mineTripTicks(w,a,task,{entrance:pitX,drop:deliveryX(w,pitX)});
-    const budget=Math.max(65/step,trip+workTicks.eat+10);
-    if(a.rest<=budget*restLoss||a.hunger>60||Work.hungerAfter(a.hunger,budget)>=100)return false;
-    a.task=task;
-    return true;
-  }
-  function mineWork(w,a){
-    const m=w.mine,t=a.task,d=m.drives[t.index],side=Math.sign(d.offset);
-    function strike(){
-      a.move=false;t.work=(t.work||0)+1;
-      if(t.work%mining.strikePeriod!==mining.firstStrike)return false;
-      a.swing=w.tick;a.swingJob='mine';
-      w.fx.push({x:a.x+side*11,y:d.level-11,t:w.tick,type:'chips'});
-      return true;
-    }
-    function climb(limit,dir){
-      const step=Math.min(Math.abs(limit-a.depth),mining.ladderStep);
-      a.depth+=dir*step;
-      a.move=step>0;
-      if(Math.abs(a.depth-limit)<.01)a.depth=limit;
-    }
-    switch(t.phase){
-      case 'approach':
-        a.action=t.label;
-        if(walk(w,a,pitX,speed.toMine,0)){
-          a.depth=0;t.phase='down';
-          log(w,a.kind+' started a shift in the '+tunnelNames[t.index]+' tunnel.','mine',a);
-        }
-        break;
-      case 'down':
-        a.action='Climbing down the ladder';
-        climb(d.level,1);
-        if(a.depth===d.level)t.phase='tunnel';
-        break;
-      case 'tunnel':
-        a.action='Walking to the ore face';
-        if(walk(w,a,pitX+d.offset,speed.tunnel,0)){
-          t.phase='extract';t.work=0;
-        }
-        break;
-      case 'extract':
-        a.action='Mining iron ore';
-        if(strike()&&t.work>=Work.extractionTicks){
-          d.loads++;t.phase='return';t.work=0;
-          a.load='ore';a.cargo={amount:mining.load,grain:0};
-          log(w,a.kind+' extracted iron in the '+tunnelNames[t.index]+' tunnel.','mine',a);
-        }
-        break;
-      case 'return':
-        a.action='Hauling ore to the ladder';
-        if(walk(w,a,pitX,speed.haul,0))t.phase='up';
-        break;
-      case 'up':{
-        const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
-        if(danger){
-          t.blockedBy=danger.kind;
-          a.action='Hiding below the entrance';
-          danger.warned=w.tick+80;
-          a.move=false;
-          return;
-        }
-        delete t.blockedBy;
-        a.action='Climbing with iron ore';
-        climb(0,-1);
-        if(a.depth===0){
-          m.next=w.tick+265;
-          carry(w,a,'ore',a.cargo.amount,0,'mine');
-        }
-        break;
-      }
-    }
-  }
-  // After a rescue both people must reach the ladder before climbing out.
-  function leaveMine(w,a){
-    a.action='Returning to the ladder';
-    if(!walk(w,a,pitX,speed.home,0))return;
-    a.action='Climbing out of the mine';a.move=true;
-    a.depth=Math.max(0,a.depth-mining.ladderStep);
-    if(!a.depth)delete a.mineIndex;
-  }
-
-  return {newMine,restoreMine,tunnelIndex,mineTunnels,miningTask,startShift,mineWork,
-    leaveMine};
-})();
-if(typeof module!=='undefined')module.exports=GlenmossMining;
 
 </script>
 <script>
@@ -1973,9 +1794,20 @@ const GlenmossSurvival = (() => {
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
     if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
   }
+  // A door behind us is a bad escape route if the funnel will get there
+  // first. Use the same sprint and braking distance as the actual walk.
+  function beatsFunnel(w,a,h,wind){
+    if((h.x-a.x)*wind.dir>=0)return true;
+    const ticks=Work.travelTicks(w,a,a.x,h.x,villagerRunSpeed,{stop:3});
+    return (h.x-wind.x)*wind.dir>ticks*wind.stride+wind.radius;
+  }
   function escapeDanger(w,a,threat,wasInside){
+    const funnel=threat?.group==='weather';
     // Remember the last sighting so reaching the edge of sight doesn't reverse a sprint.
-    if(threat){
+    if(funnel){
+      if(a.fear?.kind!==threat.kind)a.fear={kind:threat.kind,since:w.tick};
+      a.fear.x=threat.x;
+    }else if(threat){
       if(!a.fear){
         a.fear={since:w.tick};
         if(!wasInside&&w.tick>=(w.lastAlarm||0)){
@@ -2006,11 +1838,20 @@ const GlenmossSurvival = (() => {
     // Wait for a clear opening before leaving cover for a previously blocked door.
     const margin=a.fear.mode==='cower'?12:0;
     const refuge=nearest(w.houses,a.x,h=>safeHome(h)&&
-      (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
+      (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin&&
+        (!funnel||beatsFunnel(w,a,h,threat)))));
     if(refuge){
       a.fear.mode='shelter';
-      if(walk(w,a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
-      else a.action='Fleeing to cottage '+(refuge.style+1);
+      if(!enterCottage(w,a,refuge,villagerRunSpeed,a.rest<=sleepReserve(a)))
+        a.action='Fleeing to cottage '+(refuge.style+1);
+    }else if(funnel){
+      // Never double back into the funnel or run through a monster.
+      const goal=threat.dir>0?right:left;
+      if((goal-a.x)*threat.dir>0&&!walk(w,a,goal,villagerRunSpeed,0)){
+        a.fear.mode='run';a.action='Fleeing the tornado';
+      }else{
+        a.fear.mode='brace';a.move=false;a.action='Bracing for the tornado';
+      }
     }else if(a.style===3){
       // If trapped, the ranger can still cover the evacuation with the crossbow.
       a.fear=null;return false;
@@ -3170,7 +3011,7 @@ const GlenmossCombat = (() => {
       a.action='Under attack';
     }
     if(a.life>0){
-      if(exhausted(a)&&attacker.group==='monster'){
+      if(exhausted(a)){
         // A blow interrupts sleep, but never resets the rescue deadline.
         a.rest=0;a.action=woundStatus(a);
       }
@@ -3209,10 +3050,11 @@ const GlenmossCombat = (() => {
     }
     if(a.group==='person'){
       knockDown(w,a,'wounds');
-      a.struckBy=shot?attacker.kind+'’s bolt':attacker.kind;
+      const weather=attacker.group==='weather';
+      a.struckBy=shot?attacker.kind+'’s bolt':weather?'a '+attacker.kind:attacker.kind;
       if(attacker.group==='monster')a.woundedBy=attacker.id;
       memory(w,a,'Struck down by '+(shot?attacker.kind+'’s bolt':'a '+attacker.kind.toLowerCase())+'.','shield');
-      if(!stray)log(w,attacker.kind+' struck down '+a.kind+'.','shield',a);
+      if(!stray)log(w,(weather?'The ':'')+attacker.kind+' struck down '+a.kind+'.',weather?'sky':'shield',a);
       return;
     }
     a.dead=true;
@@ -3641,6 +3483,321 @@ if(typeof module!=='undefined')module.exports=GlenmossCombat;
 
 </script>
 <script>
+/* A storm's path belongs to the world. The renderer, roof impacts and
+   visitor warnings can all sample it without making another random roll. */
+const GlenmossWeather=(()=>{
+  const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+  const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+
+  // Keep the underlying rain/snow rules for crops, shelter and embers.
+  function weatherName(w){
+    if(w.tornado)return 'Tornado';
+    if(!w.severe)return w.weather;
+    return w.weather==='Snow'?'Blizzard':'Hailstorm';
+  }
+  const news={
+    Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',
+    Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',
+    Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.',
+    Hailstorm:'Hail is rattling against the rooftops.',Blizzard:'A blizzard is sweeping across the valley.'
+  };
+  function lift(w){
+    const {x}=tornadoAt(w.tornado,w.tick);
+    log(w,'The tornado lifted back into the clouds.','sky',{x});
+    delete w.tornado;
+  }
+  function changeWeather(w,weather,duration,severe=false){
+    if(w.tornado)lift(w);
+    if(severe)w.severe=true;
+    else delete w.severe;
+    w.weather=weather;w.changed=w.tick;w.forecast=w.tick+duration;
+  }
+  function forecast(w){
+    const next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
+    let weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
+    const winter=season(w)==='Winter';
+    const severe=weather==='Storm'&&(winter||rand(w)<2/3);
+    if(winter&&(weather==='Rain'||weather==='Storm'))weather='Snow';
+    changeWeather(w,weather,Math.floor(180+rand(w)*370),severe);
+    log(w,news[weatherName(w)],'sky');
+    if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
+      const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
+      w.tornado={id:w.next++,start:w.tick,dir,duration,peak:76+Math.floor(rand(w)*43)};
+      w.nextTornado=w.tick+1800;
+      w.forecast=Math.max(w.forecast,w.tick+duration+25);
+      log(w,'A tornado is sweeping in from the '+(dir>0?'west.':'east.'),'sky',{x:-dir*entry});
+    }
+  }
+
+  const wind={kind:'tornado',group:'weather',stride:5,radius:12}; // pixels per tick and contact radius
+  function tornadoAt(storm,tick){
+    const age=clamp(tick-storm.start,0,storm.duration);
+    const edge=Math.min(age,storm.duration-age);
+    const reach=clamp(edge/20,0,1);
+    const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
+    return {x:storm.dir*(age*wind.stride-entry),reach,power};
+  }
+  // The warning travels ahead of the funnel. Let the trailing debris
+  // pass before someone steps out of a cottage or climbs out of the mine.
+  function approachingTornado(w,x,range=Infinity){
+    if(!w.tornado)return;
+    const {dir}=w.tornado,front=tornadoAt(w.tornado,w.tick).x;
+    const ahead=(x-front)*dir;
+    if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
+  }
+  function strikeActors(w,x,power){
+    // Keep the contact list on the storm itself. A runner may stay in
+    // the funnel for several ticks, even across a save and reload.
+    const hits=w.tornado.hits??=[];
+    for(const a of w.actors){
+      if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
+      if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
+      if(a.kind==='Trout'&&a.alt<0)continue;
+      // Check doors after the roof impact. A breach can expose people
+      // on this very tick, but the walls absorb part of the blow.
+      if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
+      hits.push(a.id);
+      const hit=Math.ceil(power/(a.group==='animal'||a.inside?40:20));
+      damage(w,a,hit,wind);
+      if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
+    }
+  }
+  // A minute between direct weather hits on the same roof. Fires and
+  // monster attacks continue independently during this grace period.
+  const vulnerable=(w,h)=>standing(h)&&w.tick>=(h.nextWeatherHit||0);
+  function sweep(w){
+    const storm=w.tornado;
+    if(w.tick>=storm.start+storm.duration||w.weather!=='Storm')return lift(w);
+    const {x,reach,power}=tornadoAt(storm,w.tick);
+    if(reach<.75)return;
+    for(const h of w.houses){
+      // Test the segment travelled this tick, even at 10x or off camera.
+      const past=(x-h.x)*storm.dir;
+      if(past<0||past>=wind.stride||!vulnerable(w,h))continue;
+      const damage=Math.round(power);
+      h.health=Math.max(0,h.health-(h.armor?damage/2:damage));
+      if(h.armor)h.armor--;
+      h.tiles=true;h.nextWeatherHit=w.tick+600;
+      w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2,dir:storm.dir});
+      if(!h.health)collapse(w,h,'A tornado');
+      else log(w,'The tornado tore shingles off cottage '+(h.style+1)+' · '+cottagePercent(h)+'% intact.','sky',h);
+    }
+    if(reach===1)strikeActors(w,x,power);
+  }
+  function lightning(w){
+    w.lightning=w.tick;
+    const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(h=>vulnerable(w,h)):[];
+    const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
+    if(!h){
+      w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
+      w.strikeY=ground(w.strikeX)-36;
+      return;
+    }
+    w.nextRoofStrike=w.tick+300;h.nextWeatherHit=w.tick+600;
+    w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
+    h.scorch=true;h.health=Math.max(0,h.health-9);
+    if(!h.health)collapse(w,h,'Lightning');
+    else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
+      ignite(w,h);w.nextFire=w.tick+600;
+      log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
+    }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
+  }
+  function weatherTick(w){
+    if(w.tornado)sweep(w);
+    if(w.tick%10)return;
+    if(w.tick>=w.forecast)forecast(w);
+    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
+    burn(w);
+  }
+  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,approachingTornado};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossWeather;
+
+</script>
+<script>
+/* Tunnel reservations and the stages of a mining shift. */
+const GlenmossMining = (() => {
+  const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,speed,workTicks,restLoss}=Work;
+  const {nearest,safeHome,pitX,mining,tunnelNames,walk,hostile}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {deliveryX,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
+
+  const mineLabel=index=>'Heading to the '+tunnelNames[index]+' tunnel';
+  // Both faces of the original lowest level are open from the first tick.
+  function newMine(tick,old){
+    const depth=118;
+    const drives=[155,-175].map(offset=>({
+      level:depth,offset,dug:Math.abs(offset),
+      loads:old?.drives?.find(d=>d.offset===offset)?.loads??0
+    }));
+    return {depth,ore:old?.ore??0,delivered:old?.delivered??0,used:old?.used??0,
+      next:old?.next??tick+86,drives};
+  }
+  function restoreMine(w){
+    const old=w.mine,m=w.mine=newMine(w.tick,old);
+    // Keep progress along the ladder. Anyone on a retired horizontal
+    // tunnel moves to the same x on the open level, including rescue pairs.
+    for(const a of w.actors){
+      if(a.group!=='person')continue;
+      if(a.depth&&a.x!==pitX)a.depth=m.depth;
+      const t=a.task;
+      if(t?.job!=='mine'){
+        if(a.depth&&a.down&&old?.drives?.length>2)a.mineIndex=a.x<pitX?1:0;
+        continue;
+      }
+      const route=old?.drives?.[t.index];
+      t.index=route?.offset<0?1:0;
+      const d=m.drives[t.index];
+      t.label=mineLabel(t.index);
+      delete t.caveDepth;delete t.fallTick;
+      // A save during falling rock still has a living miner with a load.
+      if(t.phase==='collapse'){
+        t.phase='up';a.action='Climbing with iron ore';
+      }else if(t.phase==='dig'||(t.phase==='extract'&&a.x!==pitX+d.offset)){
+        t.phase='tunnel';t.work=0;a.action='Walking to the ore face';
+      }else if(old?.blockage||old?.drives?.length!==m.drives.length){
+        if(t.phase==='approach')a.action=t.label;
+        if(t.phase==='down'){t.work=0;a.action='Climbing down the ladder'}
+      }
+      if(['tunnel','extract','return'].includes(t.phase))a.depth=m.depth;
+    }
+  }
+  // A claim follows its miner from approach to surfacing. A fallen miner
+  // keeps that side during rescue. Helpers can share the ladder freely.
+  function tunnelIndex(a){
+    if(a.dead)return;
+    if(a.task?.job==='mine')return a.task.index;
+    if(a.depth)return a.mineIndex;
+  }
+  function mineTunnels(w){
+    const tunnels={east:null,west:null};
+    for(const a of w.actors){
+      const index=tunnelIndex(a);
+      if(index!==undefined)tunnels[tunnelNames[index]]=a.kind;
+    }
+    return tunnels;
+  }
+  function miningTask(w,a,directed=false){
+    const mine=w.mine,{east,west}=mineTunnels(w);
+    if(east&&west)return false;
+    // Only automatic workers take breaks between shifts or defer to other trades.
+    if(!directed){
+      if(a.style===3||w.tick<mine.next)return false;
+      // Account for both tunnels and returning loads, exactly once. A village
+      // without shelter needs only enough iron to start the first job.
+      let iron=mine.ore;
+      for(const p of w.actors)if(!p.dead){
+        if(p.load==='ore')iron+=p.cargo.amount;
+        else if(p.task?.job==='mine')iron+=mining.load;
+      }
+      if(iron>=2*w.houses.length||(!w.houses.some(safeHome)&&
+          (iron||w.houses.some(h=>h.ironPaid&&!h.fire))))return false;
+      if(mine.ore&&a.style===1&&w.tick<mine.next+110)return false;
+      if(mine.ore&&mine.delivered&&w.houses[1].build<10&&w.tick<mine.next+650)return false;
+    }
+    // When both are free, prefer the seam with fewer previous loads.
+    const preferWest=mine.drives[1].loads<mine.drives[0].loads;
+    const index=east||(!west&&preferWest)?1:0;
+    return {job:'mine',phase:'approach',index,label:mineLabel(index),x:pitX,claimedAt:w.tick};
+  }
+  function startShift(w,a){
+    const task=miningTask(w,a);
+    if(!task)return false;
+    // The resident planner reserves energy for a round trip and a meal.
+    // Direct orders leave that decision to the visitor.
+    const trip=Work.mineTripTicks(w,a,task,{entrance:pitX,drop:deliveryX(w,pitX)});
+    const budget=Math.max(65/step,trip+workTicks.eat+10);
+    if(a.rest<=budget*restLoss||a.hunger>60||Work.hungerAfter(a.hunger,budget)>=100)return false;
+    a.task=task;
+    return true;
+  }
+  function mineWork(w,a){
+    const m=w.mine,t=a.task,d=m.drives[t.index],side=Math.sign(d.offset);
+    function strike(){
+      a.move=false;t.work=(t.work||0)+1;
+      if(t.work%mining.strikePeriod!==mining.firstStrike)return false;
+      a.swing=w.tick;a.swingJob='mine';
+      w.fx.push({x:a.x+side*11,y:d.level-11,t:w.tick,type:'chips'});
+      return true;
+    }
+    function climb(limit,dir){
+      const step=Math.min(Math.abs(limit-a.depth),mining.ladderStep);
+      a.depth+=dir*step;
+      a.move=step>0;
+      if(Math.abs(a.depth-limit)<.01)a.depth=limit;
+    }
+    switch(t.phase){
+      case 'approach':
+        a.action=t.label;
+        if(walk(w,a,pitX,speed.toMine,0)){
+          a.depth=0;t.phase='down';
+          log(w,a.kind+' started a shift in the '+tunnelNames[t.index]+' tunnel.','mine',a);
+        }
+        break;
+      case 'down':
+        a.action='Climbing down the ladder';
+        climb(d.level,1);
+        if(a.depth===d.level)t.phase='tunnel';
+        break;
+      case 'tunnel':
+        a.action='Walking to the ore face';
+        if(walk(w,a,pitX+d.offset,speed.tunnel,0)){
+          t.phase='extract';t.work=0;
+        }
+        break;
+      case 'extract':
+        a.action='Mining iron ore';
+        if(strike()&&t.work>=Work.extractionTicks){
+          d.loads++;t.phase='return';t.work=0;
+          a.load='ore';a.cargo={amount:mining.load,grain:0};
+          log(w,a.kind+' extracted iron in the '+tunnelNames[t.index]+' tunnel.','mine',a);
+        }
+        break;
+      case 'return':
+        a.action='Hauling ore to the ladder';
+        if(walk(w,a,pitX,speed.haul,0))t.phase='up';
+        break;
+      case 'up':{
+        const danger=a.depth<=25&&(approachingTornado(w,pitX)||nearest(w.actors,pitX,hostile,51));
+        if(danger){
+          t.blockedBy=danger.kind;
+          a.action='Hiding below the entrance';
+          if(danger.group==='monster')danger.warned=w.tick+80;
+          a.move=false;
+          return;
+        }
+        delete t.blockedBy;
+        a.action='Climbing with iron ore';
+        climb(0,-1);
+        if(a.depth===0){
+          m.next=w.tick+265;
+          carry(w,a,'ore',a.cargo.amount,0,'mine');
+        }
+        break;
+      }
+    }
+  }
+  // After a rescue both people must reach the ladder before climbing out.
+  function leaveMine(w,a){
+    a.action='Returning to the ladder';
+    if(!walk(w,a,pitX,speed.home,0))return;
+    if(a.depth<=25&&approachingTornado(w,pitX)){a.action='Hiding below the entrance';return}
+    a.action='Climbing out of the mine';a.move=true;
+    a.depth=Math.max(0,a.depth-mining.ladderStep);
+    if(!a.depth)delete a.mineIndex;
+  }
+
+  return {newMine,restoreMine,tunnelIndex,mineTunnels,miningTask,startShift,mineWork,
+    leaveMine};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossMining;
+
+</script>
+<script>
 /* Animal behavior, roosts and quiet places shared with villagers. */
 const GlenmossWildlife = (() => {
   const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
@@ -3648,6 +3805,7 @@ const GlenmossWildlife = (() => {
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
@@ -3853,7 +4011,8 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
+    const wind=approachingTornado(w,a.x,75);
+    const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
@@ -4070,113 +4229,6 @@ const GlenmossActions = (() => {
   return {performTask};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossActions;
-
-</script>
-<script>
-/* A storm's path belongs to the world. The renderer, roof impacts and
-   visitor warnings can all sample it without making another random roll. */
-const GlenmossWeather=(()=>{
-  const {entry,clamp,season,ground,pick,rand,standing,cottagePercent}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
-
-  // Keep the underlying rain/snow rules for crops, shelter and embers.
-  function weatherName(w){
-    if(w.tornado)return 'Tornado';
-    if(!w.severe)return w.weather;
-    return w.weather==='Snow'?'Blizzard':'Hailstorm';
-  }
-  const news={
-    Snow:'Snow is settling on the rooftops.',Clear:'The skies cleared.',
-    Wind:'A strong breeze is scattering leaves.',Mist:'Mist is drifting in from the lake.',
-    Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.',
-    Hailstorm:'Hail is rattling against the rooftops.',Blizzard:'A blizzard is sweeping across the valley.'
-  };
-  function lift(w){
-    const {x}=tornadoAt(w.tornado,w.tick);
-    log(w,'The tornado lifted back into the clouds.','sky',{x});
-    delete w.tornado;
-  }
-  function changeWeather(w,weather,duration,severe=false){
-    if(w.tornado)lift(w);
-    if(severe)w.severe=true;
-    else delete w.severe;
-    w.weather=weather;w.changed=w.tick;w.forecast=w.tick+duration;
-  }
-  function forecast(w){
-    const next=pick(w,['Clear','Clear','Rain','Rain','Wind','Mist','Storm']);
-    let weather=next===w.weather?(next==='Clear'?'Wind':'Clear'):next;
-    const winter=season(w)==='Winter';
-    const severe=weather==='Storm'&&(winter||rand(w)<2/3);
-    if(winter&&(weather==='Rain'||weather==='Storm'))weather='Snow';
-    changeWeather(w,weather,Math.floor(180+rand(w)*370),severe);
-    log(w,news[weatherName(w)],'sky');
-    if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
-      const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
-      w.tornado={id:w.next++,start:w.tick,dir,duration,peak:76+Math.floor(rand(w)*43)};
-      w.nextTornado=w.tick+1800;
-      w.forecast=Math.max(w.forecast,w.tick+duration+25);
-      log(w,'A tornado is sweeping in from the '+(dir>0?'west.':'east.'),'sky',{x:-dir*entry});
-    }
-  }
-
-  const stride=5; // world pixels per simulation tick
-  function tornadoAt(storm,tick){
-    const age=clamp(tick-storm.start,0,storm.duration);
-    const edge=Math.min(age,storm.duration-age);
-    const reach=clamp(edge/20,0,1);
-    const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
-    return {x:storm.dir*(age*stride-entry),reach,power};
-  }
-  // A minute between direct weather hits on the same roof. Fires and
-  // monster attacks continue independently during this grace period.
-  const vulnerable=(w,h)=>standing(h)&&w.tick>=(h.nextWeatherHit||0);
-  function sweep(w){
-    const storm=w.tornado;
-    if(w.tick>=storm.start+storm.duration||w.weather!=='Storm')return lift(w);
-    const {x,reach,power}=tornadoAt(storm,w.tick);
-    if(reach<.75)return;
-    for(const h of w.houses){
-      // Test the segment travelled this tick, even at 10x or off camera.
-      const past=(x-h.x)*storm.dir;
-      if(past<0||past>=stride||!vulnerable(w,h))continue;
-      const damage=Math.round(power);
-      h.health=Math.max(0,h.health-(h.armor?damage/2:damage));
-      if(h.armor)h.armor--;
-      h.tiles=true;h.nextWeatherHit=w.tick+600;
-      w.fx.push({type:'shingles',x:h.x+(h.style%2?-17:18),y:ground(h.x)-51,t:w.tick,blue:h.style%2,dir:storm.dir});
-      if(!h.health)collapse(w,h,'A tornado');
-      else log(w,'The tornado tore shingles off cottage '+(h.style+1)+' · '+cottagePercent(h)+'% intact.','sky',h);
-    }
-  }
-  function lightning(w){
-    w.lightning=w.tick;
-    const roofs=w.tick>=(w.nextRoofStrike||0)?w.houses.filter(h=>vulnerable(w,h)):[];
-    const h=roofs.length&&rand(w)<.69?pick(w,roofs):null;
-    if(!h){
-      w.strikeX=pick(w,[-570,-407,-250,278,454,590]);
-      w.strikeY=ground(w.strikeX)-36;
-      return;
-    }
-    w.nextRoofStrike=w.tick+300;h.nextWeatherHit=w.tick+600;
-    w.strikeX=h.x+(h.style%2?7:-14);w.strikeY=ground(h.x)-68;
-    h.scorch=true;h.health=Math.max(0,h.health-9);
-    if(!h.health)collapse(w,h,'Lightning');
-    else if(h.health>5&&flammable(w,h)&&w.tick>=(w.nextFire||0)&&rand(w)<(h.armor ? .30 : .68)){
-      ignite(w,h);w.nextFire=w.tick+600;
-      log(w,'Lightning set the roof of cottage '+(h.style+1)+' on fire!','fire',h);
-    }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
-  }
-  function weatherTick(w){
-    if(w.tornado)sweep(w);
-    if(w.tick%10)return;
-    if(w.tick>=w.forecast)forecast(w);
-    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
-    burn(w);
-  }
-  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt};
-})();
-if(typeof module!=='undefined')module.exports=GlenmossWeather;
 
 </script>
 <script>
@@ -4921,6 +4973,7 @@ const GlenmossBehavior = (() => {
   const {aimCrossbow,planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {settle,leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
@@ -5093,7 +5146,9 @@ const GlenmossBehavior = (() => {
       if(a.task?.job==='rescue'&&helpUp(w,a))return;
       leaveMine(w,a);return;
     }
-    if(a.fear?.friendly){
+    const funnel=!a.depth&&approachingTornado(w,a.x);
+    if(!funnel&&a.fear?.kind==='tornado')a.fear=null;
+    if(!funnel&&a.fear?.friendly){
       if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
@@ -5104,7 +5159,7 @@ const GlenmossBehavior = (() => {
     checkFieldwork(w,a);
     if(a.agent&&!dutyHold(a))a.style=a.order?.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
-    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,funnel?villagerRunSpeed:speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
     const wasInside=a.inside;
     a.inside=false;
@@ -5121,8 +5176,9 @@ const GlenmossBehavior = (() => {
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
-    if(retreat&&!indoorOrder){
-      if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
+    if(!indoorOrder&&(funnel||retreat)){
+      const threat=funnel||(foe&&Math.abs(foe.x-a.x)<134?foe:null);
+      if(escapeDanger(w,a,threat,wasInside))return;
     }else a.fear=null;
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.

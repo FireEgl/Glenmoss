@@ -1,9 +1,10 @@
 /* A storm's path belongs to the world. The renderer, roof impacts and
    visitor warnings can all sample it without making another random roll. */
 const GlenmossWeather=(()=>{
-  const {entry,clamp,season,ground,pick,rand,standing,cottagePercent}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+  const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
 
   // Keep the underlying rain/snow rules for crops, shelter and embers.
   function weatherName(w){
@@ -45,13 +46,38 @@ const GlenmossWeather=(()=>{
     }
   }
 
-  const stride=5; // world pixels per simulation tick
+  const wind={kind:'tornado',group:'weather',stride:5,radius:12}; // pixels per tick and contact radius
   function tornadoAt(storm,tick){
     const age=clamp(tick-storm.start,0,storm.duration);
     const edge=Math.min(age,storm.duration-age);
     const reach=clamp(edge/20,0,1);
     const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
-    return {x:storm.dir*(age*stride-entry),reach,power};
+    return {x:storm.dir*(age*wind.stride-entry),reach,power};
+  }
+  // The warning travels ahead of the funnel. Let the trailing debris
+  // pass before someone steps out of a cottage or climbs out of the mine.
+  function approachingTornado(w,x,range=Infinity){
+    if(!w.tornado)return;
+    const {dir}=w.tornado,front=tornadoAt(w.tornado,w.tick).x;
+    const ahead=(x-front)*dir;
+    if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
+  }
+  function strikeActors(w,x,power){
+    // Keep the contact list on the storm itself. A runner may stay in
+    // the funnel for several ticks, even across a save and reload.
+    const hits=w.tornado.hits??=[];
+    for(const a of w.actors){
+      if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
+      if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
+      if(a.kind==='Trout'&&a.alt<0)continue;
+      // Check doors after the roof impact. A breach can expose people
+      // on this very tick, but the walls absorb part of the blow.
+      if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
+      hits.push(a.id);
+      const hit=Math.ceil(power/(a.group==='animal'||a.inside?40:20));
+      damage(w,a,hit,wind);
+      if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
+    }
   }
   // A minute between direct weather hits on the same roof. Fires and
   // monster attacks continue independently during this grace period.
@@ -64,7 +90,7 @@ const GlenmossWeather=(()=>{
     for(const h of w.houses){
       // Test the segment travelled this tick, even at 10x or off camera.
       const past=(x-h.x)*storm.dir;
-      if(past<0||past>=stride||!vulnerable(w,h))continue;
+      if(past<0||past>=wind.stride||!vulnerable(w,h))continue;
       const damage=Math.round(power);
       h.health=Math.max(0,h.health-(h.armor?damage/2:damage));
       if(h.armor)h.armor--;
@@ -73,6 +99,7 @@ const GlenmossWeather=(()=>{
       if(!h.health)collapse(w,h,'A tornado');
       else log(w,'The tornado tore shingles off cottage '+(h.style+1)+' · '+cottagePercent(h)+'% intact.','sky',h);
     }
+    if(reach===1)strikeActors(w,x,power);
   }
   function lightning(w){
     w.lightning=w.tick;
@@ -99,6 +126,6 @@ const GlenmossWeather=(()=>{
     if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
     burn(w);
   }
-  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt};
+  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,approachingTornado};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWeather;

@@ -2673,12 +2673,43 @@ function collectNotices(client){
 const notices=(messages,level)=>messages.filter(m=>m.logger==='glenmoss.alert'&&m.level===level).flatMap(m=>m.data.alerts);
 const warnings=messages=>notices(messages,'warning');
 
-test('a moving tornado warns a working visitor, reports a lost cottage and wakes a wait when it lifts',{timeout:5000},async t=>{
+test('a tornado interrupts a surface patrol, then the same order resumes once the funnel passes',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call,a}=await join('Robin');
+  const pending=call('select_duty',{duty:'guard',reason:'Watch the bridge'});
+  await until(()=>a.order?.clientWaiting);
+  const assignment=a.order;
+  w.weather='Storm';w.severe=true;w.nextRoofStrike=1000;
+  w.tornado={id:w.next++,start:w.tick,dir:1,duration:216,peak:82};
+  run(1);
+  const alert=await pending;
+  assert.equal(alert.outcome,'interrupted');
+  assert.match(alert.reason,/cover.*tornado/);
+  assert.equal(alert.assignment.id,'guard');
+  assert.ok(alert.alerts.some(b=>b.type==='tornado'));
+  assert.ok(a.sprinting);
+  run(107);
+  assert.ok(a.inside&&a.fear&&a.life===10);
+  assert.equal(a.dutyTicks,0);
+  assert.equal((await call('list_duties')).duties.find(d=>d.id==='guard').state,'waiting');
+  run(12);
+  assert.ok(!a.inside&&!a.fear&&a.dutyTicks>0);
+  assert.equal(a.order,assignment);
+  assert.equal(a.order.reason,'Watch the bridge');
+  run(230);
+  assert.equal(a.completedCycles.guard,1);
+});
+
+test('a moving tornado warns an underground visitor, reports a lost cottage and wakes a wait when it lifts',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {client,call,a}=await join('Linden');
   const messages=collectNotices(client);
+  a.x=v.pitX;
   const order=call('select_duty',{duty:'mine'});
   await until(()=>a.order?.clientWaiting);
+  run(2);
+  assert.ok(a.depth>0);
+  const start=w.tick;
   w.weather='Storm';w.severe=true;w.nextRoofStrike=1000;
   w.tornado={id:w.next++,start:w.tick,dir:1,duration:216,peak:110};
   run(1);
@@ -2687,7 +2718,7 @@ test('a moving tornado warns a working visitor, reports a lost cottage and wakes
   assert.equal(warned.assignment.id,'mine');
   assert.equal(warned.clock.weather,'Tornado');
   assert.match(warned.reason,/tornado.*east/);
-  assert.deepEqual(warned.alerts,[{type:'tornado',tick:1,x:-675,direction:'east'}]);
+  assert.deepEqual(warned.alerts,[{type:'tornado',tick:start+1,x:-675,direction:'east'}]);
   run(107);
   const impact=await call('get_status');
   assert.ok(impact.alerts.some(alert=>alert.type==='cottage_destroyed'&&alert.cottage===1));
@@ -2699,10 +2730,10 @@ test('a moving tornado warns a working visitor, reports a lost cottage and wakes
   run(8);
   const clear=await waiting;
   assert.equal(clear.clock.weather,'Hailstorm');
-  assert.deepEqual(clear.recentAlerts,[{type:'tornado_lifted',tick:216}]);
+  assert.deepEqual(clear.recentAlerts,[{type:'tornado_lifted',tick:start+216}]);
   assert.equal((await call('get_status')).recentAlerts,undefined);
   await until(()=>notices(messages,'info').some(e=>e.type==='tornado_lifted'));
-  assert.deepEqual(warnings(messages).filter(e=>e.type==='tornado').map(e=>e.tick),[1,101,201]);
+  assert.deepEqual(warnings(messages).filter(e=>e.type==='tornado').map(e=>e.tick-start),[1,101,201]);
 });
 
 test('say requires a living visitor and accepts only a public line from its own session',async t=>{

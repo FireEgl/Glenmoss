@@ -85,7 +85,7 @@ const GlenmossOrders = (() => {
     if(a.fear?.mode==='cower'&&dutyHold(a,duty))return 'Cowering from a '+a.fear.kind+'.';
     if(duty!=='eat_supper')return;
     if(a.task?.blockedBy)return 'Cannot reach supper. A '+a.task.blockedBy+' is blocking the mine entrance.';
-    if(!a.fear||a.fear.friendly)return;
+    if(!a.fear||a.fear.friendly||a.fear.kind==='tornado')return;
     if(!a.inside||!w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))
       return 'Cannot reach supper while under attack by a '+a.fear.kind+'.';
     if(!mealAvailable(w))return 'Hiding from a '+a.fear.kind+'. No food is available for supper.';

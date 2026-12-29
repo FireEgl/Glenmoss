@@ -49,7 +49,7 @@ const GlenmossCombat = (() => {
       a.action='Under attack';
     }
     if(a.life>0){
-      if(exhausted(a)&&attacker.group==='monster'){
+      if(exhausted(a)){
         // A blow interrupts sleep, but never resets the rescue deadline.
         a.rest=0;a.action=woundStatus(a);
       }
@@ -88,10 +88,11 @@ const GlenmossCombat = (() => {
     }
     if(a.group==='person'){
       knockDown(w,a,'wounds');
-      a.struckBy=shot?attacker.kind+'’s bolt':attacker.kind;
+      const weather=attacker.group==='weather';
+      a.struckBy=shot?attacker.kind+'’s bolt':weather?'a '+attacker.kind:attacker.kind;
       if(attacker.group==='monster')a.woundedBy=attacker.id;
       memory(w,a,'Struck down by '+(shot?attacker.kind+'’s bolt':'a '+attacker.kind.toLowerCase())+'.','shield');
-      if(!stray)log(w,attacker.kind+' struck down '+a.kind+'.','shield',a);
+      if(!stray)log(w,(weather?'The ':'')+attacker.kind+' struck down '+a.kind+'.',weather?'sky':'shield',a);
       return;
     }
     a.dead=true;

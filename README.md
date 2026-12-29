@@ -291,7 +291,7 @@ During a monster attack, tired villagers and MCP visitors can sleep inside a saf
 
 While walking to a safe cottage to sleep, residents and visitors can reach the door even if their rest meter runs out. The meter shows the energy they can spend on other work. It starts to refill only when they sleep. Attacks can still wound a walker. Anyone who reaches 100% hunger during the walk without a ration must eat on arrival or collapse. Residents can eat from stores at the door. Visitors still need to order supper before setting out hungry.
 
-A villager who collapses from exhaustion, starvation or combat wounds drops their load. All three start a **99-second rescue timer** in simulation time. Select the alert below the clock to follow them. A pulsing heart and a shrinking bar show the remaining time. If the countdown expires, the villager dies.
+A villager who collapses from exhaustion, starvation or wounds drops their load. All three start a **99-second rescue timer** in simulation time. Select the alert below the clock to follow them. A pulsing heart and a shrinking bar show the remaining time. If the countdown expires, the villager dies.
 
 Exhausted residents and visitors fall asleep where they collapse and keep their current health. After **18 uninterrupted seconds** they wake with a quarter of their rest bar, enough for 120 seconds awake at 1×. Monsters can hit them while they sleep. Each hit costs health and restarts the nap. Hunger keeps rising. If they reach zero health or starve, a new 99-second countdown starts and they need another villager to get back up.
 
@@ -302,6 +302,10 @@ Residents finish their trip to supper before starting a lantern round. A village
 **Severe weather.** Thunderstorms can bring hail and more frequent lightning. In winter, blizzards drive snow across the valley and residents seek shelter. Regular wind still turns the mill and carries embers. Only a tornado deals direct wind damage to cottages.
 
 **Tornadoes** enter from the east or west during some hailstorms. Select the alert below the clock to follow the funnel, or let the roaming camera track it. Watch for the cloud to lower, debris to start circling and the wind to grow louder as it approaches. The Weather slider controls the wind. A tornado lasts 16–27 seconds at 1× and can lift before reaching the far side of the valley. The sky clock can be locked while storms keep moving.
+
+**Taking cover.** At 1× the funnel reaches the first outer cottage site about 3–4 seconds after it appears and the middle of the bridge after 14 seconds. Everyone in its path, including rangers and MCP visitors, immediately tries to sprint to a safe cottage. They avoid routes blocked by monsters and skip a door if running toward the tornado would put them in its path. With no way inside they run ahead of the funnel or brace if trapped. Miners can work underground and wait below the entrance until the debris passes.
+
+The funnel can hit each exposed villager once for **1–6 HP** depending on its strength. A safe cottage protects everyone inside. If its walls give way, occupants can take a reduced hit of **1–3 HP** and seek another cottage. Anyone reduced to zero HP needs rescuing. Animals flee when the funnel gets close and can lose **1–3 HP** or die. Trout are safe underwater.
 
 Each standing roof the tornado crosses can take one hit. The funnel is strongest near the middle of its journey. It can tear off shingles or flatten a cottage completely. An iron brace absorbs half the impact and is spent. Villagers can repair damaged roofs and rebuild ruins.
 

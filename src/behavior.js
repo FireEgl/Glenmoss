@@ -14,6 +14,7 @@ const GlenmossBehavior = (() => {
   const {aimCrossbow,planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {settle,leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
@@ -186,7 +187,9 @@ const GlenmossBehavior = (() => {
       if(a.task?.job==='rescue'&&helpUp(w,a))return;
       leaveMine(w,a);return;
     }
-    if(a.fear?.friendly){
+    const funnel=!a.depth&&approachingTornado(w,a.x);
+    if(!funnel&&a.fear?.kind==='tornado')a.fear=null;
+    if(!funnel&&a.fear?.friendly){
       if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
@@ -197,7 +200,7 @@ const GlenmossBehavior = (() => {
     checkFieldwork(w,a);
     if(a.agent&&!dutyHold(a))a.style=a.order?.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
-    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,funnel?villagerRunSpeed:speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
     const wasInside=a.inside;
     a.inside=false;
@@ -214,8 +217,9 @@ const GlenmossBehavior = (() => {
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
-    if(retreat&&!indoorOrder){
-      if(escapeDanger(w,a,foe&&Math.abs(foe.x-a.x)<134?foe:null,wasInside))return;
+    if(!indoorOrder&&(funnel||retreat)){
+      const threat=funnel||(foe&&Math.abs(foe.x-a.x)<134?foe:null);
+      if(escapeDanger(w,a,threat,wasInside))return;
     }else a.fear=null;
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.

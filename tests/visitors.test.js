@@ -185,6 +185,7 @@ test('a frost before the first tick is remembered through thaw but never carried
   const first=observeOrder(w,a);
   const background=observeOrder(w,a,true);
   v.setSeasonMode(w,'north',new Date('2030-01-10'));
+  w.nextTornado=150; // Isolate the frost retry from a second interruption at thaw.
   v.setSeasonMode(w,'north',new Date('2030-05-10'));
   assert.equal(a.task,null);
   assert.equal(a.order,undefined);

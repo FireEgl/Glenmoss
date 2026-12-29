@@ -5,6 +5,7 @@ const GlenmossWildlife = (() => {
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+  const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
@@ -210,7 +211,8 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
+    const wind=approachingTornado(w,a.x,75);
+    const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;

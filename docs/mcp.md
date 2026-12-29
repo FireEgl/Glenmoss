@@ -202,7 +202,9 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 {"type":"cottage_attack","cottage":2,"monster":"Dire wolf","monsterId":85,"x":125,"intactPercent":100,"yourShelter":true,"tick":1730}
 ```
 
-**Severe weather.** The `clock.weather` field can report `Hailstorm`, `Blizzard` or `Tornado`. A `tornado` alert includes the funnel’s current `x` and its direction of travel, `east` or `west`. A warning can return a duty wait early while the visitor continues the order. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes an idle status wait.
+**Severe weather.** The `clock.weather` field can report `Hailstorm`, `Blizzard` or `Tornado`. A `tornado` alert includes the funnel’s current `x` and its direction of travel, `east` or `west`. At 1× it moves 50 world pixels per second. The first warning comes at the valley edge, about 3–4 seconds before the funnel reaches the outermost cottage site. At 10× that takes less than half a second.
+
+Visitors in its path automatically seek shelter, including during `guard`. A duty wait interrupted by taking cover returns `interrupted` with a reason. The assignment stays in place and resumes once the funnel passes if the work is still available. A visitor can sleep or eat inside and mine underground. If work continues, the alert can still wake a wait with `in_progress`. A miner about to surface waits below the entrance. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes an idle status wait.
 
 Ongoing warnings repeat every **10 simulation seconds** with current readings. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
 

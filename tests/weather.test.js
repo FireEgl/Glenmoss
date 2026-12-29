@@ -2,12 +2,13 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {yearTicks}=require('../src/work');
 const {weatherTick,forecast}=require('../src/weather');
 
-function valley(){
+function valley(keep=()=>false){
   const w=v.create(11);
   v.setTimeLock(w,true);
-  w.actors=[];w.nextRoofStrike=10000;w.forecast=10000;
+  w.actors=w.actors.filter(keep);w.nextRoofStrike=10000;w.forecast=10000;
   return w;
 }
 function sweep(w,dir=1){
@@ -109,4 +110,122 @@ test('a roof gets a full minute of protection after a tornado and winter ends a 
   v.setSeasonMode(w,'north',new Date(2026,0,1));
   assert.equal(v.weatherName(w),'Snow');
   assert.ok(!w.tornado&&!w.severe);
+});
+
+test('workers, rangers, children and idle visitors sprint indoors on the warning and remain safe',()=>{
+  for(const dir of [-1,1]){
+    const w=valley(a=>a.role);
+    const guest=v.joinVillage(w,'Hazel');
+    delete guest.travel;
+    const people=w.actors.slice();
+    const child=people[1];
+    child.birthday=-9*yearTicks;child.age=9;
+    for(const p of people)p.x=-85;
+    const h=w.houses[0];
+    h.armor=1;
+    sweep(w,dir);
+    v.tick(w);
+    for(const p of people){
+      assert.ok(p.move&&p.sprinting&&p.x<-85&&!p.inside);
+      assert.equal(p.goal,h.x);
+      assert.equal(p.fear.kind,'tornado');
+    }
+    run(w,20);
+    for(const p of people)assert.ok(p.inside&&Math.abs(p.x-h.x)<=3);
+    run(w,Math.ceil((v.entry+dir*h.x)/5)-w.tick);
+    assert.ok(h.tiles&&v.safeHome(h));
+    for(const p of people)assert.ok(p.inside&&p.life===10&&!p.hurt);
+    run(w,10);
+    for(const p of people)assert.ok(!p.fear);
+    assert.equal(guest.dutyTicks,0);
+  }
+});
+
+test('a runner skips the closer door when the tornado would beat them there',()=>{
+  const w=valley(a=>a.role==='Ranger'),a=w.actors[0];
+  w.houses[1].build=10;
+  a.x=-76;
+  sweep(w);
+  w.tick=103; // The funnel is 17 pixels west of the first door.
+  v.tick(w);
+  assert.equal(a.goal,w.houses[1].x);
+  assert.ok(a.sprinting&&a.dir===1);
+  run(w,58);
+  assert.ok(a.inside&&a.life===10);
+});
+
+test('one contact per pass survives a reload for exposed people and wildlife, with swimming fish protected',()=>{
+  const w=valley(a=>['Sheep','Trout','Hen'].includes(a.kind));
+  const guest=v.joinVillage(w,'Brook');
+  delete guest.travel;
+  const hen=w.actors.find(a=>a.kind==='Hen'),sheep=w.actors.find(a=>a.kind==='Sheep');
+  hen.life=1;
+  for(const h of w.houses)h.build=0;
+  for(const a of w.actors)a.x=0;
+  for(const fish of w.actors.filter(a=>a.kind==='Trout'))fish.alt=-18;
+  sweep(w);
+  w.tick=135; // Midstream at tick 136.
+  v.tick(w);
+  assert.equal(guest.hurt,w.tick);
+  assert.ok(guest.life<10&&guest.life>0);
+  assert.ok(sheep.life<3&&sheep.life>0&&sheep.flight);
+  assert.ok(hen.dead);
+  assert.equal(w.stats.losses,1);
+  assert.equal(w.stats.hunts,0);
+  const loss=w.daily.rows[guest.id].hpLost;
+  assert.ok(loss>0);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    run(world,12);
+    assert.equal(world.daily.rows[guest.id].hpLost,loss);
+    assert.equal(world.actors.find(a=>a.id===sheep.id).life,1);
+    for(const fish of world.actors.filter(a=>a.kind==='Trout'))assert.equal(fish.life,3);
+  }
+  assert.deepEqual(w,copy);
+});
+
+test('a flattened refuge absorbs half a hit and its occupants run for another safe cottage',()=>{
+  const w=valley(a=>a.role==='Farmer'),p=w.actors[0];
+  const [west,east]=w.houses;
+  east.build=10;p.x=west.x;p.inside=true;
+  sweep(w);
+  w.tornado.peak=112;
+  run(w,107);
+  assert.ok(p.inside&&p.life===10);
+  v.tick(w);
+  assert.ok(west.collapsed&&!p.inside&&p.sprinting);
+  assert.equal(w.daily.rows[p.id].hpLost,3);
+  assert.equal(p.goal,east.x);
+  run(w,20);
+  assert.equal(w.daily.rows[p.id].hpLost,3);
+});
+
+test('a tornado wound starts the normal rescue clock and a sheltered helper comes after the debris passes',()=>{
+  const w=valley(a=>a.role&&a.role!=='Ranger');
+  const [patient,helper]=w.actors;
+  patient.x=helper.x=w.houses[0].x;patient.life=1;helper.inside=true;
+  sweep(w);w.tick=107;
+  v.tick(w);
+  assert.equal(patient.down,v.woundTicks);
+  assert.equal(patient.struckBy,'a tornado');
+  assert.equal(w.stats.injuries,1);
+  assert.ok(helper.inside&&helper.fear);
+  run(w,50);
+  assert.ok(!patient.down&&patient.life>0);
+  assert.equal(w.stats.rescues,1);
+});
+
+test('a miner waits below the entrance until the funnel passes and brings the same ore back up',()=>{
+  const w=valley(a=>a.role==='Carpenter'),miner=w.actors[0];
+  Object.assign(miner,{x:v.pitX,depth:12,task:{job:'mine',phase:'up',index:0},load:'ore',cargo:{amount:3,grain:0}});
+  sweep(w);w.tick=119;
+  run(w,12);
+  assert.equal(miner.depth,12);
+  assert.equal(miner.task.blockedBy,'tornado');
+  assert.equal(miner.life,10);
+  run(w,15);
+  assert.ok(!miner.depth&&miner.cargo.amount===3);
+  run(w,60);
+  assert.equal(w.mine.delivered,3);
+  assert.ok(!miner.cargo);
 });
