@@ -22,7 +22,7 @@ const GlenmossActions = (() => {
     }
     if(t.job==='relight'){lampRound(w,a,wasInside,home);return}
     if(t.job==='stroll'){
-      if(walk(a,t.x,speed.leisure,4)){
+      if(walk(w,a,t.x,speed.leisure,4)){
         a.action=t.rest;a.wait=6+(w.tick+a.id)%8;a.task=null;
       }
       return;
@@ -36,7 +36,7 @@ const GlenmossActions = (() => {
       return;
     }
     const rule=byJob[t.job];
-    if(!walk(a,t.x,Work.workSpeed(guard?speed.guard:speed.walk,a.hunger),rule?.reach??3)){
+    if(!walk(w,a,t.x,Work.workSpeed(guard?speed.guard:speed.walk,a.hunger),rule?.reach??3)){
       if(rule?.approach)a.action=rule.approach;
       return;
     }
@@ -121,7 +121,7 @@ const GlenmossActions = (() => {
         if(!growing(b))a.action='Checking the harvest';
         break;
     }
-    a.wait=.32;
+    a.wait=Work.workPause;
   }
 
   return {performTask};

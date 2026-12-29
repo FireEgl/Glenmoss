@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {paceFactor}=require('../src/motion');
 const {yearTicks}=require('../src/work');
 const backup=require('../src/backup');
 const makeMonster=require('./monster');
@@ -140,11 +141,15 @@ test('death indoors leaves no body outdoors and a sheltered villager cannot see 
 test('villagers walk at full pace through 30, then one percentage point slower per year to age 80',()=>{
   for(let age=18;age<=88;age++){
     const w=v.create(1),p=w.actors[0];
-    p.age=age;p.x=0;w.actors=[p];
+    p.age=age;p.x=80;w.actors=[p];
     p.task={job:'watch',x:130,label:'Keeping watch'};
+    // Measure steady walking on level ground after the starting steps.
+    run(w,4);
+    const before=p.x;
     v.tick(w);
     const percent=age<=30?100:age>=80?50:130-age;
-    assert.ok(Math.abs(p.x-1.9*percent/100)<1e-9,'Age '+age);
+    const full=1.9*paceFactor(p.id);
+    assert.ok(Math.abs(p.x-before-full*percent/100)<1e-9,'Age '+age);
   }
 });
 

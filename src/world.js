@@ -1,6 +1,7 @@
 /* Glenmoss — world creation, save compatibility, the fixed-step loop and public API. */
 const Glenmoss = (() => {
   const {aiming,doingDuty}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {finishMove,footLength}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,visitorAge,walkingPace,workTicks,dutyJobs,restMax,restLoss}=Work;
   const {hour,edge,valleyWidth,entry,clamp,time,day,dark,wet,season,farmPlots,rand,ground,
@@ -217,9 +218,10 @@ const Glenmoss = (() => {
     for(const a of w.actors){
       if(a.dead||a.enteredAt===w.tick)continue;
       if(a.born&&w.tick-a.born>760)delete a.born;
+      const startX=a.x,startDepth=a.depth||0;
       a.wait-=step;a.cd-=step;a.hidden=false;
       if(a.group==='person'){
-        if(exhausted(a)){recoverFromExhaustion(w,a);continue}
+        if(exhausted(a)){recoverFromExhaustion(w,a);finishMove(a,startX,startDepth);continue}
         if(a.bedWalk&&!w.houses.some(safeHome))endBedWalk(a);
         if(!a.down&&!collapseFromNeeds(w,a))a.hunger=Work.hungerAfter(a.hunger);
         // The worker renews the walking allowance only for another step
@@ -240,6 +242,7 @@ const Glenmoss = (() => {
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().
         if(!a.bed&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
       }
+      finishMove(a,startX,startDepth);
     }
     w.actors=w.actors.filter(a=>!a.dead);
     if(w.actors.some(p=>p.agent))reviewVisitorOrders(w);
@@ -249,7 +252,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
     tickListeners.get(w)?.forEach(listener=>listener());
   }
-  return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
+  return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     aiming,restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};

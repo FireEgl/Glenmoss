@@ -527,6 +527,27 @@ test('footsteps, ladder rungs, ore and doors follow movement without replaying g
   assert.equal(panners.length,5);
 });
 
+test('footfalls follow the same fractional steps as the sprite across pace changes and pauses',()=>{
+  const {audio,ctx,panners}=recorder();
+  audio.setVolumes(0,.6,0,0);
+  const a={id:5,group:'person',move:true,x:0,steps:.9};
+  const w={tick:0,speed:1,fx:[],actors:[a]};
+  function advance(x,steps,move=true){
+    ctx.currentTime+=.2;w.tick++;
+    Object.assign(a,{x,steps,move});
+    audio.step(w,0,200);
+  }
+  advance(0,.9);
+  advance(1,1.05);
+  assert.equal(panners.length,1);
+  advance(5,1.55);
+  advance(5,1.55,false);
+  advance(8,1.98);
+  assert.equal(panners.length,1);
+  advance(9,2.14);
+  assert.equal(panners.length,2);
+});
+
 test('steps on different surfaces use soft noise while wall strikes keep their impact',()=>{
   const {audio,ctx,sources,times}=recorder();
   const a={id:1,group:'person',move:true,x:0};

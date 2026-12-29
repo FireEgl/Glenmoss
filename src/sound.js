@@ -761,9 +761,11 @@ function createGlenmossAudio(onFallback=()=>{}){
     const distance=prev?Math.hypot(a.x-prev.x,depth-prev.depth):0;
     const moving=a.move&&!a.resting&&!a.inside&&!a.down&&distance>0&&distance<7;
     const ladder=depth&&a.x===Glenmoss.pitX;
-    const stride=ladder?6:person?7:a.kind==='Stone brute'?10:8;
-    const travelled=moving?prev.travelled+distance:0;
-    motion.set(a.id,{x:a.x,depth,inside:!!a.inside,load:a.load,travelled:travelled%stride});
+    // Use the painter's step counter, including the partial step across a
+    // turn or speed change. Older snapshots may only have coordinates.
+    const steps=a.steps??(moving?prev.steps+distance/Glenmoss.footLength(a,ladder):0);
+    const contact=moving&&Math.floor(steps)>Math.floor(prev.steps);
+    motion.set(a.id,{x:a.x,depth,inside:!!a.inside,load:a.load,steps});
     if(person&&prev){
       if(!!a.inside!==prev.inside&&ready('door',t,.24))emit('door',a.x,.82);
       if(prev.load&&!a.load&&!a.down)emit(prev.load==='ore'?'ore':'unload',a.x);
@@ -782,10 +784,9 @@ function createGlenmossAudio(onFallback=()=>{}){
       }else if(k==='Bluebird'||k==='Butterfly'){
         if(ready('flight',t,1.6+Math.random()))wild(k==='Bluebird'?'wings':k,a.x,.7);
       }else if(k==='Frog'||k==='Rabbit'){
-        const landing=Math.floor((w.tick*.6+a.id)/Math.PI);
-        if(landing!==Math.floor(((w.tick-1)*.6+a.id)/Math.PI)&&ready('hop',t,.69))
+        if(contact&&ready('hop',t,.69))
           foot(k==='Frog'?'mud':'hop',a.x,.58);
-      }else if(travelled>=stride&&ready('paws',t,a.flight?.21:.53)){
+      }else if(contact&&ready('paws',t,a.flight?.21:.53)){
         foot(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
       }
       return;
@@ -794,7 +795,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(a.kind==='Nightwing'&&ready('nightwing',t,.55))emit('wings',a.x,1.25);
       return;
     }
-    if(travelled<stride||!ready('foot',t,.14))return;
+    if(!contact||!ready('foot',t,.14))return;
     const ground=ladder?'ladder':depth?'stone':a.x>=-18&&a.x<=50?'plank':
       w.snow>.12?'snow':Glenmoss.wet(w)?'mud':'boots';
     const weight=person?(a.age<13?.54:a.fear?1:.76):a.kind==='Stone brute'?1.65:.97;

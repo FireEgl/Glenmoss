@@ -119,7 +119,7 @@ const GlenmossMining = (() => {
     switch(t.phase){
       case 'approach':
         a.action=t.label;
-        if(walk(a,pitX,speed.toMine,0)){
+        if(walk(w,a,pitX,speed.toMine,0)){
           a.depth=0;t.phase='down';
           log(w,a.kind+' started a shift in the '+tunnelNames[t.index]+' tunnel.','mine',a);
         }
@@ -131,7 +131,7 @@ const GlenmossMining = (() => {
         break;
       case 'tunnel':
         a.action='Walking to the ore face';
-        if(walk(a,pitX+d.offset,speed.tunnel,0)){
+        if(walk(w,a,pitX+d.offset,speed.tunnel,0)){
           t.phase='extract';t.work=0;
         }
         break;
@@ -145,7 +145,7 @@ const GlenmossMining = (() => {
         break;
       case 'return':
         a.action='Hauling ore to the ladder';
-        if(walk(a,pitX,speed.haul,0))t.phase='up';
+        if(walk(w,a,pitX,speed.haul,0))t.phase='up';
         break;
       case 'up':{
         const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
@@ -168,9 +168,9 @@ const GlenmossMining = (() => {
     }
   }
   // After a rescue both people must reach the ladder before climbing out.
-  function leaveMine(a){
+  function leaveMine(w,a){
     a.action='Returning to the ladder';
-    if(!walk(a,pitX,speed.home,0))return;
+    if(!walk(w,a,pitX,speed.home,0))return;
     a.action='Climbing out of the mine';a.move=true;
     a.depth=Math.max(0,a.depth-mining.ladderStep);
     if(!a.depth)delete a.mineIndex;

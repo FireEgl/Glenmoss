@@ -2,7 +2,7 @@
 const GlenmossCombat = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,restMax}=Work;
-  const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,
+  const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -159,7 +159,7 @@ const GlenmossCombat = (() => {
     if(Math.abs(dx)>crossbowRange||a.closingOn===target.id&&Math.abs(dx)>crossbowRange-16&&
         !(ready&&a.cd<=0)){
       a.closingOn=target.id;
-      walk(a,target.x,pace,0);
+      walk(w,a,target.x,pace,0);
       if(defending)a.action='Running into range';
       return false;
     }
@@ -173,7 +173,7 @@ const GlenmossCombat = (() => {
       const aim=sightBolt(w,a,target,centre)||sightBolt(w,a,target,centre-height*.28)||
         sightBolt(w,a,target,centre+height*.25);
       if(!aim){
-        walk(a,target.x,pace,0);
+        walk(w,a,target.x,pace,0);
         if(!defending)a.activityCode='reposition';
         a.action='Seeking a clear shot';
         return false;
@@ -198,11 +198,12 @@ const GlenmossCombat = (() => {
     return {x:shot.x+dx*f+extra*Math.cos(angle),y:shot.y+dy*f-bend*f*(1-f)+extra*Math.sin(angle),angle};
   }
   // Use the same altitude, hops and roosting pose for collision and drawing.
-  function actorY(a,t){
-    if(a.depth>0)return Math.round(a.depth);
-    const k=a.kind,y=(k==='Trout'?0:ground(a.x))-a.alt;
-    if(a.resting)return Math.round(y);
-    const hop=a.move?Math.abs(Math.sin(t*6+a.id))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
+  function actorY(a,t,position){
+    if(a.depth>0)return Math.round(position?.depth??a.depth);
+    const k=a.kind,y=(k==='Trout'?0:ground(position?.x??a.x))-(position?.alt??a.alt);
+    if(a.resting||a.group==='person')return Math.round(y);
+    const steps=position?.steps??a.steps??0;
+    const hop=a.move?Math.abs(Math.sin(Math.PI*steps))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
     return Math.round(y-hop-(a.alt?Math.sin(t*2+a.id)*2:0));
   }
   // The painter and the listener follow the same sign. Give a fresh hit
@@ -386,7 +387,7 @@ const GlenmossCombat = (() => {
     if(a.returnAt===undefined){
       const speed=a.kind==='Stone brute'?24:Math.max(32,v*2.2);
       a.action='Retreating '+(a.retreat<0?'west':'east');
-      if(!walk(a,a.refuge,speed,0))return true;
+      if(!walk(w,a,a.refuge,speed,0))return true;
       a.returnAt=w.tick+retreatTicks;
     }
     if(w.tick<a.returnAt){
@@ -407,7 +408,7 @@ const GlenmossCombat = (() => {
       const distance=range*(.7+.3*rand(w));
       a.patrol=clamp(a.x+side*distance,60-edge,edge-60);
     }
-    if(walk(a,a.patrol,v)){
+    if(walk(w,a,a.patrol,v)){
       delete a.patrol;a.wait=rand(w)*1.5;
     }
   }
@@ -433,7 +434,7 @@ const GlenmossCombat = (() => {
       a.action=attacker?'Fighting back against '+attacker.kind:
         person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
       const pace=attacker?Math.max(32,v*2):person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
-      const close=walk(a,prey.x,pace,12);
+      const close=pursue(w,a,prey,pace,12);
       a.dir=Math.sign(prey.x-a.x)||a.dir;
       if(fly){
         const goal=prey.alt+Math.min(fly,4+Math.abs(prey.x-a.x)*.44);
@@ -451,7 +452,7 @@ const GlenmossCombat = (() => {
       const c=nearest(w.crops,a.x,c=>c.growth>.48,64);
       if(c){
         a.action='Eating '+c.type.toLowerCase();
-        if(walk(a,c.x,v,4)&&a.cd<=0){
+        if(walk(w,a,c.x,v,4)&&a.cd<=0){
           c.growth=.07;effect(w,a,'leaf',14,'crunch');a.cd=3.8;a.swing=w.tick;
           feedMonster(w,a);
           log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
@@ -464,7 +465,7 @@ const GlenmossCombat = (() => {
       a.action='Closing in on cottage '+(h.style+1);
       // Raiders cover open country briskly, slowing near their target.
       const pace=Math.abs(a.x-h.x)>48?Math.max(v,25):v;
-      if(walk(a,h.x+side*31,pace,1)){
+      if(walk(w,a,h.x+side*31,pace,1)){
         a.action='Attacking cottage '+(h.style+1);a.dir=-side;
         if(fly)a.alt=Math.min(10,fly);
         if(a.cd<=0)attackWall(w,a,h,side);
@@ -493,7 +494,7 @@ const GlenmossCombat = (() => {
   }
   function patrol(w,a){
     const r=a.route;
-    if(!walk(a,r.x,Work.workSpeed(r.pace,a.hunger)))return;
+    if(!walk(w,a,r.x,Work.workSpeed(r.pace,a.hunger)))return;
     completed(w,a,'guard');
     const end=Math.abs(a.x-r.end)<=1;
     if(end){

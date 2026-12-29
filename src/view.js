@@ -114,7 +114,7 @@
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let syncTimer,visitorPlayback=false,syncInterval=4000;
   const drawnX=a=>Paint.actorX(a,pos.get(a.id));
-  const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t);
+  const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t,pos.get(a.id));
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
   const people=()=>w.actors.filter(a=>a.group==='person');
@@ -1410,13 +1410,12 @@
       baseline+=delta*(1-Math.exp(-dt*7));dirty=true;
     }
     if(dirty&&cameraReady){
-      const blend=w.paused?1:1-Math.exp(-dt*21);
+      const interval=visitorPlayback?syncInterval*w.speed/1000:Glenmoss.step;
+      const blend=w.paused?1:Math.min(1,fraction/interval);
       if(pos.size>120)pos.clear();
       for(const a of w.actors){
-        const p=pos.get(a.id)??{x:a.x,depth:a.depth||0};
-        p.x=!a.agent&&Math.abs(p.x-a.x)>30?a.x:p.x+(a.x-p.x)*blend;
-        p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
-        pos.set(a.id,p);
+        const p=pos.get(a.id)??{};
+        pos.set(a.id,GlenmossFrames.interpolate(p,a,w.tick,blend,visitorPlayback));
       }
       // Resizing clears the canvas. Keep the previous frame intact through
       // skipped refreshes and apply only the last requested size at draw time.

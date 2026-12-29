@@ -1,6 +1,6 @@
 /* Lantern fuel, monster pressure and lighting rounds. */
 const GlenmossLanterns = (() => {
-  const {step,speed,workTicks}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,speed,workTicks,travelTicks}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,secondsPerTick,time,dawn,nightfall,dark,rand,nearest,ground,safeHome,
     cottagePressure,walk,hostile,scorched}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -122,7 +122,7 @@ const GlenmossLanterns = (() => {
       t=lampTask(w,a,l=>onRoute(l)&&clear(l));
       if(!t)return false;
       const workPerHour=w.localClock?3600*w.speed:hour;
-      if(!w.timeLock&&time(w)<dawn&&Math.abs(t.x-a.x)/speed.lantern+workTicks.relight*step>(dawn-time(w))*workPerHour)return false;
+      if(!w.timeLock&&time(w)<dawn&&(travelTicks(w,a,a.x,t.x,speed.lantern)+workTicks.relight)*step>(dawn-time(w))*workPerHour)return false;
       a.task=t;
     }
     const l=lanterns(w).find(l=>l.id===t.id);
@@ -131,7 +131,7 @@ const GlenmossLanterns = (() => {
       return false;
     }
     a.action=t.label;
-    if(!walk(a,t.x,speed.lantern,0))return true;
+    if(!walk(w,a,t.x,speed.lantern,0))return true;
     a.dir=t.dir;t.work++;
     a.action='Relighting '+l.name.toLowerCase();
     t.lift=ground(a.x)-l.y;

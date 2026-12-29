@@ -226,7 +226,7 @@ const GlenmossFamilies = (() => {
     if(i<0)return false;
     const side=i%2?1:-1,x=f.x+side*(16+16*Math.floor(i/2));
     a.task=a.agent?{job:'funeral',x,label:funeralWalk(f)}:null;a.wait=0;
-    if(walk(a,x,speed.procession,1)){
+    if(walk(w,a,x,speed.procession,1)){
       a.dir=-side;a.vigil=f.id;
       a.action='Mourning '+f.name;
     }else{
@@ -325,7 +325,7 @@ const GlenmossFamilies = (() => {
     if(!mate)return false;
     a.task=null;a.wait=0;
     const side=i===0?1:-1;
-    if(walk(a,c.x-side*8,23,2)){
+    if(walk(w,a,c.x-side*8,23,2)){
       a.dir=side;
       a.action=(c.wed?'Celebrating with ':'Waiting for ')+mate.kind;
       if(c.wed&&(w.tick-c.wed)%20===12)effect(w,a,'heart',27);
@@ -393,7 +393,7 @@ const GlenmossFamilies = (() => {
     const meal=a.hunger>60&&mealAvailable(w);
     if(meal&&!house){
       a.action='Going to the mill for supper';
-      if(walk(a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
+      if(walk(w,a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
       return;
     }
     if(house&&(a.age<2||dark(w)||wet(w)||meal)){
@@ -415,7 +415,7 @@ const GlenmossFamilies = (() => {
     const goal=visit?parent.x-parent.dir*13:center+Math.sin(Math.floor(w.tick/72)+a.id)*42;
     // Follow a moving parent in stride. At a stop, give them room to shift
     // their feet without switching between a walk and a lesson every tick.
-    const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,visit?(parent.move?0:a.move?3:10):5);
+    const arrived=walk(w,a,goal,a.age<2?10:a.age<13?16:20,visit?(parent.move?0:a.move?3:10):5);
     if(visit&&parent.move){
       a.action='Following '+parent.kind;
       return;

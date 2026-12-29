@@ -1051,6 +1051,8 @@ test('a resident and an equally old visitor follow the same nest claim, pickup a
     const w=v.create(11),p=w.actors.find(p=>p.role==='Farmer');
     v.setTimeLock(w,true);
     w.actors=[];
+    // Match identity as well as age to compare the same personal pace.
+    if(!visitor)p.id=w.next++;
     const a=visitor?v.joinVillage(w,'Nova'):p;
     w.actors=[a];w.forecast=w.nextAttack=w.mine.next=1e6;
     Object.assign(a,{x:150,travel:undefined,hunger:0,age:60,birthday:-60*yearTicks});

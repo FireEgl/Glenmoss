@@ -55,7 +55,7 @@ const GlenmossConstruction = (() => {
       const cost=projectCost(h,'rebuild');
       if(cost.iron>w.mine.ore||!w.wood&&h.repairTicks===undefined)continue;
       const missing=Math.max(0,cost.timber-w.wood);
-      const ticks=Work.walkTicks(h.x-a.x,speed.walk,a.age)+Work.constructionTicks(h);
+      const ticks=Work.travelTicks(w,a,a.x,h.x,speed.walk,{work:true,stop:11})+Work.constructionTicks(h);
       if(missing<shortage||missing===shortage&&ticks<soonest){
         target=h;shortage=missing;soonest=ticks;
       }
@@ -125,7 +125,7 @@ const GlenmossConstruction = (() => {
       const work=job==='repair'?(Math.floor(5-h.health)+1)*workTicks.repair-(h.repairTicks||0):
         Work.constructionTicks(h);
       const delay=job==='rebuild'?Math.max(0,h.burnedAt+45-w.tick):0;
-      const arrival=Work.walkTicks(h.x-a.x,speed.walk,a.age);
+      const arrival=Work.travelTicks(w,a,a.x,h.x,speed.walk,{work:true,stop:job==='repair'?17:11});
       const trips=Math.ceil(Math.max(0,cost.timber-w.wood)/timberLoad);
       const score=work+Math.max(delay,arrival)+trips*workTicks.fell+
         (cost.iron>w.mine.ore?Work.climbTicks(w.mine.depth)*2:0);
@@ -274,7 +274,7 @@ const GlenmossConstruction = (() => {
     recordResponse(w,h,a);
     if(task.phase==='fill'){
       a.action='Running to the stream';
-      if(!walk(a,task.x,speed.toWater,2))return true;
+      if(!walk(w,a,task.x,speed.toWater,2))return true;
       a.action='Filling a bucket';
       if(++task.work===workTicks.fill){
         task.phase='carry';task.work=0;
@@ -283,7 +283,7 @@ const GlenmossConstruction = (() => {
     }else{
       task.x=Work.douseX(h,a.style);
       a.action='Carrying water to '+fireName(h);
-      if(!walk(a,task.x,speed.bucket,2))return true;
+      if(!walk(w,a,task.x,speed.bucket,2))return true;
       a.action='Dousing the flames';a.dir=Math.sign(h.x-a.x);
       if(++task.work===4){
         const end=firePoint(h);
@@ -332,7 +332,7 @@ const GlenmossConstruction = (() => {
       effect(w,{x:a.x+a.dir*9},'chips',17);
     }
     if(t.work<workTicks.build)return;
-    a.wait=Work.sectionWait;
+    a.wait=Work.workPause;
     if(rebuilding)delete h.repairTicks;
     else{
       if(!w.wood||h.build>=10||!payIron(w,h))return releaseProject(w,a,h);
@@ -383,7 +383,7 @@ const GlenmossConstruction = (() => {
     if(a.story.repairs===1)memory(w,a,'Completed their first repair at cottage '+(h.style+1)+'.','home');
     w.stats.repairs++;reinforce(w,h);
     log(w,a.kind+(roof?' restored the roof of cottage '+(h.style+1)+'.':' mended a cottage wall.'),'home',h);
-    a.task=null;a.wait=.32;
+    a.task=null;a.wait=Work.workPause;
   }
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,

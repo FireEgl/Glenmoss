@@ -23,7 +23,7 @@ Use the [design history](docs/design-history.md#where-to-start) to find the reas
 - Start a duty change in `src/catalog.js`. The catalog defines task IDs, eligible targets, labels and claims. `src/duties.js` plans tasks and checks supplies. Keep resident preferences in the automatic selection rules, separate from which sites a visitor can choose.
 - `src/behavior.js` selects work. `src/actions.js` and the relevant domain module carry it out for both groups. Use `src/villagers.js` to distinguish a chosen order from the current activity and physical condition. Keep display labels out of decisions.
 - `src/orders.js` credits cycles and records interruptions. When a site is lost, record the cause before replacing the task. Keep a pending delivery tied to the order that earned it. Check both a waiting MCP call and a background order.
-- `src/work.js` supplies movement and work timings to the simulation and the Node forecasts in `src/estimates.js`. Check estimates against real trips for both younger and older visitors, including queued deliveries.
+- `src/motion.js` defines the movement step, terrain and footfalls. `src/work.js` uses that step to supply travel and work timings to the simulation and the Node forecasts in `src/estimates.js`. Check estimates against real trips for both younger and older visitors, including queued deliveries.
 - Visitors age and die under the same rules as residents. Only permanent residents marry, fill trades or retire from the ranger post. Visitors choose one work cycle per order. Idle visitors seek safe rest and `auto` means passive leisure. Keep regular residents autonomous. Preserve compact tool responses, estimates and progress behavior.
 
 ## Verify the change

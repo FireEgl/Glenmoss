@@ -56,7 +56,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley still sees an injury before the first founder reaches
   // old age with archers checking for bystanders before release.
-  const w=v.create(14), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(29), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -145,7 +145,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(57);
+  const w=v.create(3);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -509,13 +509,15 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
   const hit=h.health;
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
   let filled=false,threw=false;
-  for(let i=0;i<101;i++){
+  // Include the walk back to shelter after the second bucket lands.
+  const response=130;
+  for(let i=0;i<response;i++){
     if(h.fire)assert.ok(!w.actors.some(p=>p.inside));
     v.tick(w);
     if(w.actors.some(a=>a.task?.phase==='carry'&&a.x>=-18&&a.x<=50))filled=true;
     if(w.fx.some(f=>f.type==='bucket'&&f.end===h.x-14))threw=true;
   }
-  run(copy,101);
+  run(copy,response);
   assert.equal(JSON.stringify(copy),JSON.stringify(w));
   assert.ok(filled&&threw&&!h.fire&&h.health<hit);
   assert.ok(w.events.some(e=>e.msg.includes('put out the fire')));

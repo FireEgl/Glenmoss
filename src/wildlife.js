@@ -1,7 +1,7 @@
 /* Animal behavior, roosts and quiet places shared with villagers. */
 const GlenmossWildlife = (() => {
   const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
-    species,windfallX,pitX,walk,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+    species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
@@ -9,7 +9,7 @@ const GlenmossWildlife = (() => {
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
     a.action=label;
-    if(walk(a,a.goal,v)){
+    if(walk(w,a,a.goal,v)){
       a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
       a.wait=rand(w)*2;
       if(a.kind==='Frog')a.goal=a.home<12?clamp(a.goal,-44,-16):clamp(a.goal,50,72);
@@ -23,7 +23,7 @@ const GlenmossWildlife = (() => {
     if(!a.fall){
       a.action='Carried by an osprey';
       a.alt=72+Math.min(25,Math.abs(a.x-landing)*.14);
-      if(!walk(a,landing,36,0))return;
+      if(!walk(w,a,landing,36,0))return;
       (w.ospreys??=[]).push({x:a.x,dir:a.dir,t:w.tick,id:a.id});
       a.fall=0;
     }
@@ -97,7 +97,7 @@ const GlenmossWildlife = (() => {
     }
     const fish=a.kind==='Trout';
     if(!a.resting){
-      const arrived=walk(a,bed.x,Math.max(v,11),0);
+      const arrived=walk(w,a,bed.x,Math.max(v,11),0);
       // Fold wings only once both feet are on the perch.
       const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
       a.alt+=clamp(alt-a.alt,-1.6,1.6);
@@ -128,7 +128,7 @@ const GlenmossWildlife = (() => {
     const threat=a.flight.kind;
     a.action='Fleeing a '+threat.toLowerCase();
     a.alt=fly?fly+12:0;
-    if(walk(a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
+    if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
       delete a.flight;
       a.goal=a.x;
       // Catch breath before foraging. At night seek cover immediately.
@@ -144,7 +144,7 @@ const GlenmossWildlife = (() => {
     if(!w.timeLock&&remaining>0&&remaining<=3){
       a.wait=0;
       a.action='Returning to the reeds';
-      if(walk(a,a.home<12?-21:53,v,0)){
+      if(walk(w,a,a.home<12?-21:53,v,0)){
         if(w.tick-(a.croak??-100)>15)a.croak=w.tick;
         a.action='Calling from the reeds';
       }
@@ -152,7 +152,7 @@ const GlenmossWildlife = (() => {
     }
     if(a.wait>0){a.move=false;return}
     a.action='Hopping';
-    if(!walk(a,a.goal,v,0))return;
+    if(!walk(w,a,a.goal,v,0))return;
     a.seed??=(w.seed^Math.imul(a.id,1949))>>>0;
     const bank=a.home<12?-37:51;
     a.goal=bank+(a.x<bank+10?12:0)+Math.floor(rand(a)*8);
@@ -172,7 +172,7 @@ const GlenmossWildlife = (() => {
     if(a.bed)leaveBed(a);
     if(a.nesting?.id!==nest.id)a.nesting={id:nest.id,work:0};
     a.action='Heading to the nest';
-    if(!walk(a,nest.x,11,0))return true;
+    if(!walk(w,a,nest.x,11,0))return true;
     a.action='Laying an egg';
     if(++a.nesting.work<24)return true;
     nest.eggs++;
@@ -223,10 +223,10 @@ const GlenmossWildlife = (() => {
     if(a.travel!==undefined){
       a.alt=fly;
       a.action=fly?'Flying into the valley':'Entering the valley';
-      if(!walk(a,a.travel,Math.max(16,v*1.6),3))return;
+      if(!walk(w,a,a.travel,Math.max(16,v*1.6),3))return;
       delete a.travel;
     }
-    if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
+    if(Math.abs(a.x)>595){a.action='Returning home';walk(w,a,clamp(a.home,-520,520),v*1.9);return}
     if(k==='Frog'&&a.cd<=0){
       const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
       if(insect){
@@ -238,7 +238,7 @@ const GlenmossWildlife = (() => {
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){
         a.action='Chasing a '+prey.kind.toLowerCase();
-        if(walk(a,prey.x,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
+        if(pursue(w,a,prey,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
         return;
       }
     }
@@ -249,7 +249,7 @@ const GlenmossWildlife = (() => {
         if(c){
           a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
-          if(walk(a,c.x,v,2)){
+          if(walk(w,a,c.x,v,2)){
             a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
             // A pollinator can ripen a crop after the gardener's turn.
             if(!growing(c))for(const p of w.actors)if(p.task?.id===c.id)checkFieldwork(w,p);
@@ -266,7 +266,7 @@ const GlenmossWildlife = (() => {
       if(food){
         a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
         const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
-        if(walk(a,target,v,4)){
+        if(walk(w,a,target,v,4)){
           if(tree?.windfall)delete tree.windfall;
           else if(tree)tree.fruit--;
           else crop.growth-=.28;

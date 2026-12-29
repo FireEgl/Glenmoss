@@ -1,7 +1,7 @@
 /* Hunger, rest, shelter, flight and rescue for all villagers. */
 const GlenmossSurvival = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {step,walkingPace,speed,workTicks,restMax,restLoss}=Work;
+  const {step,speed,workTicks,restMax,restLoss}=Work;
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -39,15 +39,17 @@ const GlenmossSurvival = (() => {
     a.rest=a.bedWalk.unassisted;
     delete a.bedWalk;
   }
+  // Even a very old walker on a crowded hill makes at least 30% of
+  // normal pace. Skip detailed forecasts while rest is comfortably above it.
+  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*step))*restLoss;
   // Recheck the remaining distance after each step. Store ordinary stamina
   // separately so the walking allowance cannot carry over to another job.
   function enterCottage(w,a,home,pace,toSleep){
     const reach=3;
-    if(!walk(a,home.x,pace,reach)){
-      if(toSleep){
-        const remaining=Math.max(0,Math.abs(home.x-a.x)-reach);
+    if(!walk(w,a,home.x,pace,reach)){
+      if(toSleep&&(a.rest<=tripReserve(a,home.x,pace)||a.hunger>=100)){
         // Count this step and the tick to enter, plus future walking ticks.
-        const needed=(2+Work.travelTicks(w,a,remaining,pace,1))*restLoss;
+        const needed=(2+Work.travelTicks(w,a,a.x,home.x,pace,{stop:reach}))*restLoss;
         if(a.rest<needed||a.hunger>=100){
           a.bedWalk={unassisted:Work.afterAwake(a.rest)};
           a.rest=Math.max(a.rest,needed);
@@ -109,7 +111,7 @@ const GlenmossSurvival = (() => {
       (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
     if(refuge){
       a.fear.mode='shelter';
-      if(walk(a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
+      if(walk(w,a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
       else a.action='Fleeing to cottage '+(refuge.style+1);
     }else if(a.style===3){
       // If trapped, the ranger can still cover the evacuation with the crossbow.
@@ -146,7 +148,7 @@ const GlenmossSurvival = (() => {
         a.action='Cowering';
       }else{
         a.fear.mode='run';
-        walk(a,safe,villagerRunSpeed,2);
+        walk(w,a,safe,villagerRunSpeed,2);
         a.action=trapped?'Seeking cover':'Fleeing the '+a.fear.kind.toLowerCase();
       }
     }
@@ -212,6 +214,13 @@ const GlenmossSurvival = (() => {
     return a.life>=3&&!scorched(w,x)&&!w.actors.some(m=>hostile(m)&&
       m.x>Math.min(x,a.x)-96&&m.x<Math.max(x,a.x)+96);
   }
+  function rescueSpot(helper,p){
+    // Leave room beside the prone villager, even if the helper started
+    // very close or the patient fell at the edge of the valley.
+    let side=Math.sign(helper.x-p.x)||1;
+    if(Math.abs(p.x+side*14)>edge)side=-side;
+    return p.depth?p.x+clamp(pitX-p.x,-14,14):p.x+side*14;
+  }
   function assignRescues(w){
     const patients=patientsByUrgency(w);
     if(!patients.length)return;
@@ -229,11 +238,7 @@ const GlenmossSurvival = (() => {
       }
       const helper=nearest(w.actors,p.x,a=>a.task?.job!=='rescue'&&available(a)&&clear(a));
       if(!helper)continue;
-      // Leave room beside the prone villager, even if the helper started
-      // very close or the patient fell at the edge of the valley.
-      let side=Math.sign(helper.x-p.x)||1;
-      if(Math.abs(p.x+side*14)>edge)side=-side;
-      const x=p.depth?p.x+clamp(pitX-p.x,-14,14):p.x+side*14;
+      const x=rescueSpot(helper,p);
       helper.task={job:'rescue',id:p.id,x,work:0,claimedAt:w.tick};
       helper.wait=0;
     }
@@ -248,14 +253,14 @@ const GlenmossSurvival = (() => {
     }
     if(p.downCause==='hunger'&&!w.food){releaseTask(a,'No food remains to treat starvation.');return false}
     if(p.depth&&(!a.depth||a.depth<p.depth)){
-      if(!a.depth&&!walk(a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
+      if(!a.depth&&!walk(w,a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
       else{
         a.depth=Math.min(p.depth,(a.depth||0)+mining.ladderStep);
         a.action='Climbing down to help '+p.kind;a.move=true;
       }
       return true;
     }
-    if(!walk(a,t.x,villagerRunSpeed,1)||Math.abs(p.x-a.x)>15){
+    if(!walk(w,a,t.x,villagerRunSpeed,1)||Math.abs(p.x-a.x)>15){
       a.action='Running to help '+p.kind;
       return true;
     }
@@ -294,8 +299,11 @@ const GlenmossSurvival = (() => {
     // A fight can pull a ranger across the valley in the middle of a hunt.
     // Use the lull to rest with a quarter bar in reserve, plus the walk home.
     // An alarm still takes priority over this routine on every tick.
-    const trip=home?Math.abs(a.x-home.x)/(Work.personSpeed(a.age,speed.home)*step):0;
-    if(!a.napping&&a.rest>sleepReserve(a)+trip*restLoss)return false;
+    if(!a.napping){
+      const spare=a.rest-sleepReserve(a);
+      if(spare>0&&(!home||spare>tripReserve(a,home.x,speed.home)||
+        spare>Work.travelTicks(w,a,a.x,home.x,speed.home,{stop:3})*restLoss))return false;
+    }
     if(!home){
       // A settlement with no roof still needs someone awake to rebuild.
       // Short outdoor naps provide no protection against attacks or fire.
@@ -303,7 +311,7 @@ const GlenmossSurvival = (() => {
       // Let a hungry villager finish one meal without alternating between
       // supper and a nap as the rest meter crosses the wake-up threshold.
       if(!collecting&&!a.cargo&&a.hunger>65&&mealAvailable(w)){
-        const trip=Math.ceil(Math.abs(220-a.x)/(15*walkingPace(a.age)*step));
+        const trip=Work.travelTicks(w,a,a.x,220,speed.leisure,{stop:3});
         const eaten=a.task?.job==='eat'?a.task.work||0:0;
         if(a.rest>(trip+workTicks.eat-eaten+3)*restLoss){delete a.napping;return false}
       }
@@ -346,6 +354,6 @@ const GlenmossSurvival = (() => {
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
-    canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
+    canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;

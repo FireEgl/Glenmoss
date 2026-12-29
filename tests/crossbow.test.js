@@ -174,13 +174,14 @@ test('a distant alarm makes the ranger sprint in either direction and stop at cr
     target.raid=false;target.warned=80;
     for(let i=1;i<=26;i++){
       v.tick(w);
-      assert.equal(guard.x,side*4*i);
+      // A three-pixel push-off, then full four-pixel sprint steps.
+      assert.equal(guard.x,side*(4*i-1));
       assert.equal(guard.action,'Running into range');
       assert.ok(guard.move&&!guard.fear);
       assert.equal(w.arrows.length,0);
     }
     v.tick(w);
-    assert.equal(guard.x,side*104);
+    assert.equal(guard.x,side*103);
     assert.ok(Math.abs(guard.x-target.x)<=v.crossbowRange);
     assert.equal(guard.action,'Defending the village');
     assert.equal(guard.move,false);
@@ -203,15 +204,22 @@ test('the ranger tracks game at walking speed and resumes walking after a threat
   const {w,guard}=scene('Deer',180);
   v.tick(w);
   const stride=2.3*.89; // Ash starts at age 41.
-  assert.ok(Math.abs(guard.x-stride)<1e-6);
+  assert.ok(guard.x>0&&guard.x<stride);
+  const first=guard.x;
+  v.tick(w);
+  assert.ok(guard.x-first>first&&guard.x-first<stride);
   const foe=bystander(w,'Stone brute',-170);
   const before=guard.x;
   v.tick(w);
-  assert.equal(guard.x,before-4);
+  assert.equal(guard.x,before-3);
   foe.dead=true;
   v.tick(w);
   assert.equal(guard.task.job,'hunt');
-  assert.ok(Math.abs(guard.x-(before-4+stride))<1e-6);
+  // Turn back with a short planting step, then accelerate into the hunt.
+  const turn=guard.x-(before-3);
+  assert.ok(turn>0&&turn<first);
+  v.tick(w);
+  assert.ok(guard.vx>turn&&guard.vx<stride);
 });
 
 test('hunting uses the same extended range and preserves a bolt in flight through reload',()=>{
@@ -304,7 +312,7 @@ test('a nearby villager blocks the rail until the ranger steps past them',()=>{
   near.life=2;
   v.tick(w);
   assert.equal(guard.action,'Seeking a clear shot');
-  assert.equal(guard.x,4);
+  assert.equal(guard.x,3);
   assert.equal(guard.shot,undefined);
   assert.ok(guard.cd<=0);
   assert.equal(w.arrows.length,0);
@@ -334,7 +342,7 @@ test('guards and visitors check the whole path in either direction before firing
       assert.equal(guardDuty.state,'active');
       assert.equal(guardDuty.description,archer.action);
     }
-    assert.equal(archer.x,side*4);
+    assert.equal(archer.x,side*3);
     assert.equal(archer.shot,undefined);
     assert.equal(w.arrows.length,0);
     person.inside=true;

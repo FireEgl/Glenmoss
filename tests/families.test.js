@@ -7,9 +7,9 @@ const people=w=>w.actors.filter(a=>a.group==='person');
 function advance(w,n){for(let i=0;i<n;i++)v.tick(w)}
 
 test('a family grows through three generations, inherits trades and leaves memorials',()=>{
-  // In this valley Willow retires and a grandchild of the founders
-  // takes over the watch with the ranger's current aiming behavior.
-  const w=v.create(13),stages=new Set();
+  // With individual travel times this family still sees a grandchild
+  // take over the watch after the first child retires.
+  const w=v.create(5),stages=new Set();
   let first;
   const grandchildren=[];
   for(let t=0;t<100*yearTicks;t+=10){

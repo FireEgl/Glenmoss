@@ -54,20 +54,22 @@ test('only the nearest adult runs to the patient and completes 2.5 seconds of ca
   const {w,patient,helper,ranger}=casualty();
   helper.x=-174;ranger.x=260;
   w.actors.push(ranger,helper);
-  run(w,40);
-  assert.equal(helper.x,-14);
+  // Stop within one pixel of the treatment spot, including braking.
+  let travel=0;
+  while(helper.x<-15&&travel<45){v.tick(w);travel++}
+  assert.ok(travel>40&&helper.x>=-15&&helper.x<=-14);
   assert.equal(helper.task.job,'rescue');
   assert.equal(helper.task.id,patient.id);
   assert.equal(helper.task.work,0);
-  assert.equal(patient.down,v.woundTicks-40);
+  assert.equal(patient.down,v.woundTicks-travel);
   assert.notEqual(ranger.task?.job,'rescue');
   run(w,10);
   assert.equal(helper.task.work,10);
-  assert.equal(patient.down,v.woundTicks-41);
+  assert.equal(patient.down,v.woundTicks-travel-1);
   const copy=reload(w);
   for(const world of [w,copy]){
     run(world,14);
-    assert.equal(world.actors[0].down,v.woundTicks-41);
+    assert.equal(world.actors[0].down,v.woundTicks-travel-1);
     v.tick(world);
     assert.equal(world.actors[0].down,0);
     assert.equal(world.actors[0].life,4);

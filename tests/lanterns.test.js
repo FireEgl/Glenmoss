@@ -128,9 +128,14 @@ test('only one worker claims a lantern, walks to it and finishes lighting it acr
     const tenders=w.actors.filter(a=>a.task?.job==='relight');
     assert.equal(tenders.length,1);
     const [p]=tenders;
-    // At age 29 the carpenter still walks at the full 25 pixels per second.
-    assert.equal(p.x,l.x-10);
+    // Leave room for starting and braking. No work before reaching the wick.
+    assert.ok(p.x>l.x-18&&p.x<l.x-10);
     assert.equal(p.task.work,0);
+    for(let i=0;i<8&&p.x!==l.x-10;i++){
+      advance(w,1);
+      assert.equal(p.task.work,0);
+    }
+    assert.equal(p.x,l.x-10);
     advance(w,8);
     assert.equal(p.task.work,8);
     const copy=reload(w);
@@ -187,7 +192,7 @@ test('a round in progress continues through nightfall and a saved game',()=>{
     assert.ok(!valley.houses[0].lantern.lit);
     v.tick(valley);
     assert.ok(valley.houses[0].lantern.lit);
-    advance(valley,6);
+    advance(valley,10);
     assert.ok(valley.actors[0].inside);
   }
   assert.deepEqual(w,copy);
@@ -197,11 +202,11 @@ test('a passerby can start lighting a porch after dark while the sleeper stays i
   const w=evening(),[sleeper,walker]=w.actors,h=w.houses[0];
   w.tick=965;sleeper.x=h.x;sleeper.inside=true;
   walker.x=h.lantern.x+20;h.lantern.lit=false;
-  for(let i=0;i<22;i++){
+  for(let i=0;i<28&&!h.lantern.lit;i++){
     v.tick(w);
     assert.ok(sleeper.inside);
     assert.equal(sleeper.task,null);
-    if(i<21)assert.equal(walker.task.id,h.lantern.id);
+    if(!h.lantern.lit)assert.equal(walker.task.id,h.lantern.id);
   }
   assert.equal(h.lantern.lit,true);
   assert.ok(w.events.some(e=>e.msg.startsWith(walker.kind+' relit ')));

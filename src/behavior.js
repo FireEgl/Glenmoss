@@ -51,7 +51,7 @@ const GlenmossBehavior = (() => {
       }else{a.move=false;a.action='Watching the sky'}
     }else{
       a.action=t.label;
-      if(!walk(a,t.x,speed.leisure,4))return;
+      if(!walk(w,a,t.x,speed.leisure,4))return;
       a.action=t.x===16?'Watching the stream':'Watching the clouds';
     }
     if(++t.work<workTicks.leisure)return;
@@ -177,10 +177,10 @@ const GlenmossBehavior = (() => {
     if(a.down)return;
     if(a.depth&&a.task?.job!=='mine'){
       if(a.task?.job==='rescue'&&helpUp(w,a))return;
-      leaveMine(a);return;
+      leaveMine(w,a);return;
     }
     if(a.fear?.friendly){
-      if(w.tick<a.fear.until&&!walk(a,a.fear.goal,villagerRunSpeed,0))return;
+      if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
     if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
@@ -190,7 +190,7 @@ const GlenmossBehavior = (() => {
     checkFieldwork(w,a);
     if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
-    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,speed.home,0);return}
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
     const wasInside=a.inside;
     a.inside=false;
@@ -239,7 +239,7 @@ const GlenmossBehavior = (() => {
     }
     if(a.travel!==undefined){
       a.action='Walking to the village';
-      if(!walk(a,a.travel,speed.home,3))return;
+      if(!walk(w,a,a.travel,speed.home,3))return;
       delete a.travel;
       log(w,a.kind+' moved in to work as a '+a.role.toLowerCase()+'.','home',a);
     }

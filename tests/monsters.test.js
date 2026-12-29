@@ -201,7 +201,8 @@ test('a monster lying low in a safe spot remains vulnerable',()=>{
   for(const side of [-1,1]){
     const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
     w.actors=[m,r];r.x=side*200;r.cd=100;m.x=side*290;m.life=3;
-    bolt(w,r,m);run(w,125);
+    bolt(w,r,m);
+    for(let i=0;i<135&&!m.returnAt;i++)v.tick(w);
     assert.ok(m.returnAt>w.tick);
     r.x=m.x-side*70;
     bolt(w,r,m);v.tick(w);

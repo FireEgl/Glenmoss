@@ -238,7 +238,7 @@ const GlenmossEnvironment = (() => {
       a.task={job:'fireworks',x:site.x-11*site.dir};
       a.wait=0;
     }
-    if(!walk(a,a.task.x,22,0)){
+    if(!walk(w,a,a.task.x,22,0)){
       a.action='Setting up fireworks';
       return true;
     }

@@ -2,12 +2,13 @@
 // Read-only planning for visitor orders. The browser simulation doesn't
 // need to load forecasts. The actual tasks and timings come from its rules.
 const Work=require('./work');
+const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry}=require('./core');
 const {deliveryX,minNap}=require('./orders');
 const {onShift,assignmentState}=require('./villagers');
-const {aidTicks}=require('./survival');
+const {aidTicks,rescueSpot}=require('./survival');
 const {funeralGather,funeralQuiet}=require('./families');
 const {cottageByNumber}=require('./construction');
 const {dutyTasks}=require('./duties');
@@ -18,61 +19,69 @@ function mineTicks(w,a,t,delay=0){
   return Work.mineTripTicks(w,a,t,{entrance:pitX,drop:deliveryX(w,pitX),delay});
 }
 function afterTravel(a,x,ticks){
-  return {...a,x,rest:Work.afterAwake(a.rest,ticks),hunger:Work.hungerAfter(a.hunger,ticks)};
+  return {...a,x,vx:0,rest:Work.afterAwake(a.rest,ticks)};
 }
 function duration(w,a,id,t,hauling,delay=0){
   // A new arrival walks to the edge before switching to the job's pace.
   if(Math.abs(a.x)>edge){
     const x=Math.sign(a.x)*edge;
-    const entry=Work.travelTicks(w,a,a.x-x,speed.home,delay);
+    const entry=Work.travelTicks(w,a,a.x,x,speed.home,{delay});
     return entry+duration(w,afterTravel(a,x,entry),id,t,hauling,delay+entry);
   }
   const done=t?.work||0;
-  const walk=(from,to,rate,elapsed=0)=>Work.travelTicks(w,a,to-from,rate,delay+elapsed);
-  const pace=Work.workSpeed(speed.walk,a.hunger);
-  const delivery=(x,elapsed)=>walk(x,deliveryX(w,x),pace,elapsed)+workTicks.deliver;
-  if(hauling)return walk(a.x,t.x,pace)+Math.max(0,workTicks.deliver-done);
-  if(id==='auto')return walk(a.x,t.x,speed.leisure)+Math.max(0,workTicks.leisure-done);
+  const walk=(from,to,rate,opts={},elapsed=0)=>
+    Work.travelTicks(w,a,from,to,rate,{delay:delay+elapsed,...opts});
+  const delivery=(x,drop,elapsed,unloaded=0)=>
+    walk(x,drop,speed.walk,{stop:3,work:true},elapsed)+Math.max(0,workTicks.deliver-unloaded);
+  if(hauling){
+    const wait=Math.max(0,Math.floor(a.wait/step));
+    return wait+delivery(a.x,t.x,wait,done);
+  }
+  if(id==='auto')return walk(a.x,t.x,speed.leisure,{stop:t.activity==='read'?0:4})+Math.max(0,workTicks.leisure-done);
   if(id==='mine')return mineTicks(w,a,t,delay);
   if(id==='fight_fire'){
     const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):undefined;
-    const stream=Work.streamX(a.style),target=fire?Work.douseX(fire,a.style):-entry;
+    const style=t?.phase?a.style:5;
+    const stream=Work.streamX(style),target=fire?Work.douseX(fire,style):-entry;
+    let ticks=0,x=a.x;
+    function trip(to,rate,work){
+      ticks+=walk(x,to,rate,{stop:2},ticks)+work;
+      x=stopAt(x,to,2);
+    }
     const carrying=t?.phase==='carry';
-    let ticks=carrying?walk(a.x,target,speed.bucket):
-      walk(a.x,stream,speed.toWater)+Math.max(0,workTicks.fill-done);
-    if(!carrying)ticks+=walk(stream,target,speed.bucket,ticks);
-    ticks+=Math.max(0,workTicks.douse-(carrying?done:0));
+    if(!carrying)trip(stream,speed.toWater,Math.max(0,workTicks.fill-done));
+    trip(target,speed.bucket,Math.max(0,workTicks.douse-(carrying?done:0)));
     if((fire?.fire??60)>30){
-      ticks+=walk(target,stream,speed.toWater,ticks)+workTicks.fill;
-      ticks+=walk(stream,target,speed.bucket,ticks)+workTicks.douse;
+      trip(stream,speed.toWater,workTicks.fill);
+      trip(target,speed.bucket,workTicks.douse);
     }
     return ticks;
   }
   if(id==='rescue'){
     const patient=t&&w.actors.find(p=>p.id===t.id);
     const aid=Math.max(0,aidTicks-done);
-    if(patient?.depth){
-      const approach=a.depth?0:walk(a.x,pitX,speed.run);
-      return approach+Work.climbTicks(patient.depth-(a.depth||0))+
-        walk(a.depth?a.x:pitX,patient.x,speed.run)+aid;
-    }
-    const distance=t?Math.abs(a.x-t.x)+14:entry*2;
-    return walk(0,distance,speed.run)+aid;
+    if(!patient)return walk(-entry,entry,speed.run)+aid;
+    const spot=t.job==='rescue'?t.x:rescueSpot(a,patient);
+    if(!patient.depth)return walk(a.x,spot,speed.run,{stop:1})+aid;
+    const approach=a.depth?0:walk(a.x,pitX,speed.run);
+    const down=Work.climbTicks(patient.depth-(a.depth||0));
+    return approach+down+walk(a.depth?a.x:pitX,spot,speed.run,
+      {stop:1,underground:true},approach+down)+aid;
   }
   if(id==='attend_funeral'){
     const f=w.funeral;
     const gathering=f?Math.max(0,f.start+funeralGather-w.tick):funeralGather;
     // Leave room for the mourner's spot on the far side of the grave.
-    const travel=walk(0,t?Math.abs(a.x-t.x)+112:entry*2,speed.procession);
+    const travel=t?walk(a.x,t.x+112*(Math.sign(t.x-a.x)||1),speed.procession):
+      walk(-entry,entry,speed.procession);
     return Math.max(travel,gathering)+funeralQuiet-(f?.quiet||0);
   }
   if(id==='guard'){
-    const rate=Work.workSpeed(t.pace??a.route.pace,a.hunger);
-    return walk(a.x,t.x,rate);
+    return walk(a.x,t.x,t.pace??a.route.pace,{stop:1,work:true})+1;
   }
   if(id==='eat_supper'||id==='light_lantern'){
-    const rate=id==='light_lantern'?speed.lantern:pace;
-    const travel=t?walk(a.x,t.x,rate):walk(-entry,entry,rate);
+    const meal=id==='eat_supper',rate=meal?speed.walk:speed.lantern;
+    const travel=t?walk(a.x,t.x,rate,{stop:meal?3:0,work:meal}):walk(-entry,entry,rate,{work:meal});
     return travel+Math.max(0,workTicks[dutyJobs[id]]-done);
   }
   const house=w.houses.find(h=>h.id===t?.id);
@@ -82,8 +91,13 @@ function duration(w,a,id,t,hauling,delay=0){
   const sites=rule.sites?w[rule.sites]:[];
   const work=workTicks[dutyJobs[id]]||0;
   const trip=x=>{
-    const outward=walk(a.x,x,id==='sleep'?speed.home:pace);
-    return outward+(rule.deliver?delivery(x,outward+work-done):0);
+    const sleep=id==='sleep',reach=rule.reach??3;
+    const outward=walk(a.x,x,sleep?speed.home:speed.walk,{stop:reach,work:!sleep});
+    // The return trip starts where the worker stopped, which can even
+    // change which cottage is closest to the basket.
+    if(!rule.deliver)return outward;
+    const pickup=stopAt(a.x,x,reach),wait=Math.floor(Work.workPause/step);
+    return outward+wait+delivery(pickup,deliveryX(w,pickup),outward+work-done+wait);
   };
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
@@ -104,7 +118,7 @@ function afterTrip(w,a){
   const t=a.task;
   const mining=onShift(a);
   if(!mining&&t?.job!=='deliver')return {a,delay:0};
-  const x=mining?deliveryX(w,pitX):t.x;
+  const x=mining?stopAt(pitX,deliveryX(w,pitX),3):stopAt(a.x,t.x,3);
   const delay=mining?mineTicks(w,a,t):duration(w,a,a.cargo?.duty,t,true);
   return {a:{...afterTravel(a,x,delay),depth:0,cargo:null,task:null},delay};
 }
@@ -113,7 +127,7 @@ function afterTrip(w,a){
 // Previews must not consume randomness or reserve the next worksite.
 function plans(w,visitor,only){
   const joined=visitor&&!visitor.dead;
-  const a=joined?visitor:{agent:true,age:Work.visitorAge,style:5,hunger:0,x:w.next%2?entry:-entry,rest:restMax,life:10};
+  const a=joined?visitor:{agent:true,id:w.next,age:Work.visitorAge,style:5,hunger:0,x:w.next%2?entry:-entry,rest:restMax,life:10};
   const next=afterTrip(w,a);
   const jobs=dutyTasks(w,next.a,true);
   return (only?[only]:Object.keys(catalog)).map(id=>{

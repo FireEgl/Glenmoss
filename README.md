@@ -158,6 +158,14 @@ Turn on **Settings → Names and activities** to follow each villager’s curren
 
 The journal shows the season, weather and last 90 events.
 
+### Walking through the valley
+
+Each villager has a personal pace and stride. Watch two people leave a cottage together. They take a few steps to reach their walking speed, slow on a climb and shorten their steps before turning or stopping. A walker eases back behind a neighbor. They can still pass on the same path, even at a busy doorway.
+
+Residents and MCP visitors follow the same rules. A sprint to escape danger, reach a patient or close on a monster reaches 40 world pixels per second on the second tick, regardless of age. Miners walk at their own pace along level tunnels and climb at a fixed rate.
+
+Footfalls and walking poses follow the distance covered. The viewer draws intermediate positions between simulation ticks, including on the mine ladder. Changing the frame rate leaves travel times unchanged.
+
 ### Choosing a frame rate
 
 Open **Settings → Frame rate limit**. The slider defaults to **60 FPS**. Try 30 FPS for a background window, 15 or 20 to save more power, or 120 or 144 on a high-refresh display. The last two stops are 240 FPS and **Uncapped**. Uncapped draws on every frame the browser offers. Your screen, browser and the complexity of the scene can still limit the rate. The live reading counts frames drawn over about a second while Settings is open.
@@ -355,7 +363,7 @@ The [design history](docs/design-history.md) traces Glenmoss from its first Moss
 - `src/world.js` creates and restores worlds, runs the simulation loop and exports the shared API. `src/core.js` holds the seeded random generator, world geometry and common rules.
 - `src/catalog.js` describes the duties and eligible worksites. `src/duties.js` plans tasks, handles claims and reports resources. `src/villagers.js` distinguishes the assignment, current activity and physical condition.
 - `src/behavior.js` lets residents choose work and visitors follow orders. Both use `src/actions.js` to carry out tasks. `src/orders.js` tracks deliveries, completions, failures and interruptions.
-- `src/work.js` defines shared speeds and durations. `src/estimates.js` uses them to forecast visitor trips in Node.
+- `src/motion.js` defines terrain, movement and footfalls. `src/work.js` uses the same movement rules to time routes for residents and the Node visitor forecasts in `src/estimates.js`.
 - `src/construction.js`, `src/mining.js` and `src/lanterns.js` handle village infrastructure. `src/combat.js` handles defense and monster behavior. See `src/survival.js` for needs and rescues.
 - `src/environment.js` handles seasons, weather and calendar events. `src/wildlife.js` handles animals. `src/families.js` handles aging and family life, and `src/chronicle.js` records events and daily totals.
 - `src/backup.js` reads and writes portable browser backups.

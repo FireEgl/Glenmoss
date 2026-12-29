@@ -15,6 +15,35 @@ const GlenmossFrames=(()=>{
       return true;
     };
   }
+  // Travel and gait share a single interpolation fraction. On a live
+  // server, start at the last visible position if a snapshot was late.
+  function interpolate(p,a,tick,fraction,remote){
+    const depth=a.depth||0,alt=a.alt||0,steps=a.steps||0;
+    const reset=p.tick===undefined||tick<p.tick||(!a.agent&&Math.abs(p.x-a.x)>30);
+    if(reset||p.tick!==tick||fraction>=1){
+      const snap=reset||fraction>=1;
+      const continuous=!remote&&tick===p.tick+1;
+      p.fromX=snap?a.x:continuous?p.toX:p.x;
+      p.fromDepth=snap?depth:continuous?p.toDepth:p.depth;
+      p.fromAlt=snap?alt:continuous?p.toAlt:p.alt;
+      p.fromSteps=snap?steps:continuous?p.toSteps:p.steps;
+      // At high simulation speeds a frame can span several ticks. Only
+      // interpolate the last one rather than replaying the entire gap.
+      if(!snap&&!remote&&!continuous&&tick>p.tick+1){
+        const part=1/(tick-p.tick);
+        p.fromX=a.x-(a.vx||0);
+        p.fromDepth=depth-(depth-p.toDepth)*part;
+        p.fromAlt=alt-(alt-p.toAlt)*part;
+        p.fromSteps=steps-(steps-p.toSteps)*part;
+      }
+      p.toX=a.x;p.toDepth=depth;p.toAlt=alt;p.toSteps=steps;p.tick=tick;
+    }
+    p.x=p.fromX+(a.x-p.fromX)*fraction;
+    p.depth=p.fromDepth+(depth-p.fromDepth)*fraction;
+    p.alt=p.fromAlt+(alt-p.fromAlt)*fraction;
+    p.steps=p.fromSteps+(steps-p.fromSteps)*fraction;
+    return p;
+  }
   // Use the same clock as survivedSeconds. Waiting at a paused world
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
@@ -57,6 +86,6 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,visitorScore,visitorCaption,placeNames};
+  return {rates,pace,interpolate,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;

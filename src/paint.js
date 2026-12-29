@@ -1236,7 +1236,7 @@ const Paint=(()=>{
     line(x-2*C(angle),-19-2*S(angle),x+2*C(angle),-19+2*S(angle),'#e5b26b');
     for(let j=0;j<Math.min(4,m.ore);j++)oreRock(x+10+j%2*4,-2-F(j/2)*4,3);
   }
-  function miner(a,t){
+  function miner(a,t,steps){
     const task=a.task,work=task.phase==='extract';
     const climb=a.move&&(task.phase==='down'||task.phase==='up');
     glow(2,-16,22,'#ffc3545c');
@@ -1247,7 +1247,7 @@ const Paint=(()=>{
     rect(3,-22,4,5,'#453147');rect(4,-21,3,3,'#fff7ac');
     glow(6,-20,9,'#ffd03aa0');
     if(climb){
-      const reach=R(S(t*10)*3);
+      const reach=R(C(steps*PI)*3);
       for(const s of [-1,1]){
         const y=-9+reach*s;
         line(s*4,-9,s*5,y,ink,2);rect(s*5,y,2,2,'#ffc987');
@@ -1282,17 +1282,17 @@ const Paint=(()=>{
     ['#684031','#a25734','#b64446','#ec8b73','#522e34','#c78037'],
     ['#472533','#713a40','#316967','#8dc4a5']
   ];
-  function youngster(a,t){
+  function youngster(a,t,steps){
     const [hair,shine]=outfits[a.look??0];
     const baby=a.age<2;
-    const bob=a.move?R(Math.abs(S(t*11))):0;
+    const bob=a.move?R(Math.abs(S(steps*PI))):0;
     const pal={'#':ink,H:shine,h:hair,s:'#d57949',S:'#ffc37e',w:'#fff1c9',a:a.style===6?'#aa485c':'#278590',A:a.style===6?'#f79786':'#99d7b3'};
     if(baby){
       sprite(['...####...','..#wwww#..','.#whhhhw#.','#whSSSSSw#','#wSs#SS#w#','#wSSssSSw#',
         '.#wwSSww#.','.#AawwAa#.','.#aAwaaA#.','..#aaAa#..','...####...'],pal,-5,-11-bob);
       return;
     }
-    const stride=a.move?R(S(t*12)*2):0;
+    const stride=a.move?R(C(steps*PI)*2):0;
     for(const side of [-1,1]){
       const x=side*(2+stride)-1;
       rect(x,-4,3,4,ink);dot(x+1,-2,'#ba7543');
@@ -1395,8 +1395,7 @@ const Paint=(()=>{
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
   const {aiming}=Glenmoss;
-  const running=a=>a.move&&((a.fear&&!a.inside)||aiming(a)||a.task?.job==='rescue');
-  const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
+  const running=a=>a.move&&a.sprinting;
   // The wandering crystal stays visible above tools and the mining helmet.
   function visitorCrystal(a,t){
     const y=-34+R(1.5*S(3*t+a.id));
@@ -1487,13 +1486,13 @@ const Paint=(()=>{
     else if(kind==='hunger')supperBowl(x,y,clock);
     else sleepy(x,y,clock);
   }
-  function person(a,t){
-    if(a.age<13)return youngster(a,t);
+  function person(a,t,steps=0){
+    if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
     const k=a.agent?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
-    const pace=t*strideRate(a),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
+    const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
@@ -1509,9 +1508,20 @@ const Paint=(()=>{
       p:'#e88658',s:tan?'#ae5136':'#d57949',S:tan?'#eb9753':'#ffc37e'
     };
     if(a.agent)Object.assign(pal,{a:'#7943a7',A:'#ba75ce',v:'#472863',t:'#9853b6',c:'#ffbc50',C:'#fffbb4'});
-    const stride=a.move?R(S(pace)*(run?2.8:1.6)):0;
-    for(let j of [-1,1]){
-      let x=j*(2+stride)-2,y=-4-(a.move&&stride*j>0?1:0);
+    // The planted boot travels backwards relative to the body by exactly
+    // the distance walked. The other boot lifts until the next footfall.
+    const ladder=a.move&&a.depth&&!a.vx;
+    const reach=a.move?(1-2*Math.abs(steps%2-1))*Glenmoss.footLength(a,ladder)/2:0;
+    for(const j of [-1,1]){
+      const x=j*(ladder?2:a.move?R(reach):2)-2;
+      const lift=ladder?R(3+j*reach):a.move?R(Math.max(0,j*S(pace))*(run?3:2)):0;
+      const y=-4-lift;
+      // Keep the trouser legs connected as the coat rises over the boots.
+      if(a.move){
+        const hip=(run?2:0)+j;
+        line(hip-1,-6-bob,x+1,y,ink,2);
+        line(hip,-6-bob,x+2,y,pal.b);
+      }
       rect(x,y,4,4,ink);rect(x+1,y+1,2,2,'#85412d');dot(x+1,y+1,'#b16a3c');dot(x+2,y+2,'#9d5438');dot(x+3,y+3,ink);
     }
     const helping=a.task?.job==='rescue'&&!a.move;
@@ -1575,9 +1585,12 @@ const Paint=(()=>{
       else if(bow>1)dot(8,7,'#a7e4ff');
       ctx.translate(reading?-1:-2,-bow);
     }
-    rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);dot(10,14,pal.s);dot(10,12,pal.i);
     const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!aiming(a);
     const armed=a.style===3&&!scared&&(aiming(a)||job==='hunt'||job==='watch');
+    const free=a.move&&!a.load&&!armed&&!ladder&&!scared&&job!=='rescue'&&job!=='douse'&&job!=='relight';
+    const hand=free?9+R(C(pace)*2):9;
+    if(free)line(9,11,hand,13,ink,3);
+    rect(hand,12,3,4,ink);rect(hand+1,13,2,2,pal.S);dot(hand+1,14,pal.s);dot(hand+1,12,pal.i);
     if(a.vigil){
       // Fold both hands around a white flower.
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
@@ -1753,7 +1766,7 @@ const Paint=(()=>{
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
   };
-  function animal(a,t){
+  function animal(a,t,steps=0){
     const k=a.kind;
     if(k==='Hen'&&a.nesting?.work){
       stamp('nestingHen',['.......rrr..','......#wrw#.','w#....#ww#w#','#ww###wwwwoy','.wwwwwwwwr..','.#wwwwwss#..','..#sssss#...','...#####....'],
@@ -1784,7 +1797,7 @@ const Paint=(()=>{
     if(k==='Bluebird')rect(-3,-4,4,R(4*S(t*15)),'#2d6985');
     if(a.move&&['Deer','Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
       const u=k==='Hen'?'#e79235':ink;
-      line(x+2,-2,x+2+R(S(t*16)*1.8),0,u);line(2,-2,2-R(S(t*16)*1.8),0,u);
+      line(x+2,-2,x+2+R(C(steps*PI)*1.8),0,u);line(2,-2,2-R(C(steps*PI)*1.8),0,u);
     }
   }
   const pose=Glenmoss.actorY;
@@ -1802,10 +1815,10 @@ const Paint=(()=>{
     }
   }
   const monsters=drawMonsters({sprite,rect,dot,line,glow,oval});
-  function monster(a,t,portrait=false){
+  function monster(a,t,portrait=false,steps=0){
     const strike=portrait?0:clamp(1-(t*10-a.swing)/5,0,1)||0;
     ctx.save();ctx.translate(R(strike*5),0);
-    monsters.paint(a,t,strike);
+    monsters.paint(a,t,strike,steps);
     ctx.restore();
     if(strike>0){
       const x=15+R(4*strike),y=-R(18*strike)-1;
@@ -1829,7 +1842,7 @@ const Paint=(()=>{
     if(a.inside||a.hidden)return;
     const x=actorX(a,position);
     ctx.save();
-    const y=a.depth&&position?R(position.depth):pose(a,t);
+    const steps=position?.steps??a.steps??0,y=pose(a,t,position);
     ctx.translate(R(x),y);ctx.scale(a.dir,1);
     if(!a.alt&&!a.depth)oval(0,G(x)-y,a.group==='monster'?13:6,1,'#35193873');
     if(t*10-a.hurt<4)ctx.translate(-3,0);
@@ -1847,23 +1860,23 @@ const Paint=(()=>{
         rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Glenmoss.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);
       }
-      person(a,t);
+      person(a,t,steps);
       if(torch)drawTorch(a,t,torch);
-      if(a.task?.job==='mine')miner(a,t);
+      if(a.task?.job==='mine')miner(a,t,steps);
       if(a.agent&&!a.down&&!a.fear&&!a.vigil)visitorCrystal(a,t);
       if(a.fear&&(a.move||t*10-a.fear.since<20)){
         const lift=R(2*Math.abs(S(t*7)));
         sprite(['.####.','#wwwy#','#wyyy#','#yyyo#','#yyyo#','.yyo#.','.####.','......','.####.','.yyo#.','.yyo#.','.####.'],
           {'#':'#542333',w:'#fff6cb',y:'#ffdd47',o:'#ff7637'},-3,-40-lift);
       }
-    }else if(a.group==='monster')monster(a,t);
+    }else if(a.group==='monster')monster(a,t,false,steps);
     else {
       if(t*10-a.startled<10){
         const y=-(critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
       if(a.born)ctx.scale(.72,.72);
-      animal(a,t);
+      animal(a,t,steps);
     }
     ctx.restore();
     // Draw upright regardless of direction, age scaling or a prone pose.
@@ -2141,24 +2154,24 @@ const Paint=(()=>{
       const pos=positions?.get(a.id),x=R(actorX(a,pos));
       if(!visible(x))continue;
       if(a.kind==='Marsh wisp'){
-        const y=pose(a,t)-9,pulse=.91+.08*S(t*3.3+a.id);
+        const y=pose(a,t,pos)-9,pulse=.91+.08*S(t*3.3+a.id);
         const strength=clamp(1-(G(x)-y)/68,0,1);
         spill(x,y,54,46,wispLight,.61*pulse);
         spill(x,G(x),44,12,wispLight,.68*strength*pulse);
       }else if(a.group==='person'){
-        if(a.agent&&!a.fear&&!a.vigil)spill(x,pose(a,t)-27,22,21,wispLight,.55);
+        if(a.agent&&!a.fear&&!a.vigil)spill(x,pose(a,t,pos)-27,22,21,wispLight,.55);
         if(a.task?.job==='mine'){
-          const y=a.depth&&pos?R(pos.depth):pose(a,t);
+          const y=pose(a,t,pos);
           spill(x+a.dir*10,y-17,30,25,warmLight,.34);
         }else if(a.task?.job==='relight'){
           // Follow the smaller flame as the villager lifts it to the wick.
-          const u=x+a.dir*10,y=pose(a,t)-22+taperTip(a.task);
+          const u=x+a.dir*10,y=pose(a,t,pos)-22+taperTip(a.task);
           spill(u,y,27,23,warmLight,.42+.03*S(18*t));
           spill(u,G(u),22,7,warmLight,.23);
         }else if(a.age>=18&&!a.vigil&&!a.depth&&!a.camping&&a.task?.job!=='douse'&&night>.55){
-          const torch=heldTorch(a,t,night);
+          const torch=heldTorch(a,t,night,pos?.steps??a.steps??0);
           torches.set(a.id,torch);
-          const u=x+a.dir*torch.x,y=pose(a,t)+torch.y;
+          const u=x+a.dir*torch.x,y=pose(a,t,pos)+torch.y;
           spill(u,y,43,36,warmLight,.54*torch.power);
           spill(u,G(u),36,11,warmLight,.48*torch.power);
         }
@@ -2172,11 +2185,11 @@ const Paint=(()=>{
     ctx.restore();
   }
 
-  function heldTorch(a,t,night){
+  function heldTorch(a,t,night,steps){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
     const busy=a.resting||a.load||aiming(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
-    const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
+    const bob=a.move?R(Math.abs(S(steps*PI))*(running(a)?2:1)):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
     if(a.task?.job==='fireworks'&&!a.move&&a.task.igniteAt!==undefined){
       const reach=clamp(1-Math.abs(t-a.task.igniteAt*Glenmoss.step)*2,0,1);
@@ -2454,10 +2467,10 @@ const Paint=(()=>{
       mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
-        const x=positions?.get(a.id)?.x??a.x;
+        const pos=positions?.get(a.id),x=pos?.x??a.x;
         if(a.kind==='Marsh wisp'){
-          glow(x,pose(a,t)-9,29+S(t*3.3+a.id)*2,'#43ffef66');
-        }else glow(x,pose(a,t)-6,13,'#b159ef75');
+          glow(x,pose(a,t,pos)-9,29+S(t*3.3+a.id)*2,'#43ffef66');
+        }else glow(x,pose(a,t,pos)-6,13,'#b159ef75');
       }
       ctx.globalAlpha=1;
     }

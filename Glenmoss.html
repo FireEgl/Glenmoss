@@ -630,7 +630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.58.20</footer>
+    <footer id="version">Glenmoss v1.59.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -786,11 +786,127 @@ if(typeof module!=='undefined')module.exports=GlenmossCatalog;
 
 </script>
 <script>
+/* Horizontal travel and footfalls. A world pixel is one sprite pixel.
+   Both the tick loop and the read-only trip planner use advance(). */
+const GlenmossMotion=(()=>{
+  // Start beyond the widest camera with space for a monster and its glow.
+  const step=.1,edge=610,valleyWidth=1284,entry=valleyWidth/2+38;
+  const speed={
+    walk:19,guard:21,run:40,home:22,leisure:15,lantern:25,procession:28,
+    toWater:37,bucket:34,toMine:20,tunnel:18,haul:16
+  };
+  const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];
+  function height(x){
+    if(x>=-18&&x<=50)return -Math.sin(Math.PI*(x+18)/68)*5;
+    for(let i=1;i<hills.length;i++){
+      const [r,b]=hills[i];
+      if(x<=r){const [l,a]=hills[i-1];return a+(b-a)*Math.max(0,(x-l)/(r-l))}
+    }
+    return -21;
+  }
+  const ground=x=>Math.round(height(x));
+  // Sample the unrounded path across a boot length. A single pixel stair
+  // in the artwork shouldn't cause a sudden change in walking speed.
+  const grades=new Float32Array(2*entry+1);
+  for(let x=-entry;x<=entry;x++)grades[x+entry]=(height(x+3)-height(x-3))/6;
+
+  const walkingPace=age=>1-Math.min(50,Math.max(0,age-30))/100;
+  const personSpeed=(age,rate)=>rate===speed.run?rate:rate*walkingPace(age);
+  // Stable across saves, jobs and changes of clothing. Don't consume RNG.
+  const trait=(id,n)=>(Math.imul(id,n)>>>0)/4294967296;
+  const paceFactor=id=>.94+.06*trait(id,0x9e3779b1);
+  function footLength(a,ladder=false){
+    if(ladder)return 6;
+    if(a.group==='person')return (a.age<13?4.5:a.sprinting?8:6.5)+.8*(trait(a.id,0x6c8e9cf5)-.5);
+    if(a.group==='monster')return a.kind==='Stone brute'?10:8;
+    return a.kind==='Frog'?4:a.kind==='Rabbit'?6:8;
+  }
+  // A count of steps, including the fraction under way. Switch gaits
+  // without changing which foot is planted. Old saves start at zero.
+  function finishMove(a,x,depth){
+    const dx=a.x-x,dy=(a.depth||0)-depth;
+    if(!dx&&!dy){
+      a.move=false;
+      if(a.vx)a.vx=0;
+      if(a.sprinting)a.sprinting=false;
+      return;
+    }
+    a.vx=dx;
+    if(dy)a.sprinting=false;
+    a.steps=(a.steps||0)+Math.abs(dy||dx)/footLength(a,!!dy);
+  }
+
+  // Leave a little space behind other walkers. With a single path through
+  // the valley this must never form a queue behind a slower or stopped actor.
+  function company(w,a,dir){
+    let ease=1;
+    for(const b of w.actors){
+      if(b===a||b.group!=='person'||b.dead||b.inside||b.down||b.depth||b.hidden)continue;
+      const gap=dir*(b.x-a.x);
+      if(gap<0||gap>=22||gap===0&&a.id<b.id)continue;
+      const following=b.move&&b.dir===dir;
+      const yieldBy=following?.16:.06;
+      ease=Math.min(ease,1-yieldBy*Math.min(1,(22-gap)/12));
+    }
+    return ease;
+  }
+  // vx is the signed displacement of the previous tick. A turn starts
+  // with a short planting step. Cap the approach so the last stride lands
+  // at working distance, even for a ladder that needs exact alignment.
+  function advance(x,dir,left,vx,rate,personal,surface,ease){
+    let pace=personal;
+    if(surface){
+      const downhill=dir*grades[Math.round(x)+entry]||0;
+      pace=Math.min(1,pace+downhill*(downhill>0?.08:.23));
+    }
+    const limit=rate*step*pace*ease;
+    const previous=vx*dir;
+    const launch=rate>=30?.75:previous<0?.16:.34;
+    const accelerating=Math.max(0,previous)+limit*launch;
+    const braking=limit*.18+left*.42;
+    return Math.min(left,limit,accelerating,braking);
+  }
+  const stopAt=(from,to,stop)=>Math.abs(to-from)<=stop?from:to-Math.sign(to-from)*stop;
+  function walk(w,a,x,rate,stop=1){
+    const goal=a.goal=Math.min(edge,Math.max(-edge,x));
+    const distance=goal-a.x,dir=Math.sign(distance),remaining=Math.abs(distance)-stop;
+    a.move=remaining>1e-8;
+    if(!a.move){a.vx=0;return true}
+    const person=a.group==='person',run=person&&rate===speed.run;
+    const surface=!a.depth&&!a.alt&&a.kind!=='Trout'&&!run;
+    const ease=person&&surface&&rate<30?company(w,a,dir):1;
+    const pace=person?personSpeed(a.age,rate):rate;
+    const stride=advance(a.x,dir,remaining,a.vx||0,pace,run?1:paceFactor(a.id),surface,ease);
+    a.dir=dir;
+    a.vx=dir*stride;
+    a.x=stride===remaining?stopAt(a.x,goal,stop):a.x+dir*stride;
+    if(person)a.sprinting=run;
+    return false;
+  }
+  // Braking at the edge of biting range would let even the slowest
+  // moving prey stay just out of reach. Close the gap until in range.
+  function pursue(w,a,prey,rate,reach){
+    if(Math.abs(prey.x-a.x)<=reach){
+      a.move=false;a.goal=prey.x;
+      return true;
+    }
+    walk(w,a,prey.x,rate,0);
+    return false;
+  }
+  return {step,edge,valleyWidth,entry,speed,ground,walkingPace,personSpeed,
+    paceFactor,footLength,finishMove,company,advance,stopAt,walk,pursue};
+})();
+if(typeof module!=='undefined')module.exports=GlenmossMotion;
+
+</script>
+<script>
 /* Rules used by both the simulation and the Node visitor estimates.
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
   const {dutyJobs,exclusive}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const step=.1,yearTicks=216/step,visitorAge=25;
+  const {step,speed,walkingPace,personSpeed,advance,paceFactor,company}=
+    typeof module!=='undefined'?require('./motion'):GlenmossMotion;
+  const yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
   const restMax=1440,awakeSeconds=480,sleepSeconds=72,mealSeconds=300;
@@ -807,28 +923,22 @@ const GlenmossWork=(()=>{
     const value=Math.min(100,hunger+hungerGain*ticks),whole=Math.round(value);
     return Math.abs(value-whole)<1e-9?whole:value;
   }
-  const speed={
-    walk:19,guard:21,run:40,home:22,leisure:15,lantern:25,procession:28,
-    toWater:37,bucket:34,toMine:20,tunnel:18,haul:16
-  };
   const workTicks={
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
     pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
   // Each timber spans ten health points. Keep fractional work in the old
   // repair units so a paid section from an older save can finish in place.
-  const sectionWait=.32,rebuildRate=10*workTicks.repair/workTicks.build;
+  const workPause=.32,rebuildRate=10*workTicks.repair/workTicks.build;
   const rebuiltTicks=h=>Math.floor(((h.health%10)*workTicks.repair+(h.repairTicks||0))/rebuildRate);
   function constructionTicks(h,done=0){
     const sections=10-(h?.build||0);
     if(h?.burnedAt!==undefined)done=rebuiltTicks(h);
-    return sections*workTicks.build-done+Math.max(0,sections-1)*Math.floor(sectionWait/step);
+    return sections*workTicks.build-done+Math.max(0,sections-1)*Math.floor(workPause/step);
   }
   // A load takes about as long to break free as a round trip underground.
   const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
-  const walkingPace=age=>1-Math.min(50,Math.max(0,age-30))/100;
-  const personSpeed=(age,rate)=>rate===speed.run?rate:rate*walkingPace(age);
   const workSpeed=(rate,hunger)=>rate*(hunger>=99?.81:1);
   const streamX=style=>16+(style%3-1)*9;
   const douseX=(fire,style)=>fire.x-Math.sign(fire.x)*(fire.size!==undefined?25:35+style%2*6);
@@ -840,52 +950,61 @@ const GlenmossWork=(()=>{
   function siteTask(w,duty,site,label){
     return {job:dutyJobs[duty],id:site.id,x:site.x,label,claimedAt:w.tick};
   }
-  function walkTicks(distance,rate,age){
-    return Math.ceil(Math.abs(distance)/(personSpeed(age,rate)*step));
-  }
-  // Advance by birthdays, without ticking a copy of the world or consuming RNG.
-  // A worker can have a birthday partway through a shift.
-  function travelTicks(w,a,distance,rate,delay=0){
-    const age=a.age??visitorAge;
-    const phase=a.birthday===undefined?0:(w.tick-a.birthday)%yearTicks;
-    let elapsed=0,remaining=Math.abs(distance);
-    while(remaining>0){
-      const time=phase+delay+elapsed;
-      const years=age+Math.floor(time/yearTicks);
-      const duration=walkTicks(remaining,rate,years);
-      const untilBirthday=yearTicks-time%yearTicks;
-      if(duration<=untilBirthday||years>=80||rate===speed.run)return elapsed+duration;
-      remaining-=untilBirthday*personSpeed(years,rate)*step;
-      elapsed+=untilBirthday;
+  // Forecast just one leg with the same step as walk(). Keep direction for
+  // hills, the current stride for work in progress and birthdays en route.
+  // Nearby walkers can affect the approach. Beyond them the path is open
+  // and the MCP margin covers traffic we can't predict.
+  function travelTicks(w,a,from,to,rate,{delay=0,stop=0,underground=false,work=false}={}){
+    const dir=Math.sign(to-from),run=rate===speed.run;
+    const personal=run?1:paceFactor(a.id??w.next);
+    const surface=!underground&&!run;
+    const here=from===a.x&&!delay;
+    const ease=here&&surface&&rate<30?company(w,a,dir):1;
+    let x=from,vx=here?a.vx||0:0,ticks=0;
+    let age=a.age??visitorAge;
+    // Birthdays are processed by nature() once per simulation second.
+    let birthday=a.birthday===undefined?Infinity:Math.ceil((a.birthday+(age+1)*yearTicks)/10)*10;
+    let pace=personSpeed(age,rate);
+    const hungry=work?Math.ceil((99-a.hunger-1e-9)/hungerGain)-delay:Infinity;
+    while((to-x)*dir>stop+1e-8){
+      ticks++;
+      if(w.tick+delay+ticks>=birthday){
+        pace=personSpeed(++age,rate);
+        birthday+=yearTicks;
+      }
+      const left=(to-x)*dir-stop;
+      const nearby=ticks<12?ease+(1-ease)*ticks/12:1;
+      vx=dir*advance(x,dir,left,vx,ticks>=hungry?workSpeed(pace,99):pace,personal,surface,nearby);
+      x+=vx;
     }
-    return elapsed;
+    return ticks;
   }
   // Budget the same phases used by mineWork, starting at the current phase.
   // Birthdays spent mining also affect how fast the worker can haul the load home.
   function mineTripTicks(w,a,t,{entrance,drop,delay=0}){
     const phase=t?.phase||'approach',d=w.mine.drives[t?.index]||w.mine.drives.at(-1);
-    const length=Math.abs(d.offset),depth=a.depth||0;
+    const face=entrance+d.offset,depth=a.depth||0;
     let ticks=0;
-    const walk=(distance,rate)=>{ticks+=travelTicks(w,a,distance,rate,delay+ticks)};
-    if(phase==='approach')walk(a.x-entrance,speed.toMine);
+    const walk=(from,to,rate,opts)=>{ticks+=travelTicks(w,a,from,to,rate,{delay:delay+ticks,...opts})};
+    if(phase==='approach'){walk(a.x,entrance,speed.toMine);ticks++}
     if(phase==='approach'||phase==='down')ticks+=climbTicks(d.level-depth);
     if(['approach','down','tunnel'].includes(phase)){
-      walk(phase==='tunnel'?entrance+d.offset-a.x:length,speed.tunnel);
+      walk(phase==='tunnel'?a.x:entrance,face,speed.tunnel,{underground:true});ticks++;
     }
     if(phase!=='return'&&phase!=='up'){
       ticks+=Math.max(0,extractionTicks-(phase==='extract'?t.work||0:0));
     }
     if(phase!=='up'){
-      walk(phase==='return'?a.x-entrance:length,speed.haul);
+      walk(phase==='return'?a.x:face,entrance,speed.haul,{underground:true});ticks++;
       ticks+=climbTicks(d.level);
     }else ticks+=climbTicks(depth);
-    walk(drop-entrance,speed.walk);
+    walk(entrance,drop,speed.walk,{stop:3,work:true});
     return ticks+workTicks.deliver;
   }
   return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
     hungerGain,unassistedRest,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
-    sectionWait,rebuildRate,rebuiltTicks,constructionTicks,
-    walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,walkTicks,travelTicks};
+    workPause,rebuildRate,rebuiltTicks,constructionTicks,
+    walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,travelTicks};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWork;
 
@@ -897,10 +1016,8 @@ const GlenmossCore = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,speed,restMax}=Work;
 
-  const hour=9,edge=610;
-  // The camera never sees past these banks, even in whole-valley mode.
-  // Leave space beyond them for the widest monster sprite and its glow.
-  const valleyWidth=1284,entry=valleyWidth/2+38;
+  const hour=9;
+  const {edge,valleyWidth,entry,ground,walk,pursue}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
   // Jobs, movement and animation always run on w.tick. Only daylight and
   // calendar events switch clocks. Keep exact seconds when switching back.
@@ -940,15 +1057,6 @@ const GlenmossCore = (() => {
       if(d<limit && fn(a)){n=a;limit=d}
     }
     return n;
-  }
-  const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];
-  function ground(x){
-    if(x>=-18 && x<=50) return -Math.round(Math.sin(Math.PI*(x+18)/68)*5);
-    for(let i=1;i<hills.length;i++){
-      const [r,b]=hills[i];
-      if(x<=r){const [l,a]=hills[i-1];return Math.round(a+(b-a)*clamp((x-l)/(r-l),0,1))}
-    }
-    return -21;
   }
   function stamp(w){
     return w.timeLock||w.localClock||w.clockOffset?{t:w.tick,day:day(w),hour:time(w)}:{t:w.tick};
@@ -1027,14 +1135,6 @@ const GlenmossCore = (() => {
   }
   const pitX=-42,mining=Work.mine,tunnelNames=['east','west'];
   const villagerRunSpeed=speed.run;
-  function walk(a,x,v,stop=1) {
-    if(a.group==='person')v=Work.personSpeed(a.age,v);
-    a.goal=clamp(x,-edge,edge);
-    const d=a.goal-a.x;
-    a.move=Math.abs(d)>stop;
-    if (a.move) {a.dir=Math.sign(d);a.x+=a.dir*Math.min(Math.abs(d),v*step)}
-    return !a.move;
-  }
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
   // One world pixel is one sprite pixel. The rail sits at shoulder height.
   const crossbowRange=150,boltSpeed=22;
@@ -1073,7 +1173,7 @@ const GlenmossCore = (() => {
     farmPlots,appleCount,readyOrchard,clearApples,pick,rand,nearest,ground,stamp,effect,
     roles,arrivals,standing,safeHome,cottagePercent,cottagePressure,population,game,
     winterPatrol,species,animals,monsters,sites,fruitTrees,treeHeight,appleX,windfallX,
-    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,hostile,
+    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,pursue,hostile,
     crossbowRange,boltSpeed,nearestHome,exhausted,exposed,scorched,leaveBed,needsFood,
     ripeCones,harvestGrowth,growing,guardRecovery,timberLoad,sleepReserve,
     sleepingIndoors,dayTicks,nearbyFoe};
@@ -1538,7 +1638,7 @@ const GlenmossMining = (() => {
     switch(t.phase){
       case 'approach':
         a.action=t.label;
-        if(walk(a,pitX,speed.toMine,0)){
+        if(walk(w,a,pitX,speed.toMine,0)){
           a.depth=0;t.phase='down';
           log(w,a.kind+' started a shift in the '+tunnelNames[t.index]+' tunnel.','mine',a);
         }
@@ -1550,7 +1650,7 @@ const GlenmossMining = (() => {
         break;
       case 'tunnel':
         a.action='Walking to the ore face';
-        if(walk(a,pitX+d.offset,speed.tunnel,0)){
+        if(walk(w,a,pitX+d.offset,speed.tunnel,0)){
           t.phase='extract';t.work=0;
         }
         break;
@@ -1564,7 +1664,7 @@ const GlenmossMining = (() => {
         break;
       case 'return':
         a.action='Hauling ore to the ladder';
-        if(walk(a,pitX,speed.haul,0))t.phase='up';
+        if(walk(w,a,pitX,speed.haul,0))t.phase='up';
         break;
       case 'up':{
         const danger=a.depth<=25&&nearest(w.actors,pitX,hostile,51);
@@ -1587,9 +1687,9 @@ const GlenmossMining = (() => {
     }
   }
   // After a rescue both people must reach the ladder before climbing out.
-  function leaveMine(a){
+  function leaveMine(w,a){
     a.action='Returning to the ladder';
-    if(!walk(a,pitX,speed.home,0))return;
+    if(!walk(w,a,pitX,speed.home,0))return;
     a.action='Climbing out of the mine';a.move=true;
     a.depth=Math.max(0,a.depth-mining.ladderStep);
     if(!a.depth)delete a.mineIndex;
@@ -1604,7 +1704,7 @@ if(typeof module!=='undefined')module.exports=GlenmossMining;
 <script>
 /* Lantern fuel, monster pressure and lighting rounds. */
 const GlenmossLanterns = (() => {
-  const {step,speed,workTicks}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,speed,workTicks,travelTicks}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,secondsPerTick,time,dawn,nightfall,dark,rand,nearest,ground,safeHome,
     cottagePressure,walk,hostile,scorched}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -1726,7 +1826,7 @@ const GlenmossLanterns = (() => {
       t=lampTask(w,a,l=>onRoute(l)&&clear(l));
       if(!t)return false;
       const workPerHour=w.localClock?3600*w.speed:hour;
-      if(!w.timeLock&&time(w)<dawn&&Math.abs(t.x-a.x)/speed.lantern+workTicks.relight*step>(dawn-time(w))*workPerHour)return false;
+      if(!w.timeLock&&time(w)<dawn&&(travelTicks(w,a,a.x,t.x,speed.lantern)+workTicks.relight)*step>(dawn-time(w))*workPerHour)return false;
       a.task=t;
     }
     const l=lanterns(w).find(l=>l.id===t.id);
@@ -1735,7 +1835,7 @@ const GlenmossLanterns = (() => {
       return false;
     }
     a.action=t.label;
-    if(!walk(a,t.x,speed.lantern,0))return true;
+    if(!walk(w,a,t.x,speed.lantern,0))return true;
     a.dir=t.dir;t.work++;
     a.action='Relighting '+l.name.toLowerCase();
     t.lift=ground(a.x)-l.y;
@@ -1760,7 +1860,7 @@ if(typeof module!=='undefined')module.exports=GlenmossLanterns;
 /* Hunger, rest, shelter, flight and rescue for all villagers. */
 const GlenmossSurvival = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {step,walkingPace,speed,workTicks,restMax,restLoss}=Work;
+  const {step,speed,workTicks,restMax,restLoss}=Work;
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -1798,15 +1898,17 @@ const GlenmossSurvival = (() => {
     a.rest=a.bedWalk.unassisted;
     delete a.bedWalk;
   }
+  // Even a very old walker on a crowded hill makes at least 30% of
+  // normal pace. Skip detailed forecasts while rest is comfortably above it.
+  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*step))*restLoss;
   // Recheck the remaining distance after each step. Store ordinary stamina
   // separately so the walking allowance cannot carry over to another job.
   function enterCottage(w,a,home,pace,toSleep){
     const reach=3;
-    if(!walk(a,home.x,pace,reach)){
-      if(toSleep){
-        const remaining=Math.max(0,Math.abs(home.x-a.x)-reach);
+    if(!walk(w,a,home.x,pace,reach)){
+      if(toSleep&&(a.rest<=tripReserve(a,home.x,pace)||a.hunger>=100)){
         // Count this step and the tick to enter, plus future walking ticks.
-        const needed=(2+Work.travelTicks(w,a,remaining,pace,1))*restLoss;
+        const needed=(2+Work.travelTicks(w,a,a.x,home.x,pace,{stop:reach}))*restLoss;
         if(a.rest<needed||a.hunger>=100){
           a.bedWalk={unassisted:Work.afterAwake(a.rest)};
           a.rest=Math.max(a.rest,needed);
@@ -1868,7 +1970,7 @@ const GlenmossSurvival = (() => {
       (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin)));
     if(refuge){
       a.fear.mode='shelter';
-      if(walk(a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
+      if(walk(w,a,refuge.x,villagerRunSpeed,3))hideIn(w,a);
       else a.action='Fleeing to cottage '+(refuge.style+1);
     }else if(a.style===3){
       // If trapped, the ranger can still cover the evacuation with the crossbow.
@@ -1905,7 +2007,7 @@ const GlenmossSurvival = (() => {
         a.action='Cowering';
       }else{
         a.fear.mode='run';
-        walk(a,safe,villagerRunSpeed,2);
+        walk(w,a,safe,villagerRunSpeed,2);
         a.action=trapped?'Seeking cover':'Fleeing the '+a.fear.kind.toLowerCase();
       }
     }
@@ -1971,6 +2073,13 @@ const GlenmossSurvival = (() => {
     return a.life>=3&&!scorched(w,x)&&!w.actors.some(m=>hostile(m)&&
       m.x>Math.min(x,a.x)-96&&m.x<Math.max(x,a.x)+96);
   }
+  function rescueSpot(helper,p){
+    // Leave room beside the prone villager, even if the helper started
+    // very close or the patient fell at the edge of the valley.
+    let side=Math.sign(helper.x-p.x)||1;
+    if(Math.abs(p.x+side*14)>edge)side=-side;
+    return p.depth?p.x+clamp(pitX-p.x,-14,14):p.x+side*14;
+  }
   function assignRescues(w){
     const patients=patientsByUrgency(w);
     if(!patients.length)return;
@@ -1988,11 +2097,7 @@ const GlenmossSurvival = (() => {
       }
       const helper=nearest(w.actors,p.x,a=>a.task?.job!=='rescue'&&available(a)&&clear(a));
       if(!helper)continue;
-      // Leave room beside the prone villager, even if the helper started
-      // very close or the patient fell at the edge of the valley.
-      let side=Math.sign(helper.x-p.x)||1;
-      if(Math.abs(p.x+side*14)>edge)side=-side;
-      const x=p.depth?p.x+clamp(pitX-p.x,-14,14):p.x+side*14;
+      const x=rescueSpot(helper,p);
       helper.task={job:'rescue',id:p.id,x,work:0,claimedAt:w.tick};
       helper.wait=0;
     }
@@ -2007,14 +2112,14 @@ const GlenmossSurvival = (() => {
     }
     if(p.downCause==='hunger'&&!w.food){releaseTask(a,'No food remains to treat starvation.');return false}
     if(p.depth&&(!a.depth||a.depth<p.depth)){
-      if(!a.depth&&!walk(a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
+      if(!a.depth&&!walk(w,a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
       else{
         a.depth=Math.min(p.depth,(a.depth||0)+mining.ladderStep);
         a.action='Climbing down to help '+p.kind;a.move=true;
       }
       return true;
     }
-    if(!walk(a,t.x,villagerRunSpeed,1)||Math.abs(p.x-a.x)>15){
+    if(!walk(w,a,t.x,villagerRunSpeed,1)||Math.abs(p.x-a.x)>15){
       a.action='Running to help '+p.kind;
       return true;
     }
@@ -2053,8 +2158,11 @@ const GlenmossSurvival = (() => {
     // A fight can pull a ranger across the valley in the middle of a hunt.
     // Use the lull to rest with a quarter bar in reserve, plus the walk home.
     // An alarm still takes priority over this routine on every tick.
-    const trip=home?Math.abs(a.x-home.x)/(Work.personSpeed(a.age,speed.home)*step):0;
-    if(!a.napping&&a.rest>sleepReserve(a)+trip*restLoss)return false;
+    if(!a.napping){
+      const spare=a.rest-sleepReserve(a);
+      if(spare>0&&(!home||spare>tripReserve(a,home.x,speed.home)||
+        spare>Work.travelTicks(w,a,a.x,home.x,speed.home,{stop:3})*restLoss))return false;
+    }
     if(!home){
       // A settlement with no roof still needs someone awake to rebuild.
       // Short outdoor naps provide no protection against attacks or fire.
@@ -2062,7 +2170,7 @@ const GlenmossSurvival = (() => {
       // Let a hungry villager finish one meal without alternating between
       // supper and a nap as the rest meter crosses the wake-up threshold.
       if(!collecting&&!a.cargo&&a.hunger>65&&mealAvailable(w)){
-        const trip=Math.ceil(Math.abs(220-a.x)/(15*walkingPace(a.age)*step));
+        const trip=Work.travelTicks(w,a,a.x,220,speed.leisure,{stop:3});
         const eaten=a.task?.job==='eat'?a.task.work||0:0;
         if(a.rest>(trip+workTicks.eat-eaten+3)*restLoss){delete a.napping;return false}
       }
@@ -2105,7 +2213,7 @@ const GlenmossSurvival = (() => {
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
-    canReachPatient,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
+    canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;
 
@@ -2168,7 +2276,7 @@ const GlenmossConstruction = (() => {
       const cost=projectCost(h,'rebuild');
       if(cost.iron>w.mine.ore||!w.wood&&h.repairTicks===undefined)continue;
       const missing=Math.max(0,cost.timber-w.wood);
-      const ticks=Work.walkTicks(h.x-a.x,speed.walk,a.age)+Work.constructionTicks(h);
+      const ticks=Work.travelTicks(w,a,a.x,h.x,speed.walk,{work:true,stop:11})+Work.constructionTicks(h);
       if(missing<shortage||missing===shortage&&ticks<soonest){
         target=h;shortage=missing;soonest=ticks;
       }
@@ -2238,7 +2346,7 @@ const GlenmossConstruction = (() => {
       const work=job==='repair'?(Math.floor(5-h.health)+1)*workTicks.repair-(h.repairTicks||0):
         Work.constructionTicks(h);
       const delay=job==='rebuild'?Math.max(0,h.burnedAt+45-w.tick):0;
-      const arrival=Work.walkTicks(h.x-a.x,speed.walk,a.age);
+      const arrival=Work.travelTicks(w,a,a.x,h.x,speed.walk,{work:true,stop:job==='repair'?17:11});
       const trips=Math.ceil(Math.max(0,cost.timber-w.wood)/timberLoad);
       const score=work+Math.max(delay,arrival)+trips*workTicks.fell+
         (cost.iron>w.mine.ore?Work.climbTicks(w.mine.depth)*2:0);
@@ -2387,7 +2495,7 @@ const GlenmossConstruction = (() => {
     recordResponse(w,h,a);
     if(task.phase==='fill'){
       a.action='Running to the stream';
-      if(!walk(a,task.x,speed.toWater,2))return true;
+      if(!walk(w,a,task.x,speed.toWater,2))return true;
       a.action='Filling a bucket';
       if(++task.work===workTicks.fill){
         task.phase='carry';task.work=0;
@@ -2396,7 +2504,7 @@ const GlenmossConstruction = (() => {
     }else{
       task.x=Work.douseX(h,a.style);
       a.action='Carrying water to '+fireName(h);
-      if(!walk(a,task.x,speed.bucket,2))return true;
+      if(!walk(w,a,task.x,speed.bucket,2))return true;
       a.action='Dousing the flames';a.dir=Math.sign(h.x-a.x);
       if(++task.work===4){
         const end=firePoint(h);
@@ -2445,7 +2553,7 @@ const GlenmossConstruction = (() => {
       effect(w,{x:a.x+a.dir*9},'chips',17);
     }
     if(t.work<workTicks.build)return;
-    a.wait=Work.sectionWait;
+    a.wait=Work.workPause;
     if(rebuilding)delete h.repairTicks;
     else{
       if(!w.wood||h.build>=10||!payIron(w,h))return releaseProject(w,a,h);
@@ -2496,7 +2604,7 @@ const GlenmossConstruction = (() => {
     if(a.story.repairs===1)memory(w,a,'Completed their first repair at cottage '+(h.style+1)+'.','home');
     w.stats.repairs++;reinforce(w,h);
     log(w,a.kind+(roof?' restored the roof of cottage '+(h.style+1)+'.':' mended a cottage wall.'),'home',h);
-    a.task=null;a.wait=.32;
+    a.task=null;a.wait=Work.workPause;
   }
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
@@ -2735,7 +2843,7 @@ const GlenmossFamilies = (() => {
     if(i<0)return false;
     const side=i%2?1:-1,x=f.x+side*(16+16*Math.floor(i/2));
     a.task=a.agent?{job:'funeral',x,label:funeralWalk(f)}:null;a.wait=0;
-    if(walk(a,x,speed.procession,1)){
+    if(walk(w,a,x,speed.procession,1)){
       a.dir=-side;a.vigil=f.id;
       a.action='Mourning '+f.name;
     }else{
@@ -2834,7 +2942,7 @@ const GlenmossFamilies = (() => {
     if(!mate)return false;
     a.task=null;a.wait=0;
     const side=i===0?1:-1;
-    if(walk(a,c.x-side*8,23,2)){
+    if(walk(w,a,c.x-side*8,23,2)){
       a.dir=side;
       a.action=(c.wed?'Celebrating with ':'Waiting for ')+mate.kind;
       if(c.wed&&(w.tick-c.wed)%20===12)effect(w,a,'heart',27);
@@ -2902,7 +3010,7 @@ const GlenmossFamilies = (() => {
     const meal=a.hunger>60&&mealAvailable(w);
     if(meal&&!house){
       a.action='Going to the mill for supper';
-      if(walk(a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
+      if(walk(w,a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
       return;
     }
     if(house&&(a.age<2||dark(w)||wet(w)||meal)){
@@ -2924,7 +3032,7 @@ const GlenmossFamilies = (() => {
     const goal=visit?parent.x-parent.dir*13:center+Math.sin(Math.floor(w.tick/72)+a.id)*42;
     // Follow a moving parent in stride. At a stop, give them room to shift
     // their feet without switching between a walk and a lesson every tick.
-    const arrived=walk(a,goal,a.age<2?10:a.age<13?16:20,visit?(parent.move?0:a.move?3:10):5);
+    const arrived=walk(w,a,goal,a.age<2?10:a.age<13?16:20,visit?(parent.move?0:a.move?3:10):5);
     if(visit&&parent.move){
       a.action='Following '+parent.kind;
       return;
@@ -2961,7 +3069,7 @@ if(typeof module!=='undefined')module.exports=GlenmossFamilies;
 const GlenmossCombat = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,restMax}=Work;
-  const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,
+  const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -3118,7 +3226,7 @@ const GlenmossCombat = (() => {
     if(Math.abs(dx)>crossbowRange||a.closingOn===target.id&&Math.abs(dx)>crossbowRange-16&&
         !(ready&&a.cd<=0)){
       a.closingOn=target.id;
-      walk(a,target.x,pace,0);
+      walk(w,a,target.x,pace,0);
       if(defending)a.action='Running into range';
       return false;
     }
@@ -3132,7 +3240,7 @@ const GlenmossCombat = (() => {
       const aim=sightBolt(w,a,target,centre)||sightBolt(w,a,target,centre-height*.28)||
         sightBolt(w,a,target,centre+height*.25);
       if(!aim){
-        walk(a,target.x,pace,0);
+        walk(w,a,target.x,pace,0);
         if(!defending)a.activityCode='reposition';
         a.action='Seeking a clear shot';
         return false;
@@ -3157,11 +3265,12 @@ const GlenmossCombat = (() => {
     return {x:shot.x+dx*f+extra*Math.cos(angle),y:shot.y+dy*f-bend*f*(1-f)+extra*Math.sin(angle),angle};
   }
   // Use the same altitude, hops and roosting pose for collision and drawing.
-  function actorY(a,t){
-    if(a.depth>0)return Math.round(a.depth);
-    const k=a.kind,y=(k==='Trout'?0:ground(a.x))-a.alt;
-    if(a.resting)return Math.round(y);
-    const hop=a.move?Math.abs(Math.sin(t*6+a.id))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
+  function actorY(a,t,position){
+    if(a.depth>0)return Math.round(position?.depth??a.depth);
+    const k=a.kind,y=(k==='Trout'?0:ground(position?.x??a.x))-(position?.alt??a.alt);
+    if(a.resting||a.group==='person')return Math.round(y);
+    const steps=position?.steps??a.steps??0;
+    const hop=a.move?Math.abs(Math.sin(Math.PI*steps))*(k==='Rabbit'||k==='Frog'||k==='Moss blob'?4:1):0;
     return Math.round(y-hop-(a.alt?Math.sin(t*2+a.id)*2:0));
   }
   // The painter and the listener follow the same sign. Give a fresh hit
@@ -3345,7 +3454,7 @@ const GlenmossCombat = (() => {
     if(a.returnAt===undefined){
       const speed=a.kind==='Stone brute'?24:Math.max(32,v*2.2);
       a.action='Retreating '+(a.retreat<0?'west':'east');
-      if(!walk(a,a.refuge,speed,0))return true;
+      if(!walk(w,a,a.refuge,speed,0))return true;
       a.returnAt=w.tick+retreatTicks;
     }
     if(w.tick<a.returnAt){
@@ -3366,7 +3475,7 @@ const GlenmossCombat = (() => {
       const distance=range*(.7+.3*rand(w));
       a.patrol=clamp(a.x+side*distance,60-edge,edge-60);
     }
-    if(walk(a,a.patrol,v)){
+    if(walk(w,a,a.patrol,v)){
       delete a.patrol;a.wait=rand(w)*1.5;
     }
   }
@@ -3392,7 +3501,7 @@ const GlenmossCombat = (() => {
       a.action=attacker?'Fighting back against '+attacker.kind:
         person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
       const pace=attacker?Math.max(32,v*2):person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
-      const close=walk(a,prey.x,pace,12);
+      const close=pursue(w,a,prey,pace,12);
       a.dir=Math.sign(prey.x-a.x)||a.dir;
       if(fly){
         const goal=prey.alt+Math.min(fly,4+Math.abs(prey.x-a.x)*.44);
@@ -3410,7 +3519,7 @@ const GlenmossCombat = (() => {
       const c=nearest(w.crops,a.x,c=>c.growth>.48,64);
       if(c){
         a.action='Eating '+c.type.toLowerCase();
-        if(walk(a,c.x,v,4)&&a.cd<=0){
+        if(walk(w,a,c.x,v,4)&&a.cd<=0){
           c.growth=.07;effect(w,a,'leaf',14,'crunch');a.cd=3.8;a.swing=w.tick;
           feedMonster(w,a);
           log(w,'A '+a.kind.toLowerCase()+' ruined the '+c.type.toLowerCase()+'.','shield',c);
@@ -3423,7 +3532,7 @@ const GlenmossCombat = (() => {
       a.action='Closing in on cottage '+(h.style+1);
       // Raiders cover open country briskly, slowing near their target.
       const pace=Math.abs(a.x-h.x)>48?Math.max(v,25):v;
-      if(walk(a,h.x+side*31,pace,1)){
+      if(walk(w,a,h.x+side*31,pace,1)){
         a.action='Attacking cottage '+(h.style+1);a.dir=-side;
         if(fly)a.alt=Math.min(10,fly);
         if(a.cd<=0)attackWall(w,a,h,side);
@@ -3452,7 +3561,7 @@ const GlenmossCombat = (() => {
   }
   function patrol(w,a){
     const r=a.route;
-    if(!walk(a,r.x,Work.workSpeed(r.pace,a.hunger)))return;
+    if(!walk(w,a,r.x,Work.workSpeed(r.pace,a.hunger)))return;
     completed(w,a,'guard');
     const end=Math.abs(a.x-r.end)<=1;
     if(end){
@@ -3481,7 +3590,7 @@ if(typeof module!=='undefined')module.exports=GlenmossCombat;
 /* Animal behavior, roosts and quiet places shared with villagers. */
 const GlenmossWildlife = (() => {
   const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
-    species,windfallX,pitX,walk,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+    species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
@@ -3489,7 +3598,7 @@ const GlenmossWildlife = (() => {
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
     a.action=label;
-    if(walk(a,a.goal,v)){
+    if(walk(w,a,a.goal,v)){
       a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
       a.wait=rand(w)*2;
       if(a.kind==='Frog')a.goal=a.home<12?clamp(a.goal,-44,-16):clamp(a.goal,50,72);
@@ -3503,7 +3612,7 @@ const GlenmossWildlife = (() => {
     if(!a.fall){
       a.action='Carried by an osprey';
       a.alt=72+Math.min(25,Math.abs(a.x-landing)*.14);
-      if(!walk(a,landing,36,0))return;
+      if(!walk(w,a,landing,36,0))return;
       (w.ospreys??=[]).push({x:a.x,dir:a.dir,t:w.tick,id:a.id});
       a.fall=0;
     }
@@ -3577,7 +3686,7 @@ const GlenmossWildlife = (() => {
     }
     const fish=a.kind==='Trout';
     if(!a.resting){
-      const arrived=walk(a,bed.x,Math.max(v,11),0);
+      const arrived=walk(w,a,bed.x,Math.max(v,11),0);
       // Fold wings only once both feet are on the perch.
       const alt=fly?Math.min(Math.max(fly,bed.alt+6),bed.alt+Math.abs(a.x-bed.x)*.65):bed.alt;
       a.alt+=clamp(alt-a.alt,-1.6,1.6);
@@ -3608,7 +3717,7 @@ const GlenmossWildlife = (() => {
     const threat=a.flight.kind;
     a.action='Fleeing a '+threat.toLowerCase();
     a.alt=fly?fly+12:0;
-    if(walk(a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
+    if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
       delete a.flight;
       a.goal=a.x;
       // Catch breath before foraging. At night seek cover immediately.
@@ -3624,7 +3733,7 @@ const GlenmossWildlife = (() => {
     if(!w.timeLock&&remaining>0&&remaining<=3){
       a.wait=0;
       a.action='Returning to the reeds';
-      if(walk(a,a.home<12?-21:53,v,0)){
+      if(walk(w,a,a.home<12?-21:53,v,0)){
         if(w.tick-(a.croak??-100)>15)a.croak=w.tick;
         a.action='Calling from the reeds';
       }
@@ -3632,7 +3741,7 @@ const GlenmossWildlife = (() => {
     }
     if(a.wait>0){a.move=false;return}
     a.action='Hopping';
-    if(!walk(a,a.goal,v,0))return;
+    if(!walk(w,a,a.goal,v,0))return;
     a.seed??=(w.seed^Math.imul(a.id,1949))>>>0;
     const bank=a.home<12?-37:51;
     a.goal=bank+(a.x<bank+10?12:0)+Math.floor(rand(a)*8);
@@ -3652,7 +3761,7 @@ const GlenmossWildlife = (() => {
     if(a.bed)leaveBed(a);
     if(a.nesting?.id!==nest.id)a.nesting={id:nest.id,work:0};
     a.action='Heading to the nest';
-    if(!walk(a,nest.x,11,0))return true;
+    if(!walk(w,a,nest.x,11,0))return true;
     a.action='Laying an egg';
     if(++a.nesting.work<24)return true;
     nest.eggs++;
@@ -3703,10 +3812,10 @@ const GlenmossWildlife = (() => {
     if(a.travel!==undefined){
       a.alt=fly;
       a.action=fly?'Flying into the valley':'Entering the valley';
-      if(!walk(a,a.travel,Math.max(16,v*1.6),3))return;
+      if(!walk(w,a,a.travel,Math.max(16,v*1.6),3))return;
       delete a.travel;
     }
-    if(Math.abs(a.x)>595){a.action='Returning home';walk(a,clamp(a.home,-520,520),v*1.9);return}
+    if(Math.abs(a.x)>595){a.action='Returning home';walk(w,a,clamp(a.home,-520,520),v*1.9);return}
     if(k==='Frog'&&a.cd<=0){
       const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
       if(insect){
@@ -3718,7 +3827,7 @@ const GlenmossWildlife = (() => {
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){
         a.action='Chasing a '+prey.kind.toLowerCase();
-        if(walk(a,prey.x,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
+        if(pursue(w,a,prey,v*1.7,5)&&a.cd<=0) {damage(w,prey,1,a);a.cd=3.8}
         return;
       }
     }
@@ -3729,7 +3838,7 @@ const GlenmossWildlife = (() => {
         if(c){
           a.action=k==='Bluebird'?'Catching insects':'Pollinating '+c.type.toLowerCase();
           a.alt=Math.min(fly,10+Math.abs(a.x-c.x)*.55);
-          if(walk(a,c.x,v,2)){
+          if(walk(w,a,c.x,v,2)){
             a.goal=a.home;c.growth=Math.min(1,c.growth+.09);
             // A pollinator can ripen a crop after the gardener's turn.
             if(!growing(c))for(const p of w.actors)if(p.task?.id===c.id)checkFieldwork(w,p);
@@ -3746,7 +3855,7 @@ const GlenmossWildlife = (() => {
       if(food){
         a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
         const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
-        if(walk(a,target,v,4)){
+        if(walk(w,a,target,v,4)){
           if(tree?.windfall)delete tree.windfall;
           else if(tree)tree.fruit--;
           else crop.growth-=.28;
@@ -3800,7 +3909,7 @@ const GlenmossActions = (() => {
     }
     if(t.job==='relight'){lampRound(w,a,wasInside,home);return}
     if(t.job==='stroll'){
-      if(walk(a,t.x,speed.leisure,4)){
+      if(walk(w,a,t.x,speed.leisure,4)){
         a.action=t.rest;a.wait=6+(w.tick+a.id)%8;a.task=null;
       }
       return;
@@ -3814,7 +3923,7 @@ const GlenmossActions = (() => {
       return;
     }
     const rule=byJob[t.job];
-    if(!walk(a,t.x,Work.workSpeed(guard?speed.guard:speed.walk,a.hunger),rule?.reach??3)){
+    if(!walk(w,a,t.x,Work.workSpeed(guard?speed.guard:speed.walk,a.hunger),rule?.reach??3)){
       if(rule?.approach)a.action=rule.approach;
       return;
     }
@@ -3899,7 +4008,7 @@ const GlenmossActions = (() => {
         if(!growing(b))a.action='Checking the harvest';
         break;
     }
-    a.wait=.32;
+    a.wait=Work.workPause;
   }
 
   return {performTask};
@@ -4148,7 +4257,7 @@ const GlenmossEnvironment = (() => {
       a.task={job:'fireworks',x:site.x-11*site.dir};
       a.wait=0;
     }
-    if(!walk(a,a.task.x,22,0)){
+    if(!walk(w,a,a.task.x,22,0)){
       a.action='Setting up fireworks';
       return true;
     }
@@ -4702,7 +4811,7 @@ const GlenmossBehavior = (() => {
       }else{a.move=false;a.action='Watching the sky'}
     }else{
       a.action=t.label;
-      if(!walk(a,t.x,speed.leisure,4))return;
+      if(!walk(w,a,t.x,speed.leisure,4))return;
       a.action=t.x===16?'Watching the stream':'Watching the clouds';
     }
     if(++t.work<workTicks.leisure)return;
@@ -4828,10 +4937,10 @@ const GlenmossBehavior = (() => {
     if(a.down)return;
     if(a.depth&&a.task?.job!=='mine'){
       if(a.task?.job==='rescue'&&helpUp(w,a))return;
-      leaveMine(a);return;
+      leaveMine(w,a);return;
     }
     if(a.fear?.friendly){
-      if(w.tick<a.fear.until&&!walk(a,a.fear.goal,villagerRunSpeed,0))return;
+      if(w.tick<a.fear.until&&!walk(w,a,a.fear.goal,villagerRunSpeed,0))return;
       a.fear=null;
     }
     if(a.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.fireTarget&&b.fire)){
@@ -4841,7 +4950,7 @@ const GlenmossBehavior = (() => {
     checkFieldwork(w,a);
     if(a.agent&&!dutyHold(a))a.style=a.duty==='guard'?3:5;
     const home=nearestHome(w,a.x),guard=a.style===3;
-    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(a,a.travel,speed.home,0);return}
+    if(a.travel!==undefined&&Math.abs(a.x)>edge){walk(w,a,a.travel,speed.home,0);return}
     if(a.agent&&a.travel!==undefined)delete a.travel;
     const wasInside=a.inside;
     a.inside=false;
@@ -4890,7 +4999,7 @@ const GlenmossBehavior = (() => {
     }
     if(a.travel!==undefined){
       a.action='Walking to the village';
-      if(!walk(a,a.travel,speed.home,3))return;
+      if(!walk(w,a,a.travel,speed.home,3))return;
       delete a.travel;
       log(w,a.kind+' moved in to work as a '+a.role.toLowerCase()+'.','home',a);
     }
@@ -4917,6 +5026,7 @@ if(typeof module!=='undefined')module.exports=GlenmossBehavior;
 /* Glenmoss — world creation, save compatibility, the fixed-step loop and public API. */
 const Glenmoss = (() => {
   const {aiming,doingDuty}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {finishMove,footLength}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,visitorAge,walkingPace,workTicks,dutyJobs,restMax,restLoss}=Work;
   const {hour,edge,valleyWidth,entry,clamp,time,day,dark,wet,season,farmPlots,rand,ground,
@@ -5133,9 +5243,10 @@ const Glenmoss = (() => {
     for(const a of w.actors){
       if(a.dead||a.enteredAt===w.tick)continue;
       if(a.born&&w.tick-a.born>760)delete a.born;
+      const startX=a.x,startDepth=a.depth||0;
       a.wait-=step;a.cd-=step;a.hidden=false;
       if(a.group==='person'){
-        if(exhausted(a)){recoverFromExhaustion(w,a);continue}
+        if(exhausted(a)){recoverFromExhaustion(w,a);finishMove(a,startX,startDepth);continue}
         if(a.bedWalk&&!w.houses.some(safeHome))endBedWalk(a);
         if(!a.down&&!collapseFromNeeds(w,a))a.hunger=Work.hungerAfter(a.hunger);
         // The worker renews the walking allowance only for another step
@@ -5156,6 +5267,7 @@ const Glenmoss = (() => {
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().
         if(!a.bed&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
       }
+      finishMove(a,startX,startDepth);
     }
     w.actors=w.actors.filter(a=>!a.dead);
     if(w.actors.some(p=>p.agent))reviewVisitorOrders(w);
@@ -5165,7 +5277,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
     tickListeners.get(w)?.forEach(listener=>listener());
   }
-  return {joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
+  return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     aiming,restLoss,cottagePercent,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
@@ -5190,6 +5302,35 @@ const GlenmossFrames=(()=>{
       next=(now-next>=interval?now:next)+interval;
       return true;
     };
+  }
+  // Travel and gait share a single interpolation fraction. On a live
+  // server, start at the last visible position if a snapshot was late.
+  function interpolate(p,a,tick,fraction,remote){
+    const depth=a.depth||0,alt=a.alt||0,steps=a.steps||0;
+    const reset=p.tick===undefined||tick<p.tick||(!a.agent&&Math.abs(p.x-a.x)>30);
+    if(reset||p.tick!==tick||fraction>=1){
+      const snap=reset||fraction>=1;
+      const continuous=!remote&&tick===p.tick+1;
+      p.fromX=snap?a.x:continuous?p.toX:p.x;
+      p.fromDepth=snap?depth:continuous?p.toDepth:p.depth;
+      p.fromAlt=snap?alt:continuous?p.toAlt:p.alt;
+      p.fromSteps=snap?steps:continuous?p.toSteps:p.steps;
+      // At high simulation speeds a frame can span several ticks. Only
+      // interpolate the last one rather than replaying the entire gap.
+      if(!snap&&!remote&&!continuous&&tick>p.tick+1){
+        const part=1/(tick-p.tick);
+        p.fromX=a.x-(a.vx||0);
+        p.fromDepth=depth-(depth-p.toDepth)*part;
+        p.fromAlt=alt-(alt-p.toAlt)*part;
+        p.fromSteps=steps-(steps-p.toSteps)*part;
+      }
+      p.toX=a.x;p.toDepth=depth;p.toAlt=alt;p.toSteps=steps;p.tick=tick;
+    }
+    p.x=p.fromX+(a.x-p.fromX)*fraction;
+    p.depth=p.fromDepth+(depth-p.fromDepth)*fraction;
+    p.alt=p.fromAlt+(alt-p.fromAlt)*fraction;
+    p.steps=p.fromSteps+(steps-p.fromSteps)*fraction;
+    return p;
   }
   // Use the same clock as survivedSeconds. Waiting at a paused world
   // changes neither the visitor's minutes nor their efficiency.
@@ -5233,7 +5374,7 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,visitorScore,visitorCaption,placeNames};
+  return {rates,pace,interpolate,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;
 
@@ -5721,8 +5862,8 @@ function drawMonsters({sprite,rect,dot,oval,line,glow}){
   const artists={'Stone brute':brute,'Moss blob':jelly,Sporeling:spore,Nightwing:nightwing,
     'Marsh wisp':spirit,'Thorn imp':thorn,'Dire wolf':wolf,'Hollow shade':shade};
   const heights=Glenmoss.monsterHeights;
-  function paint(a,t,swing){
-    const stride=a.move?sin(t*(a.kind==='Dire wolf'?14:8)+a.id):0;
+  function paint(a,t,swing,steps){
+    const stride=a.move?sin(steps*Math.PI):0;
     const phase=t+(a.id||0)*.13;
     const tint=a.kind==='Marsh wisp'?'#48e0ed51':'#913dad4d';
     glow(0,-heights[a.kind]*.5,heights[a.kind]*.74,tint);
@@ -6971,7 +7112,7 @@ const Paint=(()=>{
     line(x-2*C(angle),-19-2*S(angle),x+2*C(angle),-19+2*S(angle),'#e5b26b');
     for(let j=0;j<Math.min(4,m.ore);j++)oreRock(x+10+j%2*4,-2-F(j/2)*4,3);
   }
-  function miner(a,t){
+  function miner(a,t,steps){
     const task=a.task,work=task.phase==='extract';
     const climb=a.move&&(task.phase==='down'||task.phase==='up');
     glow(2,-16,22,'#ffc3545c');
@@ -6982,7 +7123,7 @@ const Paint=(()=>{
     rect(3,-22,4,5,'#453147');rect(4,-21,3,3,'#fff7ac');
     glow(6,-20,9,'#ffd03aa0');
     if(climb){
-      const reach=R(S(t*10)*3);
+      const reach=R(C(steps*PI)*3);
       for(const s of [-1,1]){
         const y=-9+reach*s;
         line(s*4,-9,s*5,y,ink,2);rect(s*5,y,2,2,'#ffc987');
@@ -7017,17 +7158,17 @@ const Paint=(()=>{
     ['#684031','#a25734','#b64446','#ec8b73','#522e34','#c78037'],
     ['#472533','#713a40','#316967','#8dc4a5']
   ];
-  function youngster(a,t){
+  function youngster(a,t,steps){
     const [hair,shine]=outfits[a.look??0];
     const baby=a.age<2;
-    const bob=a.move?R(Math.abs(S(t*11))):0;
+    const bob=a.move?R(Math.abs(S(steps*PI))):0;
     const pal={'#':ink,H:shine,h:hair,s:'#d57949',S:'#ffc37e',w:'#fff1c9',a:a.style===6?'#aa485c':'#278590',A:a.style===6?'#f79786':'#99d7b3'};
     if(baby){
       sprite(['...####...','..#wwww#..','.#whhhhw#.','#whSSSSSw#','#wSs#SS#w#','#wSSssSSw#',
         '.#wwSSww#.','.#AawwAa#.','.#aAwaaA#.','..#aaAa#..','...####...'],pal,-5,-11-bob);
       return;
     }
-    const stride=a.move?R(S(t*12)*2):0;
+    const stride=a.move?R(C(steps*PI)*2):0;
     for(const side of [-1,1]){
       const x=side*(2+stride)-1;
       rect(x,-4,3,4,ink);dot(x+1,-2,'#ba7543');
@@ -7130,8 +7271,7 @@ const Paint=(()=>{
   const taperReach=task=>clamp((task.work-1)/9,0,1);
   const taperTip=task=>R(10+taperReach(task)*(11-(task.lift??11)));
   const {aiming}=Glenmoss;
-  const running=a=>a.move&&((a.fear&&!a.inside)||aiming(a)||a.task?.job==='rescue');
-  const strideRate=a=>running(a)?16:10*Glenmoss.walkingPace(a.age);
+  const running=a=>a.move&&a.sprinting;
   // The wandering crystal stays visible above tools and the mining helmet.
   function visitorCrystal(a,t){
     const y=-34+R(1.5*S(3*t+a.id));
@@ -7222,13 +7362,13 @@ const Paint=(()=>{
     else if(kind==='hunger')supperBowl(x,y,clock);
     else sleepy(x,y,clock);
   }
-  function person(a,t){
-    if(a.age<13)return youngster(a,t);
+  function person(a,t,steps=0){
+    if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
     const k=a.agent?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
-    const pace=t*strideRate(a),bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
+    const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
@@ -7244,9 +7384,20 @@ const Paint=(()=>{
       p:'#e88658',s:tan?'#ae5136':'#d57949',S:tan?'#eb9753':'#ffc37e'
     };
     if(a.agent)Object.assign(pal,{a:'#7943a7',A:'#ba75ce',v:'#472863',t:'#9853b6',c:'#ffbc50',C:'#fffbb4'});
-    const stride=a.move?R(S(pace)*(run?2.8:1.6)):0;
-    for(let j of [-1,1]){
-      let x=j*(2+stride)-2,y=-4-(a.move&&stride*j>0?1:0);
+    // The planted boot travels backwards relative to the body by exactly
+    // the distance walked. The other boot lifts until the next footfall.
+    const ladder=a.move&&a.depth&&!a.vx;
+    const reach=a.move?(1-2*Math.abs(steps%2-1))*Glenmoss.footLength(a,ladder)/2:0;
+    for(const j of [-1,1]){
+      const x=j*(ladder?2:a.move?R(reach):2)-2;
+      const lift=ladder?R(3+j*reach):a.move?R(Math.max(0,j*S(pace))*(run?3:2)):0;
+      const y=-4-lift;
+      // Keep the trouser legs connected as the coat rises over the boots.
+      if(a.move){
+        const hip=(run?2:0)+j;
+        line(hip-1,-6-bob,x+1,y,ink,2);
+        line(hip,-6-bob,x+2,y,pal.b);
+      }
       rect(x,y,4,4,ink);rect(x+1,y+1,2,2,'#85412d');dot(x+1,y+1,'#b16a3c');dot(x+2,y+2,'#9d5438');dot(x+3,y+3,ink);
     }
     const helping=a.task?.job==='rescue'&&!a.move;
@@ -7310,9 +7461,12 @@ const Paint=(()=>{
       else if(bow>1)dot(8,7,'#a7e4ff');
       ctx.translate(reading?-1:-2,-bow);
     }
-    rect(9,12,3,4,ink);rect(10,13,2,2,pal.S);dot(10,14,pal.s);dot(10,12,pal.i);
     const task=a.task,job=task?.job,working=!!task?.work&&!a.move&&!aiming(a);
     const armed=a.style===3&&!scared&&(aiming(a)||job==='hunt'||job==='watch');
+    const free=a.move&&!a.load&&!armed&&!ladder&&!scared&&job!=='rescue'&&job!=='douse'&&job!=='relight';
+    const hand=free?9+R(C(pace)*2):9;
+    if(free)line(9,11,hand,13,ink,3);
+    rect(hand,12,3,4,ink);rect(hand+1,13,2,2,pal.S);dot(hand+1,14,pal.s);dot(hand+1,12,pal.i);
     if(a.vigil){
       // Fold both hands around a white flower.
       line(10,13,14,11,ink,4);line(10,13,14,11,pal.S,2);
@@ -7488,7 +7642,7 @@ const Paint=(()=>{
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
   };
-  function animal(a,t){
+  function animal(a,t,steps=0){
     const k=a.kind;
     if(k==='Hen'&&a.nesting?.work){
       stamp('nestingHen',['.......rrr..','......#wrw#.','w#....#ww#w#','#ww###wwwwoy','.wwwwwwwwr..','.#wwwwwss#..','..#sssss#...','...#####....'],
@@ -7519,7 +7673,7 @@ const Paint=(()=>{
     if(k==='Bluebird')rect(-3,-4,4,R(4*S(t*15)),'#2d6985');
     if(a.move&&['Deer','Sheep','Hen','Rabbit','Boar','Fox'].includes(k)){
       const u=k==='Hen'?'#e79235':ink;
-      line(x+2,-2,x+2+R(S(t*16)*1.8),0,u);line(2,-2,2-R(S(t*16)*1.8),0,u);
+      line(x+2,-2,x+2+R(C(steps*PI)*1.8),0,u);line(2,-2,2-R(C(steps*PI)*1.8),0,u);
     }
   }
   const pose=Glenmoss.actorY;
@@ -7537,10 +7691,10 @@ const Paint=(()=>{
     }
   }
   const monsters=drawMonsters({sprite,rect,dot,line,glow,oval});
-  function monster(a,t,portrait=false){
+  function monster(a,t,portrait=false,steps=0){
     const strike=portrait?0:clamp(1-(t*10-a.swing)/5,0,1)||0;
     ctx.save();ctx.translate(R(strike*5),0);
-    monsters.paint(a,t,strike);
+    monsters.paint(a,t,strike,steps);
     ctx.restore();
     if(strike>0){
       const x=15+R(4*strike),y=-R(18*strike)-1;
@@ -7564,7 +7718,7 @@ const Paint=(()=>{
     if(a.inside||a.hidden)return;
     const x=actorX(a,position);
     ctx.save();
-    const y=a.depth&&position?R(position.depth):pose(a,t);
+    const steps=position?.steps??a.steps??0,y=pose(a,t,position);
     ctx.translate(R(x),y);ctx.scale(a.dir,1);
     if(!a.alt&&!a.depth)oval(0,G(x)-y,a.group==='monster'?13:6,1,'#35193873');
     if(t*10-a.hurt<4)ctx.translate(-3,0);
@@ -7582,23 +7736,23 @@ const Paint=(()=>{
         rect(-8,-13,16,3,ink);rect(-7,-12,Math.ceil(14*a.down/Glenmoss.woundTicks),1,color);
         ctx.translate(-8,-5);ctx.rotate(Math.PI/2);
       }
-      person(a,t);
+      person(a,t,steps);
       if(torch)drawTorch(a,t,torch);
-      if(a.task?.job==='mine')miner(a,t);
+      if(a.task?.job==='mine')miner(a,t,steps);
       if(a.agent&&!a.down&&!a.fear&&!a.vigil)visitorCrystal(a,t);
       if(a.fear&&(a.move||t*10-a.fear.since<20)){
         const lift=R(2*Math.abs(S(t*7)));
         sprite(['.####.','#wwwy#','#wyyy#','#yyyo#','#yyyo#','.yyo#.','.####.','......','.####.','.yyo#.','.yyo#.','.####.'],
           {'#':'#542333',w:'#fff6cb',y:'#ffdd47',o:'#ff7637'},-3,-40-lift);
       }
-    }else if(a.group==='monster')monster(a,t);
+    }else if(a.group==='monster')monster(a,t,false,steps);
     else {
       if(t*10-a.startled<10){
         const y=-(critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
       if(a.born)ctx.scale(.72,.72);
-      animal(a,t);
+      animal(a,t,steps);
     }
     ctx.restore();
     // Draw upright regardless of direction, age scaling or a prone pose.
@@ -7876,24 +8030,24 @@ const Paint=(()=>{
       const pos=positions?.get(a.id),x=R(actorX(a,pos));
       if(!visible(x))continue;
       if(a.kind==='Marsh wisp'){
-        const y=pose(a,t)-9,pulse=.91+.08*S(t*3.3+a.id);
+        const y=pose(a,t,pos)-9,pulse=.91+.08*S(t*3.3+a.id);
         const strength=clamp(1-(G(x)-y)/68,0,1);
         spill(x,y,54,46,wispLight,.61*pulse);
         spill(x,G(x),44,12,wispLight,.68*strength*pulse);
       }else if(a.group==='person'){
-        if(a.agent&&!a.fear&&!a.vigil)spill(x,pose(a,t)-27,22,21,wispLight,.55);
+        if(a.agent&&!a.fear&&!a.vigil)spill(x,pose(a,t,pos)-27,22,21,wispLight,.55);
         if(a.task?.job==='mine'){
-          const y=a.depth&&pos?R(pos.depth):pose(a,t);
+          const y=pose(a,t,pos);
           spill(x+a.dir*10,y-17,30,25,warmLight,.34);
         }else if(a.task?.job==='relight'){
           // Follow the smaller flame as the villager lifts it to the wick.
-          const u=x+a.dir*10,y=pose(a,t)-22+taperTip(a.task);
+          const u=x+a.dir*10,y=pose(a,t,pos)-22+taperTip(a.task);
           spill(u,y,27,23,warmLight,.42+.03*S(18*t));
           spill(u,G(u),22,7,warmLight,.23);
         }else if(a.age>=18&&!a.vigil&&!a.depth&&!a.camping&&a.task?.job!=='douse'&&night>.55){
-          const torch=heldTorch(a,t,night);
+          const torch=heldTorch(a,t,night,pos?.steps??a.steps??0);
           torches.set(a.id,torch);
-          const u=x+a.dir*torch.x,y=pose(a,t)+torch.y;
+          const u=x+a.dir*torch.x,y=pose(a,t,pos)+torch.y;
           spill(u,y,43,36,warmLight,.54*torch.power);
           spill(u,G(u),36,11,warmLight,.48*torch.power);
         }
@@ -7907,11 +8061,11 @@ const Paint=(()=>{
     ctx.restore();
   }
 
-  function heldTorch(a,t,night){
+  function heldTorch(a,t,night,steps){
     // Carry it in the other hand when a tool, basket or crossbow is in front.
     const busy=a.resting||a.load||aiming(a)||a.task?.job==='rescue'||a.style===3&&['hunt','watch'].includes(a.task?.job)||a.task?.work&&a.task.job!=='watch';
     const side=busy?-1:1,phase=t*10+a.id;
-    const bob=a.move?R(Math.abs(S(t*strideRate(a)))*2):0;
+    const bob=a.move?R(Math.abs(S(steps*PI))*(running(a)?2:1)):0;
     const power=clamp((night-.55)/.36,0,1)*(.92+.045*S(phase)+.03*S(phase*1.77));
     if(a.task?.job==='fireworks'&&!a.move&&a.task.igniteAt!==undefined){
       const reach=clamp(1-Math.abs(t-a.task.igniteAt*Glenmoss.step)*2,0,1);
@@ -8189,10 +8343,10 @@ const Paint=(()=>{
       mineLamps(w.mine,(x,y)=>{if(y>0&&x>left-16&&x<right+16)blit(warm,x-16,y-13)});
       for(const a of w.actors){
         if(a.group!=='monster'||a.hidden||a.inside)continue;
-        const x=positions?.get(a.id)?.x??a.x;
+        const pos=positions?.get(a.id),x=pos?.x??a.x;
         if(a.kind==='Marsh wisp'){
-          glow(x,pose(a,t)-9,29+S(t*3.3+a.id)*2,'#43ffef66');
-        }else glow(x,pose(a,t)-6,13,'#b159ef75');
+          glow(x,pose(a,t,pos)-9,29+S(t*3.3+a.id)*2,'#43ffef66');
+        }else glow(x,pose(a,t,pos)-6,13,'#b159ef75');
       }
       ctx.globalAlpha=1;
     }
@@ -9028,9 +9182,11 @@ function createGlenmossAudio(onFallback=()=>{}){
     const distance=prev?Math.hypot(a.x-prev.x,depth-prev.depth):0;
     const moving=a.move&&!a.resting&&!a.inside&&!a.down&&distance>0&&distance<7;
     const ladder=depth&&a.x===Glenmoss.pitX;
-    const stride=ladder?6:person?7:a.kind==='Stone brute'?10:8;
-    const travelled=moving?prev.travelled+distance:0;
-    motion.set(a.id,{x:a.x,depth,inside:!!a.inside,load:a.load,travelled:travelled%stride});
+    // Use the painter's step counter, including the partial step across a
+    // turn or speed change. Older snapshots may only have coordinates.
+    const steps=a.steps??(moving?prev.steps+distance/Glenmoss.footLength(a,ladder):0);
+    const contact=moving&&Math.floor(steps)>Math.floor(prev.steps);
+    motion.set(a.id,{x:a.x,depth,inside:!!a.inside,load:a.load,steps});
     if(person&&prev){
       if(!!a.inside!==prev.inside&&ready('door',t,.24))emit('door',a.x,.82);
       if(prev.load&&!a.load&&!a.down)emit(prev.load==='ore'?'ore':'unload',a.x);
@@ -9049,10 +9205,9 @@ function createGlenmossAudio(onFallback=()=>{}){
       }else if(k==='Bluebird'||k==='Butterfly'){
         if(ready('flight',t,1.6+Math.random()))wild(k==='Bluebird'?'wings':k,a.x,.7);
       }else if(k==='Frog'||k==='Rabbit'){
-        const landing=Math.floor((w.tick*.6+a.id)/Math.PI);
-        if(landing!==Math.floor(((w.tick-1)*.6+a.id)/Math.PI)&&ready('hop',t,.69))
+        if(contact&&ready('hop',t,.69))
           foot(k==='Frog'?'mud':'hop',a.x,.58);
-      }else if(travelled>=stride&&ready('paws',t,a.flight?.21:.53)){
+      }else if(contact&&ready('paws',t,a.flight?.21:.53)){
         foot(['Deer','Sheep','Boar'].includes(k)?'hooves':'scurry',a.x,a.flight?1:.7);
       }
       return;
@@ -9061,7 +9216,7 @@ function createGlenmossAudio(onFallback=()=>{}){
       if(a.kind==='Nightwing'&&ready('nightwing',t,.55))emit('wings',a.x,1.25);
       return;
     }
-    if(travelled<stride||!ready('foot',t,.14))return;
+    if(!contact||!ready('foot',t,.14))return;
     const ground=ladder?'ladder':depth?'stone':a.x>=-18&&a.x<=50?'plank':
       w.snow>.12?'snow':Glenmoss.wet(w)?'mud':'boots';
     const weight=person?(a.age<13?.54:a.fear?1:.76):a.kind==='Stone brute'?1.65:.97;
@@ -9418,7 +9573,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   let pos=new Map(),lastJournal=-100,displayStamp='',requestId=0,fraction=0,ready=!connected,hasError=false;
   let syncTimer,visitorPlayback=false,syncInterval=4000;
   const drawnX=a=>Paint.actorX(a,pos.get(a.id));
-  const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t);
+  const drawnY=a=>a.depth?Math.round(pos.get(a.id)?.depth??a.depth):Paint.pose(a,t,pos.get(a.id));
   let serverEpoch=0;
   const observe=()=>w.actors.find(a=>a.id===following);
   const people=()=>w.actors.filter(a=>a.group==='person');
@@ -10714,13 +10869,12 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       baseline+=delta*(1-Math.exp(-dt*7));dirty=true;
     }
     if(dirty&&cameraReady){
-      const blend=w.paused?1:1-Math.exp(-dt*21);
+      const interval=visitorPlayback?syncInterval*w.speed/1000:Glenmoss.step;
+      const blend=w.paused?1:Math.min(1,fraction/interval);
       if(pos.size>120)pos.clear();
       for(const a of w.actors){
-        const p=pos.get(a.id)??{x:a.x,depth:a.depth||0};
-        p.x=!a.agent&&Math.abs(p.x-a.x)>30?a.x:p.x+(a.x-p.x)*blend;
-        p.depth=a.depth?p.depth+(a.depth-p.depth)*blend:0;
-        pos.set(a.id,p);
+        const p=pos.get(a.id)??{};
+        pos.set(a.id,GlenmossFrames.interpolate(p,a,w.tick,blend,visitorPlayback));
       }
       // Resizing clears the canvas. Keep the previous frame intact through
       // skipped refreshes and apply only the last requested size at draw time.

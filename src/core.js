@@ -4,10 +4,8 @@ const GlenmossCore = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,speed,restMax}=Work;
 
-  const hour=9,edge=610;
-  // The camera never sees past these banks, even in whole-valley mode.
-  // Leave space beyond them for the widest monster sprite and its glow.
-  const valleyWidth=1284,entry=valleyWidth/2+38;
+  const hour=9;
+  const {edge,valleyWidth,entry,ground,walk,pursue}=typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
   // Jobs, movement and animation always run on w.tick. Only daylight and
   // calendar events switch clocks. Keep exact seconds when switching back.
@@ -47,15 +45,6 @@ const GlenmossCore = (() => {
       if(d<limit && fn(a)){n=a;limit=d}
     }
     return n;
-  }
-  const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];
-  function ground(x){
-    if(x>=-18 && x<=50) return -Math.round(Math.sin(Math.PI*(x+18)/68)*5);
-    for(let i=1;i<hills.length;i++){
-      const [r,b]=hills[i];
-      if(x<=r){const [l,a]=hills[i-1];return Math.round(a+(b-a)*clamp((x-l)/(r-l),0,1))}
-    }
-    return -21;
   }
   function stamp(w){
     return w.timeLock||w.localClock||w.clockOffset?{t:w.tick,day:day(w),hour:time(w)}:{t:w.tick};
@@ -134,14 +123,6 @@ const GlenmossCore = (() => {
   }
   const pitX=-42,mining=Work.mine,tunnelNames=['east','west'];
   const villagerRunSpeed=speed.run;
-  function walk(a,x,v,stop=1) {
-    if(a.group==='person')v=Work.personSpeed(a.age,v);
-    a.goal=clamp(x,-edge,edge);
-    const d=a.goal-a.x;
-    a.move=Math.abs(d)>stop;
-    if (a.move) {a.dir=Math.sign(d);a.x+=a.dir*Math.min(Math.abs(d),v*step)}
-    return !a.move;
-  }
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
   // One world pixel is one sprite pixel. The rail sits at shoulder height.
   const crossbowRange=150,boltSpeed=22;
@@ -180,7 +161,7 @@ const GlenmossCore = (() => {
     farmPlots,appleCount,readyOrchard,clearApples,pick,rand,nearest,ground,stamp,effect,
     roles,arrivals,standing,safeHome,cottagePercent,cottagePressure,population,game,
     winterPatrol,species,animals,monsters,sites,fruitTrees,treeHeight,appleX,windfallX,
-    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,hostile,
+    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,pursue,hostile,
     crossbowRange,boltSpeed,nearestHome,exhausted,exposed,scorched,leaveBed,needsFood,
     ripeCones,harvestGrowth,growing,guardRecovery,timberLoad,sleepReserve,
     sleepingIndoors,dayTicks,nearbyFoe};
