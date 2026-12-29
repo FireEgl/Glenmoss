@@ -211,7 +211,7 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const wind=approachingTornado(w,a.x,75);
+    const wind=w.tornado&&approachingTornado(w,a.x,75);
     const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
     if(k==='Hen'){

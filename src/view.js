@@ -900,7 +900,8 @@
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
     const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
-    const target=patient||fire||w.tornado||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
+    const storm=w.tornadoWarning||w.tornado;
+    const target=patient||fire||storm||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
     let face=target,title,label;
@@ -909,9 +910,10 @@
       label=fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire';
       if(fires.length>1)label+=' · '+fires.length+' fires';
       else if(!fire.type)label+=' · '+Glenmoss.cottagePercent(fire)+'% intact';
-    }else if(target===w.tornado){
+    }else if(target===storm){
       face={group:'tornado'};title='Follow the tornado';
-      label='Tornado moving '+(target.dir>0?'east':'west');
+      label=w.tornadoWarning?'Tornado from the '+(storm.dir>0?'west':'east')+' in '+Glenmoss.tornadoCountdown(w)+'s':
+        'Tornado moving '+(storm.dir>0?'east':'west');
     }else if(target===w.funeral){
       face={group:'grave'};title='Visit the graveside';
       label=(target.quiet?'Mourning ':'Gathering for ')+target.name;
@@ -927,8 +929,9 @@
   }
   $('#threat').onclick=()=>{
     const id=+$('#threat').dataset.target;
-    if(w.tornado?.id===id){
-      pointAt(Glenmoss.tornadoAt(w.tornado,w.tick).x);
+    const storm=w.tornadoWarning||w.tornado;
+    if(storm?.id===id){
+      pointAt(Glenmoss.tornadoAt(storm,w.tick).x);
       trackingStorm=id;
       return;
     }

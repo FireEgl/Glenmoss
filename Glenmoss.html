@@ -643,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.62.0</footer>
+    <footer id="version">Glenmoss v1.63.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -3486,6 +3486,7 @@ if(typeof module!=='undefined')module.exports=GlenmossCombat;
 /* A storm's path belongs to the world. The renderer, roof impacts and
    visitor warnings can all sample it without making another random roll. */
 const GlenmossWeather=(()=>{
+  const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
@@ -3503,6 +3504,10 @@ const GlenmossWeather=(()=>{
     Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.',
     Hailstorm:'Hail is rattling against the rooftops.',Blizzard:'A blizzard is sweeping across the valley.'
   };
+  const warningSeconds=10;
+  const fromSide=storm=>storm.dir>0?'west':'east';
+  const tornadoCountdown=(w,rate=1)=>w.tornadoWarning?
+    Math.ceil((w.tornadoWarning.start-w.tick)*step/rate):0;
   function lift(w){
     const {x}=tornadoAt(w.tornado,w.tick);
     log(w,'The tornado lifted back into the clouds.','sky',{x});
@@ -3510,6 +3515,10 @@ const GlenmossWeather=(()=>{
   }
   function changeWeather(w,weather,duration,severe=false){
     if(w.tornado)lift(w);
+    if(w.tornadoWarning){
+      delete w.tornadoWarning;
+      log(w,'The tornado warning was cancelled.','sky');
+    }
     if(severe)w.severe=true;
     else delete w.severe;
     w.weather=weather;w.changed=w.tick;w.forecast=w.tick+duration;
@@ -3524,26 +3533,31 @@ const GlenmossWeather=(()=>{
     log(w,news[weatherName(w)],'sky');
     if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
       const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
-      w.tornado={id:w.next++,start:w.tick,dir,duration,peak:76+Math.floor(rand(w)*43)};
+      const start=w.tick+warningSeconds/step;
+      w.tornadoWarning={id:w.next++,start,dir,duration,peak:76+Math.floor(rand(w)*43)};
       w.nextTornado=w.tick+1800;
-      w.forecast=Math.max(w.forecast,w.tick+duration+25);
-      log(w,'A tornado is sweeping in from the '+(dir>0?'west.':'east.'),'sky',{x:-dir*entry});
+      w.forecast=Math.max(w.forecast,start+duration+25);
+      log(w,'Tornado warning · From the '+fromSide(w.tornadoWarning)+' in '+warningSeconds+' seconds.','sky',{x:-dir*entry});
     }
   }
 
   const wind={kind:'tornado',group:'weather',stride:5,radius:12}; // pixels per tick and contact radius
+  const frontAt=(storm,age)=>storm.dir*(age*wind.stride-entry);
   function tornadoAt(storm,tick){
     const age=clamp(tick-storm.start,0,storm.duration);
     const edge=Math.min(age,storm.duration-age);
     const reach=clamp(edge/20,0,1);
     const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
-    return {x:storm.dir*(age*wind.stride-entry),reach,power};
+    return {x:frontAt(storm,age),reach,power};
   }
   // The warning travels ahead of the funnel. Let the trailing debris
   // pass before someone steps out of a cottage or climbs out of the mine.
   function approachingTornado(w,x,range=Infinity){
-    if(!w.tornado)return;
-    const {dir}=w.tornado,front=tornadoAt(w.tornado,w.tick).x;
+    const storm=w.tornado||w.tornadoWarning;
+    if(!storm)return;
+    // A negative age puts the front beyond the edge for route planning.
+    // This gives runners the full warning period to reach a door.
+    const {dir}=storm,front=frontAt(storm,w.tick-storm.start);
     const ahead=(x-front)*dir;
     if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
   }
@@ -3605,13 +3619,20 @@ const GlenmossWeather=(()=>{
     }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
   }
   function weatherTick(w){
+    // Promote the saved track without rolling a new direction or strength.
+    // Only an active funnel is drawn, heard, followed or allowed to hit.
+    if(w.tornadoWarning&&w.tick>=w.tornadoWarning.start){
+      w.tornado=w.tornadoWarning;
+      delete w.tornadoWarning;
+      log(w,'A tornado is sweeping in from the '+fromSide(w.tornado)+'.','sky',{x:-w.tornado.dir*entry});
+    }
     if(w.tornado)sweep(w);
     if(w.tick%10)return;
     if(w.tick>=w.forecast)forecast(w);
     if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
     burn(w);
   }
-  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,approachingTornado};
+  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWeather;
 
@@ -4011,7 +4032,7 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const wind=approachingTornado(w,a.x,75);
+    const wind=w.tornado&&approachingTornado(w,a.x,75);
     const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37);
     if(k==='Hen'){
@@ -5258,7 +5279,7 @@ const Glenmoss = (() => {
   const {boltDamage,monsterMaxLife,feedMonster,monsterHeights,boltPose,actorY,villagerSignal,
     boltFrame,arrows,endRetreat,menace,newRoute}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
-  const {weatherName,weatherTick,tornadoAt}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
+  const {weatherName,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
     seasonalHarvest,transitionSeason,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {dutyTasks,workClaim,claimText,reviewVisitorOrders,selectDuty,resources}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
@@ -5520,7 +5541,7 @@ const Glenmoss = (() => {
     tickListeners.get(w)?.forEach(listener=>listener());
   }
   return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
-    aiming,weatherName,tornadoAt,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
+    aiming,weatherName,tornadoAt,tornadoCountdown,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
@@ -10742,7 +10763,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     const b=$('#threat');
     const fires=[...w.houses,...w.trees].filter(h=>h.fire),fire=fires[0];
     const patient=w.actors.reduce((p,a)=>a.down&&(!p||a.down<p.down)?a:p,null);
-    const target=patient||fire||w.tornado||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
+    const storm=w.tornadoWarning||w.tornado;
+    const target=patient||fire||storm||w.funeral||w.actors.find(a=>a.raid&&!a.dead&&!a.retreat)||w.actors.find(a=>a.group==='monster'&&(a.prey||a.attacker)&&!a.dead&&!a.retreat);
     b.hidden=!target||following!==null||!$('#diary').hidden;
     if(b.hidden)return;
     let face=target,title,label;
@@ -10751,9 +10773,10 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       label=fire.type?fire.type+' tree on fire':'Cottage '+(fire.style+1)+' on fire';
       if(fires.length>1)label+=' · '+fires.length+' fires';
       else if(!fire.type)label+=' · '+Glenmoss.cottagePercent(fire)+'% intact';
-    }else if(target===w.tornado){
+    }else if(target===storm){
       face={group:'tornado'};title='Follow the tornado';
-      label='Tornado moving '+(target.dir>0?'east':'west');
+      label=w.tornadoWarning?'Tornado from the '+(storm.dir>0?'west':'east')+' in '+Glenmoss.tornadoCountdown(w)+'s':
+        'Tornado moving '+(storm.dir>0?'east':'west');
     }else if(target===w.funeral){
       face={group:'grave'};title='Visit the graveside';
       label=(target.quiet?'Mourning ':'Gathering for ')+target.name;
@@ -10769,8 +10792,9 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   }
   $('#threat').onclick=()=>{
     const id=+$('#threat').dataset.target;
-    if(w.tornado?.id===id){
-      pointAt(Glenmoss.tornadoAt(w.tornado,w.tick).x);
+    const storm=w.tornadoWarning||w.tornado;
+    if(storm?.id===id){
+      pointAt(Glenmoss.tornadoAt(storm,w.tick).x);
       trackingStorm=id;
       return;
     }

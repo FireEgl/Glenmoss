@@ -38,16 +38,76 @@ test('the forecast rolls real hailstorms, blizzards and tornadoes entering from 
     w.tick+=2000;w.realSeason=i<300?'Spring':'Winter';
     forecast(w);
     seen.add(v.weatherName(w));
-    if(w.realSeason==='Winter')assert.ok(!w.tornado&&w.weather!=='Storm');
-    if(!w.tornado)continue;
-    const storm=w.tornado;
+    assert.ok(!w.tornado);
+    if(w.realSeason==='Winter')assert.ok(!w.tornadoWarning&&w.weather!=='Storm');
+    if(!w.tornadoWarning)continue;
+    const storm=w.tornadoWarning;
     assert.ok(w.severe&&w.weather==='Storm');
-    assert.ok(w.forecast>w.tick+storm.duration);
+    assert.equal(storm.start-w.tick,100);
+    assert.ok(w.forecast>storm.start+storm.duration);
+    w.tick=storm.start;
+    weatherTick(w);
+    assert.equal(w.tornado,storm);
+    seen.add(v.weatherName(w));
     assert.equal(v.tornadoAt(storm,w.tick).x,-storm.dir*v.entry);
     directions.add(storm.dir);
   }
   assert.deepEqual(directions,new Set([1,-1]));
   for(const label of ['Wind','Storm','Hailstorm','Tornado','Blizzard','Snow'])assert.ok(seen.has(label));
+});
+
+test('the first warning gives both banks ten seconds to reach a door, including across a reload',()=>{
+  for(const [seed,dir,site] of [[21,1,4],[39,-1,5]]){
+    const w=valley(a=>a.role==='Ranger'),ranger=w.actors[0],h=w.houses[site];
+    const visitor=v.joinVillage(w,'Brook');
+    delete visitor.travel;
+    // Running back toward the entry would be too late without the warning.
+    h.build=10;
+    ranger.x=h.x+dir*160;
+    visitor.x=-dir*v.edge;
+    w.speed=5;w.tick=9;w.forecast=10;w.seed=v.create(seed).seed;
+    v.tick(w);
+    const planned={...w.tornadoWarning};
+    assert.equal(planned.dir,dir);
+    assert.equal(v.tornadoCountdown(w),10);
+    assert.equal(v.tornadoCountdown(w,w.speed),2);
+    assert.equal(v.weatherName(w),'Hailstorm');
+    for(const p of [ranger,visitor])assert.ok(p.sprinting&&p.goal===h.x);
+    run(w,44);
+    assert.ok(ranger.inside&&visitor.inside);
+    const restored=v.restore(JSON.parse(JSON.stringify(w)));
+    for(const world of [w,restored]){
+      run(world,55);
+      assert.equal(world.tick,planned.start-1);
+      assert.equal(v.tornadoCountdown(world),1);
+      assert.ok(!world.tornado);
+      assert.equal(world.houses[site].health,100);
+      assert.ok(world.actors.filter(a=>a.role).every(p=>p.inside&&p.life===10));
+      v.tick(world);
+      assert.deepEqual(world.tornado,planned);
+      assert.ok(!world.tornadoWarning);
+      assert.equal(v.tornadoCountdown(world),0);
+      assert.equal(v.weatherName(world),'Tornado');
+      assert.equal(v.tornadoAt(world.tornado,world.tick).x,-dir*v.entry);
+      const [arrival,warning]=world.events.filter(e=>/tornado/i.test(e.msg));
+      assert.equal(arrival.t-warning.t,100);
+      run(world,40);
+      assert.ok(world.houses[site].health<100);
+      assert.ok(world.actors.filter(a=>a.role).every(p=>p.life===10));
+    }
+    assert.deepEqual(w,restored);
+  }
+});
+
+test('winter cancels a pending tornado without announcing a funnel or a lift',()=>{
+  const w=v.create(21);
+  forecast(w);
+  assert.ok(w.tornadoWarning);
+  v.setSeasonMode(w,'north',new Date(2026,0,1));
+  run(w,120);
+  assert.ok(!w.tornadoWarning&&!w.tornado);
+  assert.ok(w.events.some(e=>/warning was cancelled/.test(e.msg)));
+  assert.ok(!w.events.some(e=>/sweeping in|lifted back/.test(e.msg)));
 });
 
 test('a passing funnel hits each crossed roof once and spends a single brace to halve damage',()=>{

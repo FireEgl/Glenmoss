@@ -172,7 +172,9 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.ok(w.mine.delivered>0);
   assert.ok(w.houses[0].health<100);
   assert.equal(w.houses[0].attackedAt,w.tick);
-  // A lightning fire can require a full rebuild before the first repair.
+  // Isolate repairs after the raid from a second evacuation and total
+  // destruction. Rebuilding after a tornado has its own scenario below.
+  w.nextTornado=w.tick+6*24*v.hour/v.step;
   for(let i=0;i<6*24*v.hour/v.step&&(!w.stats.repairs||w.houses[0].health<100);i++)v.tick(w);
   assert.ok(w.stats.repairs>0);
   assert.equal(w.houses[0].health,100);

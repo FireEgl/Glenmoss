@@ -63,7 +63,7 @@ function watchAlerts(w,visitor,onAlert){
     function add(key,data){
       if(data.type==='fire')reportedFire=w.tick;
       const old=active.get(key);
-      const changed=!old||data.cause!==old.cause||data.yourShelter&&!old.yourShelter||
+      const changed=!old||data.type!==old.type||data.cause!==old.cause||data.yourShelter&&!old.yourShelter||
         data.nearby&&!old.approached||data.monsterId!==old.monsterId||old.helper&&!data.helper;
       const due=changed||!data.helper&&w.tick-old.tick>=reminderTicks;
       const alert={...data,tick:due?w.tick:old.tick};
@@ -83,10 +83,16 @@ function watchAlerts(w,visitor,onAlert){
       remember(key+'@'+w.tick,notice);
       resolved.push(notice);
     }
-    if(w.tornado){
-      const {x}=v.tornadoAt(w.tornado,w.tick);
-      add('tornado',{type:'tornado',x,direction:w.tornado.dir>0?'east':'west'});
-    }else if(active.has('tornado'))resolve('tornado',{type:'tornado_lifted'});
+    // One incident, two distinct notifications, even for late arrivals.
+    const storm=w.tornadoWarning||w.tornado;
+    if(storm){
+      const direction=storm.dir>0?'east':'west';
+      if(w.tornadoWarning)add('tornado',{type:'tornado_warning',direction,secondsUntilTornado:v.tornadoCountdown(w,w.speed)});
+      else add('tornado',{type:'tornado',x:v.tornadoAt(storm,w.tick).x,direction});
+    }else if(active.has('tornado')){
+      const cancelled=active.get('tornado').type==='tornado_warning';
+      resolve('tornado',{type:cancelled?'tornado_warning_cancelled':'tornado_lifted'});
+    }
     for(const h of w.houses){
       const cottage=h.style+1;
       const location={cottage,x:h.x,intactPercent:v.cottagePercent(h),
@@ -172,6 +178,7 @@ function watchAlerts(w,visitor,onAlert){
       // Speed can change while paused, without an intervening scan.
       if(alert.type==='hunger')alert.secondsUntilStarvation=villager.secondsUntilStarvation;
       if(alert.type==='exhaustion')alert.secondsUntilExhaustion=villager.secondsUntilExhaustion;
+      if(alert.type==='tornado_warning')alert.secondsUntilTornado=v.tornadoCountdown(w,w.speed);
       alerts.push(alert);
     }
     const recentAlerts=[];
@@ -200,6 +207,7 @@ function watchAlerts(w,visitor,onAlert){
       const alert=active.get(key);
       if(!alert||alert.helper)continue;
       const {type,monster,cottage,name,cause}=alert;
+      if(type==='tornado_warning')return 'Tornado warning. A tornado will move '+alert.direction+' in '+v.tornadoCountdown(w,w.speed)+'s.';
       if(type==='tornado')return 'A tornado is moving '+alert.direction+' through the valley.';
       if(type==='villager_down'){
         if(duty==='rescue'&&(!afterDispatch||visitor.task?.job==='rescue'))continue;

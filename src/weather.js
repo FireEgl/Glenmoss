@@ -1,6 +1,7 @@
 /* A storm's path belongs to the world. The renderer, roof impacts and
    visitor warnings can all sample it without making another random roll. */
 const GlenmossWeather=(()=>{
+  const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {entry,clamp,season,ground,pick,rand,standing,safeHome,cottagePercent,exhausted}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {flammable,ignite,collapse,burn}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
@@ -18,6 +19,10 @@ const GlenmossWeather=(()=>{
     Storm:'Thunder rolled across the valley.',Rain:'A shower is watering the fields.',
     Hailstorm:'Hail is rattling against the rooftops.',Blizzard:'A blizzard is sweeping across the valley.'
   };
+  const warningSeconds=10;
+  const fromSide=storm=>storm.dir>0?'west':'east';
+  const tornadoCountdown=(w,rate=1)=>w.tornadoWarning?
+    Math.ceil((w.tornadoWarning.start-w.tick)*step/rate):0;
   function lift(w){
     const {x}=tornadoAt(w.tornado,w.tick);
     log(w,'The tornado lifted back into the clouds.','sky',{x});
@@ -25,6 +30,10 @@ const GlenmossWeather=(()=>{
   }
   function changeWeather(w,weather,duration,severe=false){
     if(w.tornado)lift(w);
+    if(w.tornadoWarning){
+      delete w.tornadoWarning;
+      log(w,'The tornado warning was cancelled.','sky');
+    }
     if(severe)w.severe=true;
     else delete w.severe;
     w.weather=weather;w.changed=w.tick;w.forecast=w.tick+duration;
@@ -39,26 +48,31 @@ const GlenmossWeather=(()=>{
     log(w,news[weatherName(w)],'sky');
     if(severe&&!winter&&w.tick>=(w.nextTornado||0)&&rand(w)<2/3){
       const dir=pick(w,[-1,1]),duration=160+Math.floor(rand(w)*113);
-      w.tornado={id:w.next++,start:w.tick,dir,duration,peak:76+Math.floor(rand(w)*43)};
+      const start=w.tick+warningSeconds/step;
+      w.tornadoWarning={id:w.next++,start,dir,duration,peak:76+Math.floor(rand(w)*43)};
       w.nextTornado=w.tick+1800;
-      w.forecast=Math.max(w.forecast,w.tick+duration+25);
-      log(w,'A tornado is sweeping in from the '+(dir>0?'west.':'east.'),'sky',{x:-dir*entry});
+      w.forecast=Math.max(w.forecast,start+duration+25);
+      log(w,'Tornado warning · From the '+fromSide(w.tornadoWarning)+' in '+warningSeconds+' seconds.','sky',{x:-dir*entry});
     }
   }
 
   const wind={kind:'tornado',group:'weather',stride:5,radius:12}; // pixels per tick and contact radius
+  const frontAt=(storm,age)=>storm.dir*(age*wind.stride-entry);
   function tornadoAt(storm,tick){
     const age=clamp(tick-storm.start,0,storm.duration);
     const edge=Math.min(age,storm.duration-age);
     const reach=clamp(edge/20,0,1);
     const power=storm.peak*(.19+.81*(2*edge/storm.duration)**2);
-    return {x:storm.dir*(age*wind.stride-entry),reach,power};
+    return {x:frontAt(storm,age),reach,power};
   }
   // The warning travels ahead of the funnel. Let the trailing debris
   // pass before someone steps out of a cottage or climbs out of the mine.
   function approachingTornado(w,x,range=Infinity){
-    if(!w.tornado)return;
-    const {dir}=w.tornado,front=tornadoAt(w.tornado,w.tick).x;
+    const storm=w.tornado||w.tornadoWarning;
+    if(!storm)return;
+    // A negative age puts the front beyond the edge for route planning.
+    // This gives runners the full warning period to reach a door.
+    const {dir}=storm,front=frontAt(storm,w.tick-storm.start);
     const ahead=(x-front)*dir;
     if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
   }
@@ -120,12 +134,19 @@ const GlenmossWeather=(()=>{
     }else log(w,'Lightning scorched cottage '+(h.style+1)+'.','sky',h);
   }
   function weatherTick(w){
+    // Promote the saved track without rolling a new direction or strength.
+    // Only an active funnel is drawn, heard, followed or allowed to hit.
+    if(w.tornadoWarning&&w.tick>=w.tornadoWarning.start){
+      w.tornado=w.tornadoWarning;
+      delete w.tornadoWarning;
+      log(w,'A tornado is sweeping in from the '+fromSide(w.tornado)+'.','sky',{x:-w.tornado.dir*entry});
+    }
     if(w.tornado)sweep(w);
     if(w.tick%10)return;
     if(w.tick>=w.forecast)forecast(w);
     if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
     burn(w);
   }
-  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,approachingTornado};
+  return {weatherName,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWeather;
