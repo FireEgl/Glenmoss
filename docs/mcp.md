@@ -146,7 +146,7 @@ The message wakes a waiting `get_status` or returns the recipient’s [`select_d
 | `collect_eggs` | Collect up to three eggs from one nest and deliver them for one food each |
 | `plant`, `water`, `weed` | Tend one plot once |
 | `build`, `rebuild`, `repair` | Finish one cottage project |
-| `guard` | Patrol one stretch with a crossbow, or [pursue one monster](#choosing-a-monster) until it dies or retreats |
+| `guard` | Patrol one stretch with a crossbow, or [pursue one monster](#choosing-a-monster) until it dies or escapes |
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
 | `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
 | `light_lantern` | Light one available path or porch lantern, even during daylight |
@@ -185,9 +185,11 @@ Copy the positive integer `monsterId` from a `monster` or `cottage_attack` alert
 
 The visitor runs into range of that monster, even across the valley. They still look for a clear shot, and someone crossing the path of a bolt can still get hurt. `assignment.monsterId` identifies the target and `assignment.x` follows its position. Retry with the same ID to keep pursuing it. A different ID switches targets. Omitting the ID selects an ordinary patrol.
 
-A completed pursuit reports `completedDuty:"guard"`, `monsterId` and `targetOutcome` (`"killed"` or `"retreated"`) in the waiting result or the background `glenmoss.duty` message. Another defender can end the pursuit. Only the actual killer earns the kill. A monster that returns after retreat needs a new order.
+In 1.68.0, a wounded monster runs toward the edge of the valley. You can still target it or retry the current order with the same ID while it flees. The guard chases it and keeps firing when the path is clear. A blocked monster can turn and fight. A monster that reaches the exit leaves permanently.
 
-An invalid, dead or already retreating target leaves the current assignment intact. Only `guard` accepts `monsterId`, and it cannot be combined with `cottage`.
+The waiting result or background `glenmoss.duty` message reports `completedDuty:"guard"`, `monsterId` and `targetOutcome`. The two possible outcomes are `"killed"` and `"escaped"`. Clients that used `"retreated"` in 1.67.0 should check for `"escaped"` on exit. Another defender can end a pursuit. Only the actual killer earns a kill.
+
+An invalid, dead or escaped target leaves the current assignment intact. Only `guard` accepts `monsterId`, and it cannot be combined with `cottage`.
 
 ### Choosing a cottage
 
@@ -252,6 +254,7 @@ Each incident has an independent timer. A guard covers the monster they are acti
 | --- | --- |
 | `fire_extinguished` | The named helper poured the final bucket. Check `cottage` or `tree` and `x`. A building or tree that burns down never earns this credit. |
 | `monster_killed` | The named helper landed the fatal hit. If the kill ended an attack on the same tick, `cottage` identifies the building and this single message covers both events. |
+| `monster_escaped` | The monster left the valley. Its final `x` identifies the exit. Nobody earns a kill. |
 | `cottage_attack_ended` | Wall contact stopped while the cottage still stood. The monster can still be alive nearby. A confirmed hit on that tick identifies the helper when known. |
 | `villager_rescued` | The named helper finished treatment. Waking unaided, dying and logging out never count as rescues. |
 
@@ -259,7 +262,7 @@ Each incident has an independent timer. A guard covers the monster they are acti
 
 | Alert | When it arrives |
 | --- | --- |
-| `monster` | A monster enters the valley or returns from retreat. A distant monster also triggers a warning the first time it gets within 150 units of a visitor on the surface. Check `nearby` and `x`. Retreating monsters still count in `get_resources.threats`. |
+| `monster` | A monster enters the valley or turns to fight after retreating. A distant monster also triggers a warning the first time it gets within 150 units of a visitor on the surface. Check `nearby` and `x`. A fleeing monster stops raising warnings but still counts in `get_resources.threats` until death or escape. |
 | `cottage_attack` | A monster begins hitting a cottage. Check the attacker, cottage number, `intactPercent` and whether the visitor is inside (`yourShelter`). Reminders show the remaining wall strength. |
 | `fire` | Lightning or embers can ignite a cottage or tree. Check `bucketsRemaining`, the location, `estimatedSecondsUntilCollapse` for a cottage and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
@@ -437,7 +440,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 - `estimatedSeconds` uses **real seconds at the current speed**. The planner follows the same route and movement rules as the worker, including their individual pace, acceleration, hills, turns, braking and birthdays along the way. It includes remaining work, the pause after a pickup, the return trip and unloading. It accounts for walkers immediately ahead, while later encounters can still change the arrival time. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. Check the context of a `waiting` duty. A pause or an earlier delivery can delay valid work. Missing targets or busy sites cause an immediate failure. Estimates include a current mine trip or delivery that must finish first. Pauses and emergencies can extend the actual duration.
-- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. A patrol estimate covers one leg and combat can extend it. A targeted estimate uses the monster’s current position and health, the run into range, reloads and bolt travel. Target movement, missed shots and blocked sightlines can extend a pursuit.
+- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. A patrol estimate covers one leg and combat can extend it. A targeted estimate uses the monster’s current position and health, the run into range, reloads and bolt travel. During a retreat it also uses the relative speed of the chase and the distance to the exit. Target movement, missed shots and blocked sightlines can extend a pursuit.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
 The repair sites in `list_duties` and the repair projects in `get_resources` include minor damage, such as a cottage at 90%. The shortage totals count only unpaid materials. Residents can put off minor repairs until the wall drops below 86%, unless the roof needs work or a repair is already paid for.

@@ -99,7 +99,8 @@ test('targeted guard estimates include a prior delivery and survive a reload at 
     assert.equal(order.monsterId,foe.id);
     for(let i=0;i<650&&guard.order;i++)sim.tick(copy);
     assert.deepEqual(watch(),{outcome:'completed'});
-    assert.equal(order.targetOutcome,'retreated');
+    assert.equal(order.targetOutcome,'killed');
+    assert.equal(guard.story.kills,1);
     assert.equal(guard.delivered.wood,hauling?1:0);
     assert.equal(guard.completedCycles.guard,1);
     assert.ok(copy.tick*sim.step<=estimate.estimatedSeconds);

@@ -172,6 +172,11 @@ const Glenmoss = (() => {
     // Older raiding brutes started at nine HP. Keep injuries on load.
     for(const a of w.actors)if(a.group==='monster'){
       a.life=Math.min(a.life,monsterMaxLife);
+      // Before 1.68 a wounded monster stopped in the valley for 30 seconds.
+      if(a.refuge!==undefined||a.returnAt!==undefined){
+        delete a.refuge;delete a.returnAt;
+        if(a.retreat)a.action='Retreating '+(a.retreat<0?'west':'east');
+      }
       if(a.retreat&&a.life>boltDamage){
         endRetreat(a);a.action='Regrouping';a.move=false;
       }
@@ -279,7 +284,7 @@ const Glenmoss = (() => {
       }
       finishMove(a,startX,startDepth);
     }
-    w.actors=w.actors.filter(a=>!a.dead);
+    w.actors=w.actors.filter(a=>!a.dead&&!a.escaped);
     if(w.actors.some(p=>p.agent))reviewVisitorOrders(w);
     else if(w.visitorsOnly)setPaused(w);
     for(const a of w.actors)if(a.group==='person'&&!w.daily.rows[a.id])tally(w,a);

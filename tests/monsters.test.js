@@ -105,7 +105,7 @@ test('retaliation tracks the attacker by identity even when it is an animal',()=
   assert.ok(attacker.dead);
 });
 
-test('all eight species retreat only within one bolt of death, wait in view, then come back without healing',()=>{
+test('all eight species retreat only within one bolt of death, run beyond both edges and escape without healing',()=>{
   for(const kind of v.monsters)for(const side of [-1,1]){
     const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w,kind);
     w.actors=[r,m];w.crops.forEach(c=>c.growth=0);r.x=0;r.cd=1000;
@@ -119,71 +119,73 @@ test('all eight species retreat only within one bolt of death, wait in view, the
     assert.equal(m.life,start-4);
     assert.equal(m.retreat,side);
     assert.ok(!m.prey&&!m.lastHouse);
-    for(let i=0;i<130&&m.returnAt===undefined;i++){
-      const x=m.x;
-      v.tick(w);
-      assert.ok((m.x-x)*side>=0);
-      assert.ok(w.actors.includes(m)&&Math.abs(m.x)<=610);
-    }
-    assert.equal(m.returnAt-w.tick,300);
-    const spot=m.x;
-    assert.ok(Math.abs(spot)>300);
-    run(w,123);
+    run(w,50);
     const copy=reload(w);
     for(const world of [w,copy]){
-      const fighter=world.actors.find(a=>a.id===m.id);
-      run(world,176);
-      assert.equal(fighter.x,spot);
+      const [guard,fighter]=world.actors;
+      const before=guard.x;
+      let pastEdge=false;
+      for(let i=0;i<320&&world.actors.includes(fighter);i++){
+        const x=fighter.x;
+        v.tick(world);
+        assert.ok((fighter.x-x)*side>0,kind);
+        if(Math.abs(fighter.x)>v.edge&&Math.abs(fighter.x)<v.valleyWidth/2){
+          assert.ok(world.actors.includes(fighter));
+          pastEdge=true;
+        }
+        assert.ok(Math.abs(guard.x)<=v.edge);
+      }
+      assert.ok(pastEdge);
+      assert.ok((guard.x-before)*side>0);
+      assert.equal(fighter.x,side*v.entry);
+      assert.ok(fighter.escaped&&!fighter.dead);
       assert.equal(fighter.life,start-4);
-      assert.match(fighter.action,/Lying low/);
-      v.tick(world);
-      assert.ok(!fighter.retreat);
-      assert.ok(Math.abs(fighter.x)<Math.abs(spot));
-      assert.equal(fighter.life,start-4);
-      assert.equal(fighter.attacker,r.id);
-      assert.match(fighter.action,/Fighting back/);
-      assert.equal(world.stats.visitors,0);
+      assert.equal(guard.story.kills,0);
+      assert.equal(world.stats.losses,0);
+      assert.ok(!world.actors.includes(fighter));
+      assert.equal(world.events.filter(e=>e.id===m.id&&e.msg.includes('escaped')).length,1);
     }
     assert.deepEqual(w,copy);
   }
 });
 
-test('every cornered species turns to fight on both boundaries and can still be killed',()=>{
-  for(const kind of v.monsters)for(const side of [-1,1]){
-    const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w,kind);
-    w.actors=[m,r];r.x=side*541;r.cd=100;m.x=side*570;m.life=3;
-    bolt(w,r,m);v.tick(w);
-    assert.equal(m.retreat,side);
-    for(let i=0;i<45&&r.life===10;i++){
+test('a ranger or patrolling visitor chases its wounded target beyond detection range until it escapes',()=>{
+  for(const side of [-1,1])for(const visitor of [false,true]){
+    const w=valley(),m=makeMonster(w,'Nightwing');
+    const guard=visitor?v.joinVillage(w,'Sage'):w.actors.find(a=>a.role==='Ranger');
+    w.actors=[m,guard];
+    delete guard.travel;guard.x=-side*220;
+    if(visitor)assert.ok(v.selectDuty(w,guard,'guard'));
+    Object.assign(m,{x:side*30,life:1,attacker:guard.id,retreat:side});
+    for(let i=0;i<200&&!m.escaped;i++){
+      const x=guard.x;
       v.tick(w);
-      assert.ok(Math.abs(m.x)<=610);
+      if(!m.escaped){
+        assert.ok((guard.x-x)*side>0);
+        assert.equal(guard.closingOn,m.id);
+        assert.equal(guard.activityCode,'defend');
+      }
     }
-    assert.ok(!m.retreat&&!m.returnAt&&!m.refuge);
-    assert.equal(m.attacker,r.id);
-    assert.equal(m.dir,-side);
-    assert.equal(m.life,1);
-    assert.ok(r.life<10,kind);
-    assert.match(m.action,/Fighting back/);
-    assert.equal(w.events.filter(e=>e.msg.includes('cornered')).length,1);
-    bolt(w,r,m);v.tick(w);
-    assert.ok(m.dead&&!w.actors.includes(m));
-    assert.equal(r.story.kills,1);
+    assert.ok(m.escaped&&!m.dead);
+    assert.equal(guard.story.kills,0);
+    assert.equal(m.x,side*v.entry);
+    if(visitor)assert.equal(guard.order.duty,'guard');
+    v.tick(w);
+    assert.equal(guard.task.job,'patrol');
   }
 });
 
-test('a quiet edge is safe until the ranger closes in, even across a reload',()=>{
+test('a fleeing monster can be killed between the walking limit and the edge of the picture',()=>{
   for(const side of [-1,1]){
     const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
-    w.actors=[m,r];r.x=side*400;r.cd=100;m.x=side*500;m.life=3;
-    bolt(w,r,m);run(w,55);
-    assert.equal(m.x,side*610);
-    assert.ok(m.returnAt>w.tick&&!m.dead);
-    const copy=reload(w),[fighter,guard]=copy.actors;
-    guard.x=side*552;
-    v.tick(copy);
-    assert.ok(!fighter.retreat&&Math.abs(fighter.x)<610);
-    assert.equal(fighter.life,1);
-    assert.equal(fighter.attacker,guard.id);
+    w.actors=[m,r];r.x=side*550;r.cd=100;m.x=side*570;m.life=3;
+    bolt(w,r,m);run(w,22);
+    assert.ok(m.x*side>v.edge&&m.x*side<v.valleyWidth/2);
+    assert.equal(m.retreat,side);
+    bolt(w,r,m);v.tick(w);
+    assert.ok(m.dead&&!m.escaped&&!w.actors.includes(m));
+    assert.equal(r.story.kills,1);
+    assert.ok(!w.events.some(e=>e.msg.includes('escaped')));
   }
 });
 
@@ -197,33 +199,20 @@ test('a retreating monster fights a villager blocking its escape in open country
   assert.equal(m.attacker,blocker.id);
 });
 
-test('a monster lying low in a safe spot remains vulnerable',()=>{
-  for(const side of [-1,1]){
-    const w=valley(),r=w.actors.find(a=>a.role==='Ranger'),m=makeMonster(w);
-    w.actors=[m,r];r.x=side*200;r.cd=100;m.x=side*290;m.life=3;
-    bolt(w,r,m);
-    for(let i=0;i<135&&!m.returnAt;i++)v.tick(w);
-    assert.ok(m.returnAt>w.tick);
-    r.x=m.x-side*70;
-    bolt(w,r,m);v.tick(w);
-    assert.ok(m.dead&&!w.actors.includes(m));
-    assert.equal(r.story.kills,1);
-    run(w,330);
-    assert.ok(!w.actors.some(a=>a.id===m.id));
-  }
-});
-
-test('older retreats turn back inside the boundary and never restore health on reload',()=>{
+test('older saves resume the flight from a hiding place and clear invalid retreats',()=>{
   const w=valley(),strong=makeMonster(w),weak=makeMonster(w);
   w.actors=[strong,weak];
   Object.assign(strong,{x:599,life:7,retreat:1});
-  Object.assign(weak,{x:-623,life:1,retreat:-1});
+  Object.assign(weak,{x:-610,life:1,retreat:-1,refuge:-610,returnAt:w.tick+300,action:'Lying low'});
   const copy=reload(w);
   const [a,b]=copy.actors;
+  assert.equal(b.action,'Retreating west');
+  assert.ok(!('refuge' in b)&&!('returnAt' in b));
   run(copy,12);
   assert.ok(!a.retreat&&a.x<599);
   assert.equal(a.life,7);
-  assert.equal(b.x,-610);
+  assert.ok(b.x<-610&&!b.escaped);
   assert.equal(b.life,1);
-  assert.ok(b.returnAt>copy.tick);
+  run(copy,360);
+  assert.ok(b.escaped&&!copy.actors.includes(b));
 });

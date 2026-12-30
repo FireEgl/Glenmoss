@@ -2,7 +2,7 @@
 const GlenmossCombat = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,restMax}=Work;
-  const {edge,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
+  const {edge,entry,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -22,10 +22,10 @@ const GlenmossCombat = (() => {
     scheduleRaid(w);
     return a;
   }
-  const boltDamage=2,guardReload=1.35,retreatTicks=30/step,monsterMaxLife=8;
-  // A retreat can end again on the very next move. Settle every pursuit at
-  // the actual hit, while the kill itself belongs only to the attacker.
-  function finishIntercept(w,foe,outcome){
+  const boltDamage=2,guardReload=1.35,monsterMaxLife=8;
+  // Both outcomes end every order for this ID. Only a fatal blow has a killer.
+  function finishIntercept(w,foe,outcome,killer){
+    recordResponse(w,foe,killer,outcome);
     for(const p of w.actors)if(!p.dead&&p.order?.duty==='guard'&&p.order.monsterId===foe.id){
       p.order.targetOutcome=outcome;
       completed(w,p,'guard');
@@ -89,7 +89,6 @@ const GlenmossCombat = (() => {
           a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
           delete a.warned;delete a.swing;
           a.action='Retreating '+(a.retreat<0?'west':'east');
-          finishIntercept(w,a,'retreated');
           log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
         }
       }
@@ -107,8 +106,7 @@ const GlenmossCombat = (() => {
     a.dead=true;
     feedMonster(w,attacker);
     if(a.group==='monster'){
-      recordResponse(w,a,attacker,'killed');
-      finishIntercept(w,a,'killed');
+      finishIntercept(w,a,'killed',attacker);
       if(attacker.story){
         attacker.story.kills++;
         if(attacker.story.kills===1||attacker.story.kills%5===0)
@@ -168,18 +166,20 @@ const GlenmossCombat = (() => {
       recordResponse(w,target,a);
     }
     a.dir=Math.sign(dx)||a.dir;
-    // Measure range before walk() clamps its destination at the valley edge.
-    // When a moving target slips out of range, close the gap before stopping.
-    if(Math.abs(dx)>crossbowRange||a.closingOn===target.id&&Math.abs(dx)>crossbowRange-16&&
-        !(ready&&a.cd<=0)){
+    // Measure range before the walk clamps the guard to the valley edge.
+    // Close in during reloads without overtaking the fleeing monster.
+    const chase=target.retreat?'Chasing a fleeing '+target.kind.toLowerCase():null;
+    const closingDistance=target.retreat?36:crossbowRange-16;
+    if(Math.abs(dx)>crossbowRange||(target.retreat||a.closingOn===target.id)&&
+        Math.abs(dx)>closingDistance&&!(ready&&a.cd<=0)){
       a.closingOn=target.id;
       walk(w,a,target.x,pace,0);
-      if(defending)a.action='Running into range';
+      if(defending)a.action=chase||'Running into range';
       return false;
     }
     delete a.closingOn;
     a.move=false;a.goal=target.x;
-    a.action=defending?'Defending the village':'Aiming at a '+target.kind.toLowerCase();
+    a.action=chase||(defending?'Defending the village':'Aiming at a '+target.kind.toLowerCase());
     if(ready&&a.cd<=0){
       // Aim at the centre first. Try higher and lower on the same body
       // before moving past a bystander. Keep the bolt loaded while moving.
@@ -254,7 +254,7 @@ const GlenmossCombat = (() => {
     const dx=to.x-from.x,dy=to.y-from.y;
     let first=null;
     for(const a of w.actors){
-      if(a.id===shot.owner||a.dead||a.inside||a.hidden||a.depth>0||a.down)continue;
+      if(a.id===shot.owner||a.dead||a.escaped||a.inside||a.hidden||a.depth>0||a.down)continue;
       if(launchDir&&(a.x-from.x)*launchDir<=0&&a.id!==shot.id)continue;
       if(a.kind==='Trout'&&a.alt<0)continue;
       if(a.x<Math.min(from.x,to.x)-12||a.x>Math.max(from.x,to.x)+12)continue;
@@ -378,39 +378,24 @@ const GlenmossCombat = (() => {
     a.lastHouse=h.id;
   }
   function corneringFoe(w,a,attacker){
-    // A quiet boundary is still a refuge. Fight if someone can reach the
-    // monster there, or if a pursuer has caught up to its hiding place.
-    const pinned=edge-a.retreat*a.x<=12;
-    const close=b=>Math.abs(b.x-a.x)<=(pinned?crossbowRange:24);
-    if((pinned||a.returnAt!==undefined)&&attacker&&close(attacker))return attacker;
+    // Only someone physically in the escape path can force a fight.
     return nearest(w.actors,a.x,b=>{
       if(!exposed(b)||!(b===attacker||b.group==='person'))return false;
       const distance=(b.x-a.x)*a.retreat;
-      if(distance>=0&&distance<=18)return true; // The escape route is blocked.
-      if(pinned&&b.style===3&&close(b))return true;
-      return (pinned||a.returnAt!==undefined)&&Math.abs(distance)<=18;
+      return distance>=0&&distance<=18;
     });
   }
-  function endRetreat(a){
-    delete a.retreat;delete a.refuge;delete a.returnAt;
-  }
-  function withdraw(w,a,v){
-    // Pick one destination inside the playable valley. The same actor stays
-    // visible, vulnerable and counted against the population limit throughout.
-    a.refuge??=clamp(a.x+a.retreat*280,-edge,edge);
-    if(a.returnAt===undefined){
-      const speed=a.kind==='Stone brute'?24:Math.max(32,v*2.2);
-      a.action='Retreating '+(a.retreat<0?'west':'east');
-      if(!walk(w,a,a.refuge,speed,0))return true;
-      a.returnAt=w.tick+retreatTicks;
-    }
-    if(w.tick<a.returnAt){
-      a.move=false;
-      a.action='Lying low · '+Math.ceil((a.returnAt-w.tick)*step)+'s';
-      return true;
-    }
-    endRetreat(a);
-    return false;
+  function endRetreat(a){delete a.retreat}
+  const retreatSpeed=kind=>kind==='Stone brute'?24:Math.max(32,species[kind][0]*2.2);
+  function withdraw(w,a){
+    // The spawn point is beyond the widest camera, including sprite glow.
+    const exit=a.retreat*entry,side=a.retreat<0?'west':'east';
+    a.action='Retreating '+side;
+    walk(w,a,exit,retreatSpeed(a.kind),0,entry);
+    if(a.x!==exit)return;
+    a.escaped=true;
+    finishIntercept(w,a,'escaped');
+    log(w,'A wounded '+a.kind.toLowerCase()+' escaped to the '+side+'.','shield',a);
   }
   function roam(w,a,v,range){
     // Travel in long legs independent of the entry point. A hunt can
@@ -437,7 +422,7 @@ const GlenmossCombat = (() => {
         endRetreat(a);
         attacker=foe;a.attacker=foe.id;a.wait=0;
         log(w,'A cornered '+a.kind.toLowerCase()+' turned on '+foe.kind+'.','shield',a);
-      }else if(withdraw(w,a,v))return;
+      }else return withdraw(w,a);
     }
     if(!attacker)delete a.attacker;
     const h=nearest(w.houses,a.x,standing);
@@ -527,7 +512,7 @@ const GlenmossCombat = (() => {
   }
 
   return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
-    boltPose,actorY,villagerSignal,boltFrame,arrows,endRetreat,menace,newRoute,planPatrol,
+    boltPose,actorY,villagerSignal,boltFrame,arrows,retreatSpeed,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossCombat;

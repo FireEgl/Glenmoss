@@ -67,7 +67,7 @@ const tools={
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
-      monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or retreats. Omit for one patrol leg.'),
+      monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit for one patrol leg.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },

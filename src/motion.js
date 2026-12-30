@@ -79,8 +79,8 @@ const GlenmossMotion=(()=>{
     return Math.min(left,limit,accelerating,braking);
   }
   const stopAt=(from,to,stop)=>Math.abs(to-from)<=stop?from:to-Math.sign(to-from)*stop;
-  function walk(w,a,x,rate,stop=1){
-    const goal=a.goal=Math.min(edge,Math.max(-edge,x));
+  function walk(w,a,x,rate,stop=1,boundary=edge){
+    const goal=a.goal=Math.min(boundary,Math.max(-boundary,x));
     const distance=goal-a.x,dir=Math.sign(distance),remaining=Math.abs(distance)-stop;
     a.move=remaining>1e-8;
     if(!a.move){a.vx=0;return true}

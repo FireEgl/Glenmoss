@@ -96,7 +96,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     assert.doesNotMatch(client.getInstructions(),/\bguard\b|fight back|crossbow/i);
     for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
     const input=tools.find(o=>o.name==='select_duty').inputSchema;
-    assert.match(input.properties.monsterId.description,/dies or retreats/);
+    assert.match(input.properties.monsterId.description,/dies or escapes/);
     assert.ok(!input.required.includes('monsterId'));
   }
   await a.call('select_duty',{duty:'guard'},true);
@@ -939,7 +939,7 @@ test('guard stays active from patrol through pursuit and shooting, then resumes 
   assert.equal((await call('get_status')).assignment.state,'waiting');
 });
 
-test('targeted guard follows the alert ID past patrol range and completes on retreat',{timeout:8000},async t=>{
+test('targeted guard follows the alert ID through retreat until the fatal bolt',{timeout:8000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Wren',true);
   a.x=100;
@@ -956,16 +956,57 @@ test('targeted guard follows the alert ID past patrol range and completes on ret
   assert.equal(assignment.state,'active');
   assert.equal(assignment.monsterId,monsterId);
   assert.equal(assignment.x,Math.round(foe.x));
-  assert.match(assignment.estimateFor,/dies or retreats/);
+  assert.match(assignment.estimateFor,/dies or escapes/);
   assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),assignment);
-  for(let i=0;i<450&&a.order;i++)run(1);
+  for(let i=0;i<450&&!foe.retreat;i++)run(1);
+  assert.equal(foe.retreat,1);
+  assert.ok(a.order.clientWaiting);
+  assert.equal((await call('get_status')).assignment.monsterId,monsterId);
+  for(let i=0;i<100&&a.order;i++)run(1);
   assert.equal(a.order,undefined);
   const result=await pending;
   assert.equal(result.completedDuty,'guard');
   assert.equal(result.monsterId,monsterId);
-  assert.equal(result.targetOutcome,'retreated');
-  assert.equal(result.villager.monstersSlain,0);
+  assert.equal(result.targetOutcome,'killed');
+  assert.equal(result.villager.monstersSlain,1);
   assert.equal(result.assignment.id,'sleep');
+});
+
+test('a shared escape completes both waits and background orders without a kill',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const guard=await join('Kit'),second=await join('Fern'),observer=await join('Bay');
+  guard.a.x=-150;second.a.x=-280;observer.a.x=-405;
+  const messages=completionMessages(second.client);
+  const foe=Object.assign(monster(w,'Nightwing'),{x:10,dir:1,life:1,retreat:1,attacker:guard.a.id});
+  w.actors.push(foe);
+  const args={duty:'guard',monsterId:foe.id};
+  const {assignment}=await second.call('select_duty',{...args,wait:false});
+  const pending=guard.call('select_duty',args);
+  await until(()=>guard.a.order?.clientWaiting);
+  for(let i=0;i<200&&foe.x<=v.edge;i++)run(1);
+  assert.ok(foe.x>v.edge&&foe.x<v.valleyWidth/2);
+  assert.ok(guard.a.order.clientWaiting);
+  assert.equal((await second.call('get_status')).assignment.monsterId,foe.id);
+  assert.equal(messages.length,0);
+  for(let i=0;i<25&&!foe.escaped;i++)run(1);
+  assert.ok(foe.escaped&&!foe.dead);
+  assert.ok(w.tick*v.step<=assignment.estimatedSeconds);
+  const result=await pending;
+  await until(()=>messages.length===1);
+  for(const report of [result,messages[0].data]){
+    assert.equal(report.completedDuty,'guard');
+    assert.equal(report.targetOutcome,'escaped');
+    assert.equal(report.monsterId,foe.id);
+  }
+  for(const p of [guard.a,second.a]){
+    assert.equal(p.story.kills,0);
+    assert.equal(p.completedCycles.guard,1);
+    assert.equal(p.order,undefined);
+  }
+  const {recentAlerts}=await observer.call('get_status');
+  assert.deepEqual(recentAlerts,[{type:'monster_escaped',monster:foe.kind,monsterId:foe.id,x:v.entry,tick:w.tick}]);
+  assert.equal((await observer.call('get_resources')).threats.monsters,0);
+  await guard.call('select_duty',args,true);
 });
 
 test('a different threat can wake a targeted guard without diverting the pursuit',{timeout:5000},async t=>{
@@ -1000,15 +1041,14 @@ test('invalid guard targets preserve work and a background pursuit reports the e
   const messages=completionMessages(client);
   a.x=0;peer.a.x=-350;
   const foe=Object.assign(monster(w),{x:110,dir:-1,life:2});
-  const other=Object.assign(monster(w),{x:-60,retreat:-1,life:2});
-  w.actors.push(foe,other);
+  w.actors.push(foe);
   const guard={duty:'guard',monsterId:foe.id,wait:false};
   const {assignment}=await call('select_duty',{...guard,reason:'Watch the eastern road.'});
   assert.equal(assignment.monsterId,foe.id);
   const order=a.order;
   for(const [args,reason] of [
     [{monsterId:a.id},/invalid/],[{monsterId:w.next+99},/no longer present/],
-    [{monsterId:other.id},/retreating/],[{cottage:1},/cottage/],[{duty:'mine'},/Only guard/]
+    [{cottage:1},/cottage/],[{duty:'mine'},/Only guard/]
   ]){
     const reply=await client.callTool({name:'select_duty',arguments:{...guard,...args}});
     assert.ok(reply.isError);

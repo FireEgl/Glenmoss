@@ -119,7 +119,6 @@ const GlenmossDuties = (() => {
     if(cottage!==undefined)return 'A guard order cannot also target a cottage.';
     const foe=monsterById(w,monsterId);
     if(!foe)return 'Monster '+monsterId+' is no longer present or the ID is invalid.';
-    if(foe.retreat)return 'Monster '+monsterId+' is already retreating.';
   }
   function checkVisitorWork(w,a){
     const {order}=a;
@@ -182,8 +181,8 @@ const GlenmossDuties = (() => {
     const {jobs}=siteTasks(w,a,true);
     jobs.auto=leisureTask(w,a);
     const foe=a.order?.monsterId===undefined?null:monsterById(w,a.order.monsterId);
-    jobs.guard=foe?{monsterId:foe.id,x:foe.x,life:foe.life,label:'Intercepting '+foe.kind}:
-      {label:'Patrol and defend the village'};
+    jobs.guard=foe?{monsterId:foe.id,x:foe.x,life:foe.life,kind:foe.kind,retreat:foe.retreat,
+      label:'Intercepting '+foe.kind}:{label:'Patrol and defend the village'};
     if(preview&&!foe){
       // Predict the next leg without advancing the worker's patrol RNG.
       const scout={id:a.id??w.next,x:clamp(a.x,-edge,edge),patrolSide:a.patrolSide,

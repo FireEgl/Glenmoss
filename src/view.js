@@ -1449,7 +1449,7 @@
     }
     else if(ready&&$('#roam').checked&&!w.paused){
       roamClock-=dt;
-      const raid=w.actors.find(a=>a.raid&&!a.retreat),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
+      const raid=w.actors.find(a=>a.raid||a.retreat),fire=w.houses.find(h=>h.fire)||w.trees.find(t=>t.fire);
       if(w.festival){
         target=bounds(w.festival.x);roamClock=0;
       }else if(w.tornado){

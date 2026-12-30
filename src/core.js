@@ -124,7 +124,8 @@ const GlenmossCore = (() => {
   const pitX=-42,mining=Work.mine,tunnelNames=['east','west'];
   const villagerRunSpeed=speed.run;
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
-  const monsterById=(w,id)=>w.actors.find(a=>a.id===id&&a.group==='monster'&&!a.dead);
+  const fleeing=a=>a.retreat&&!a.dead&&!a.escaped;
+  const monsterById=(w,id)=>w.actors.find(a=>a.id===id&&a.group==='monster'&&!a.dead&&!a.escaped);
   // One world pixel is one sprite pixel. The rail sits at shoulder height.
   const crossbowRange=150,boltSpeed=22;
   function nearestHome(w,x){
@@ -150,11 +151,17 @@ const GlenmossCore = (() => {
   const dayTicks=daySeconds/secondsPerTick;
   function nearbyFoe(w,a){
     const guard=a.style===3;
+    // Keep following a wounded target beyond the usual detection radius.
+    // Wounded guards still look for the nearest danger to flee from.
+    const chase=guard&&a.life>=3&&!a.fear;
+    if(chase){
+      const pursued=w.actors.find(b=>fleeing(b)&&(b.attacker===a.id||a.closingOn===b.id));
+      if(pursued)return pursued;
+    }
     const foe=nearest(w.actors,a.x,b=>hostile(b)&&(
       !guard||Math.abs(b.x-a.x)<crossbowRange+(b.raid?70:23)||b.warned>w.tick||(b.raid&&(b.lastHouse||Math.abs(b.x)<166))),guard?Infinity:a.fear?134:96);
-    // A ranger can fire a follow-up shot, but won't chase a fugitive across the map.
-    if(foe||!guard||a.life<3)return foe;
-    return nearest(w.actors,a.x,b=>b.retreat&&!b.dead&&Math.abs(b.x-a.x)<=crossbowRange);
+    if(foe||!chase)return foe;
+    return nearest(w.actors,a.x,b=>fleeing(b)&&Math.abs(b.x-a.x)<=crossbowRange);
   }
 
   return {hour,edge,valleyWidth,entry,clamp,daySeconds,secondsPerTick,cycleSeconds,clockSeconds,

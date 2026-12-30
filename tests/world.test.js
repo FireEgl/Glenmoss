@@ -145,7 +145,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(56);
+  const w=v.create(62);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);

@@ -45,7 +45,7 @@ Idle visitors read a book where they are. If they are already in a safe cottage 
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
-A visitor can take a `guard` order at any age. By default they patrol one stretch of the valley. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or retreats. The permanent ranger retires at 65 and another resident can take over.
+A visitor can take a `guard` order at any age. By default they patrol one stretch of the valley. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
 
 In a regular valley, each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
@@ -289,7 +289,9 @@ Rangers and MCP visitors on patrol sprint to within 150 world pixels of a monste
 
 When hit, a monster turns on whoever hurt it, even if it intercepted a shot meant for someone else. It prioritizes the attacker over nearby prey and cottages until the attacker falls, hides or gets away underground.
 
-A crossbow bolt deals two damage. At **one or two health points**, a wounded monster retreats up to 280 world pixels and stays in the valley. If someone blocks its escape, catches it in hiding or pins it against the valley edge, it turns to fight. A monster that makes it to safety lies low for 30 simulation seconds, then goes after the attacker again if it can. Select it to see the countdown. Resting restores no health. A kill or a meal of crops grants **1 HP**, up to **8 HP**. A heart marks the gain. A monster that wounds a villager earns the point only if the villager dies from those wounds and the monster is still alive. The ranger can still shoot a retreating monster within range.
+A crossbow bolt deals two damage. At **one or two health points**, a wounded monster flees away from the shot. Rangers and MCP guards chase it, closing the gap while they reload. A villager who blocks the escape path can still force the monster to turn and fight. The roaming camera can follow the chase. Once the monster runs fully beyond the valley’s left or right edge, it leaves for good. The journal records its escape and nobody earns a kill.
+
+A kill or a meal of crops grants **1 HP**, up to **8 HP**. A heart marks the gain. A monster that wounds a villager earns the point only if the villager dies from those wounds and the monster is still alive.
 
 Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
 

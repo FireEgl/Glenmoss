@@ -139,6 +139,9 @@ function watchAlerts(w,visitor,onAlert){
     if(!initial)for(const {target,helper,outcome} of responses){
       if(outcome==='rescued')resolve('down'+target.id,{type:'villager_rescued',name:target.kind},helper);
       if(outcome==='extinguished')resolve('fire'+target.id,{type:'fire_extinguished',...fireSite(target)},helper);
+      if(outcome==='escaped'){
+        resolve('monster'+target.id,{type:'monster_escaped',...monsterInfo(target),x:Math.round(target.x)});
+      }
       if(outcome==='killed'){
         const cottage=endedAttacks.get(target.id)?.cottage;
         endedAttacks.delete(target.id);

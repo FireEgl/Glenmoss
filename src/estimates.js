@@ -6,7 +6,7 @@ const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
-const {boltDamage,guardReload}=require('./combat');
+const {boltDamage,guardReload,retreatSpeed}=require('./combat');
 const {deliveryX,minNap}=require('./orders');
 const {onShift,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
@@ -21,6 +21,29 @@ function mineTicks(w,a,t,delay=0){
 }
 function afterTravel(a,x,ticks){
   return {...a,x,vx:0,rest:Work.afterAwake(a.rest,ticks)};
+}
+function interceptTicks(a,t,approach,delay){
+  const reload=Math.ceil((a.cd||0)/step)-delay;
+  const flight=Math.ceil(crossbowRange/boltSpeed)+1;
+  const shots=Math.ceil(t.life/boltDamage);
+  const attack=Math.max(approach,reload)+(shots-1)*Math.ceil(guardReload/step)+flight;
+  const pace=retreatSpeed(t.kind);
+  if(!t.retreat){
+    // A faster monster can pull away after the next hit. Allow for
+    // running to the far edge in that direction instead of a final shot.
+    if(pace<speed.run||shots===1)return attack;
+    const distance=entry-Math.sign(t.x-a.x)*a.x;
+    return Math.max(attack,Math.ceil(distance/(speed.run*step)));
+  }
+  // A fleeing target needs one more hit. Close enough of the gap for
+  // the bolt to catch up, or finish sooner if it will escape first.
+  const exit=Math.ceil((entry-t.retreat*t.x)/(pace*step));
+  const gap=(t.x-a.x)*t.retreat;
+  if(gap<=0)return Math.min(exit,attack);
+  if(pace>=speed.run)return exit;
+  const distance=gap+pace*step*(delay+flight)-crossbowRange;
+  const chase=Math.ceil(distance/((speed.run-pace)*step));
+  return Math.min(exit,Math.max(0,chase,reload)+flight);
 }
 function duration(w,a,id,t,hauling,delay=0){
   // A new arrival walks to the edge before switching to the job's pace.
@@ -79,12 +102,8 @@ function duration(w,a,id,t,hauling,delay=0){
   }
   if(id==='guard'){
     if(t.monsterId!==undefined){
-      // Budget for a full health bar at the current position. A retreat
-      // or a second archer may end the pursuit earlier.
       const approach=walk(a.x,t.x,speed.run,{stop:crossbowRange});
-      const ready=Math.max(approach,Math.ceil((a.cd||0)/step)-delay);
-      const shots=Math.ceil(t.life/boltDamage);
-      return ready+(shots-1)*Math.ceil(guardReload/step)+Math.ceil(crossbowRange/boltSpeed)+1;
+      return interceptTicks(a,t,approach,delay);
     }
     return walk(a.x,t.x,t.pace??a.route.pace,{stop:1,work:true})+1;
   }
