@@ -407,6 +407,23 @@ test('visitor portraits follow normalized login names independently of valley an
   assert.equal(portrait('RENE\u0301E   MOSS',34),original);
 });
 
+test('an undiscovered visitor keeps their appearance after reload and other characters still render',()=>{
+  const w=Glenmoss.create(12,{visitorsOnly:true}),guest=Glenmoss.joinVillage(w,'Gale');
+  const portrait=canvas();
+  paint.portrait(portrait,guest);
+  Object.assign(guest,{x:0,life:0,down:1});
+  Glenmoss.tick(w);
+
+  const saved=Glenmoss.restore(JSON.parse(JSON.stringify(w))),screen=canvas();
+  assert.equal(saved.family.bodies[0].name,guest.kind);
+  paint.render(screen,saved,1,0);
+  for(const color of portrait.colors)assert.ok(screen.colors.has(color));
+
+  const next=Glenmoss.joinVillage(saved,'Finch');
+  Object.assign(next,{x:100,life:9});
+  assert.ok(signs(saved,1).hurt);
+});
+
 test('the same chimney drifts downwind, with a different rhythm for each cottage',()=>{
   const w=Glenmoss.create(15);
   w.actors=[];w.weather='Wind';

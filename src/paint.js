@@ -1636,7 +1636,7 @@ const Paint=(()=>{
   function person(a,t,steps=0){
     if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
-    const visitor=a.agent?visitorLook(a.kind):null;
+    const visitor=a.agent?visitorLook(a.kind??a.name):null;
     const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);

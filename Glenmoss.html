@@ -643,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.68.0</footer>
+    <footer id="version">Glenmoss v1.68.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -7987,7 +7987,7 @@ const Paint=(()=>{
   function person(a,t,steps=0){
     if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
-    const visitor=a.agent?visitorLook(a.kind):null;
+    const visitor=a.agent?visitorLook(a.kind??a.name):null;
     const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfits[a.look??k];
     const scared=!!a.fear&&!a.inside,run=running(a);
