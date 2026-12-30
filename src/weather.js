@@ -187,8 +187,9 @@ const GlenmossWeather=(()=>{
     if(w.tornado)sweep(w);
     if(w.tick%10)return;
     if(w.tick>=w.forecast)forecast(w);
-    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
+    // A fresh lightning fire gets the full interval before its first damage.
     burn(w);
+    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
   }
   return {weatherName,weatherBlend,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
 })();

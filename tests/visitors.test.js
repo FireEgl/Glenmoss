@@ -1112,6 +1112,26 @@ test('auto ignores fires, patients and unlit lanterns, but flees monsters and ac
   assert.equal(a.task.job,'rescue');
 });
 
+test('one visitor can fetch both buckets from the far bank for a damaged cottage',()=>{
+  const w=v.create(88,{visitorsOnly:true}),a=v.joinVillage(w,'Solo');
+  w.forecast=w.nextAttack=1e6;
+  a.x=505;delete a.travel;
+  for(const tree of w.trees)tree.soakedUntil=500;
+  const h=Object.assign(w.houses[0],{health:76,fire:60,fireAge:0});
+  const estimate=()=>duties(w,a,'fight_fire')[0].context.fires[0].estimatedSecondsUntilCollapse;
+  assert.equal(estimate(),38);
+  assert.ok(v.selectDuty(w,a,'fight_fire',1));
+  run(w,190); // The old deadline passed while the first bucket was in transit.
+  assert.equal(h.fire,60);
+  assert.equal(estimate(),19);
+  for(let i=0;i<190&&h.fire===60;i++)v.tick(w);
+  assert.equal(h.fire,30);
+  assert.ok(estimate()>38-w.tick*v.step);
+  for(let i=0;i<380&&h.fire;i++)v.tick(w);
+  assert.equal(a.completedCycles.fight_fire,1);
+  assert.ok(h.health>0&&!h.fire&&h.build===10);
+});
+
 test('one fire order covers both buckets for a cottage and stops before a second fire',()=>{
   const {w,a}=workshop(),[h,other]=w.houses;
   a.x=25;

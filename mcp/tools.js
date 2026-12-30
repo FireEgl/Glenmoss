@@ -29,7 +29,7 @@ const instructions='Your goal in Glenmoss is to survive as long as possible in o
   'Check outcome and completedDuty. A failed order has stopped. Read reason and assignment. An interrupted order can resume when safe. '+
   'Compare estimatedSeconds with villager.secondsUntilExhaustion while awake and villager.secondsUntilStarvation. Both are in the result. '+
   'After wait:false or in_progress, clients listening for info messages receive the meters when the duty finishes. '+
-  'Check alerts in replies. glenmoss.alert repeats active warnings every '+reminderSeconds+' simulation seconds. Warnings and visitor messages can return in_progress early. The job continues. '+
+  'New or escalating dangers and visitor messages can return in_progress early. The job continues. During a duty wait, unchanged reminders stay in alerts. Otherwise glenmoss.alert repeats unattended warnings every '+reminderSeconds+' simulation seconds. '+
   'Reminders pause while a helper responds to that specific patient, fire or monster. Check recentAlerts for rescues, extinguished fires, monster kills and ended cottage attacks. '+
   'Personal alerts warn of hunger or exhaustion with '+warningSeconds+' simulation seconds left and report when an emergency ration is eaten. '+
   'While idle, get_status with waitForAlertSeconds waits up to 45 seconds for an alert. '+
@@ -52,7 +52,7 @@ const tools={
     input:{message:publicText.describe('Public message, one line up to 120 characters. Leave out private information.')}
   },
   list_duties:{
-    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. Estimates exclude pauses and interruptions. Check state and context. Orders without usable targets fail immediately.',
+    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. For burning cottages, estimatedSecondsUntilCollapse assumes current conditions and no further water. Estimates exclude pauses and interruptions. Check state and context. Orders without usable targets fail immediately.',
     readOnly:true
   },
   select_duty:{
@@ -60,7 +60,7 @@ const tools={
       'If no matching work is possible or all sites are busy, the order fails immediately with a reason, even with wait:false. This also applies when a target disappears. Failed orders never restart. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
-      'Warnings in alerts and other visitors’ say or duty_reason messages in recentAlerts can return in_progress early. The order continues. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
+      'New or escalating dangers and other visitors’ say or duty_reason messages can return in_progress early. The order continues. Reminders never interrupt the wait. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
       'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
       'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
@@ -70,7 +70,7 @@ const tools={
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
   get_resources:{
-    description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 8–10 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
+    description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 16–20 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
     readOnly:true
   },
   get_events:{
@@ -181,12 +181,13 @@ function createVisit(server,getWorld){
     server.sendLoggingMessage({level,logger:'glenmoss.alert',data:{alerts}},server.server.transport?.sessionId)
       .catch(err=>console.error('MCP alert failed:',err.message));
   }
-  function onAlert(fresh,reason,updates=[]){
-    if(updates.length)sendAlerts('info',updates);
-    if(fresh.length)sendAlerts('warning',fresh);
+  function onAlert({fresh=[],reminders=[],resolved=[],reason}){
+    if(resolved.length)sendAlerts('info',resolved);
+    const warnings=pending||!reminders.length?fresh:fresh.concat(reminders);
+    if(warnings.length)sendAlerts('warning',warnings);
     // Give a pending order first read of one-time messages if the client
     // is also waiting on get_status. Visitor messages arrive between ticks.
-    if(fresh.length||reason)pending?.check(fresh.length>0,reason);
+    if(reason)pending?.check(fresh.length>0,reason);
     waiting?.finish();
   }
   // An idle client can wait even if its host does not surface messages.

@@ -643,7 +643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.65.1</footer>
+    <footer id="version">Glenmoss v1.66.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1577,7 +1577,7 @@ const GlenmossLanterns = (() => {
 
   // Street posts are permanent. A porch lantern belongs to its cottage and
   // goes away with it. Use the actual wick positions for lighting and work.
-  const minBurn=Math.round(8*hour/step),maxBurn=Math.round(10*hour/step);
+  const minBurn=Math.round(16*hour/step),maxBurn=Math.round(20*hour/step);
   const wickTick=w=>w.timeLock?.wick??(w.localClock?w.localClock.burnSeconds/secondsPerTick:w.tick);
   function lightWick(w,l,litAt=wickTick(w)){
     // One independent draw per ignition, preserved across dawn and reloads.
@@ -1628,7 +1628,14 @@ const GlenmossLanterns = (() => {
     delete w.lighting.day;delete w.lighting.dawnTick;delete w.lighting.burns;
     for(const l of lanterns(w,true)){
       delete l.outAt;delete l.outDay;
-      if(!l.lit||l.burnAt!==undefined)continue;
+      if(!l.lit)continue;
+      if(l.burnAt!==undefined){
+        // Extend an old 8–10 hour wick once, keeping its ignition and random roll.
+        // Clock switches can leave fractional ticks on both timestamps.
+        const duration=Math.round(l.burnAt-l.litAt);
+        if(duration>=minBurn/2&&duration<=maxBurn/2)l.burnAt+=duration;
+        continue;
+      }
       const last=w.events.find(e=>
         (e.id===l.id&&e.icon==='lantern'&&e.msg.includes(' relit '))||
         (l.house&&e.id===l.house&&e.icon==='home'&&e.msg.includes(' finished ')));
@@ -2110,7 +2117,7 @@ const GlenmossConstruction = (() => {
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,suitableSite,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,suitableSite,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
   function payIron(w,h){
@@ -2132,8 +2139,11 @@ const GlenmossConstruction = (() => {
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
     const name='Cottage '+n;
-    if(id==='fight_fire')return h.fire?undefined:name+' is not on fire.';
-    if(h.fire)return name+' is on fire.';
+    if(h.fire)return id==='fight_fire'?undefined:name+' is on fire.';
+    if(id==='fight_fire'){
+      if(h.burnedAt===undefined)return name+' is not on fire.';
+      return name+(h.collapsed?' was destroyed.':' was destroyed by fire.');
+    }
     if(suitableSite[id](h))return;
     if(h.burnedAt!==undefined)return name+' was destroyed.';
     if(h.build<10)return name+' is still under construction.';
@@ -2300,6 +2310,12 @@ const GlenmossConstruction = (() => {
       h.collapsed=true;
       log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
     }else log(w,'Cottage '+(h.style+1)+' burned to the ground.','fire',h);
+    // Keep the target's identity before dispatch releases the bucket claim.
+    // Untargeted orders can still switch to another active fire.
+    for(const a of w.actors)if(a.order?.fireTarget===h.id){
+      if(a.order.cottage===undefined&&(w.houses.some(b=>b.fire)||w.trees.some(b=>b.fire)))continue;
+      failDuty(a,cottageIssue(w,'fight_fire',h.style+1));
+    }
   }
   function burnDown(w,b){
     if(!isTree(b))return collapse(w,b);
@@ -2330,6 +2346,23 @@ const GlenmossConstruction = (() => {
     const dest=firePoint(target);
     w.fx.push({...firePoint(source),end:dest.x,top:dest.y,id:target.id,t:w.tick,type:'ember'});
   }
+  // Damage, tree loss and ember rolls advance together. The first bucket
+  // slows roof damage without restarting the two-second interval.
+  const burnInterval=2;
+  function fireDamage(w,h){
+    const damage=wet(w)?3:w.weather==='Wind'?5:4;
+    return h.fire<=30?Math.ceil(damage/2):damage;
+  }
+  function estimatedSecondsUntilCollapse(w,h){
+    if(!h?.fire||isTree(h))return;
+    const hits=Math.ceil(h.health/fireDamage(w,h));
+    const seconds=hits*burnInterval-(h.fireAge||0)%burnInterval;
+    // Weather runs on whole simulation seconds. Account for the partial
+    // second already elapsed, including after a speed change or reload.
+    const ticksPerSecond=1/Work.step;
+    const ticks=seconds*ticksPerSecond-w.tick%ticksPerSecond;
+    return Math.round(ticks*Work.step*100/w.speed)/100;
+  }
   function burn(w){
     // Land embers a second after launch. Snapshot the fires before adding
     // new ones so a chain cannot cross the valley in a single tick.
@@ -2344,14 +2377,15 @@ const GlenmossConstruction = (() => {
     }
     for(const b of burning){
       b.fireAge=(b.fireAge||0)+1;
+      if(b.fireAge%burnInterval)continue;
+      const stage=b.fireAge/burnInterval;
       if(isTree(b)){
-        if(b.fireAge>=(wet(w)?19:14)){burnDown(w,b);continue}
+        if(stage>=(wet(w)?19:14)){burnDown(w,b);continue}
       }else{
-        const damage=wet(w)?3:w.weather==='Wind'?5:4;
-        b.health=Math.max(0,b.health-(b.fire<=30?Math.ceil(damage/2):damage));
+        b.health=Math.max(0,b.health-fireDamage(w,b));
         if(!b.health){burnDown(w,b);continue}
       }
-      if(b.fireAge%7===5&&(isTree(b)||b.fire>30))scatterEmbers(w,b);
+      if(stage%7===5&&(isTree(b)||b.fire>30))scatterEmbers(w,b);
     }
   }
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
@@ -2496,7 +2530,7 @@ const GlenmossConstruction = (() => {
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
     siteOwner,siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
-    flammable,ignite,collapse,burn,fireTarget,fightFire,workOnCottage};
+    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fireTarget,fightFire,workOnCottage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossConstruction;
 
@@ -3676,8 +3710,9 @@ const GlenmossWeather=(()=>{
     if(w.tornado)sweep(w);
     if(w.tick%10)return;
     if(w.tick>=w.forecast)forecast(w);
-    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
+    // A fresh lightning fire gets the full interval before its first damage.
     burn(w);
+    if(w.weather==='Storm'&&rand(w)<(w.severe?.10:.055))lightning(w);
   }
   return {weatherName,weatherBlend,changeWeather,forecast,weatherTick,tornadoAt,tornadoCountdown,approachingTornado};
 })();
@@ -5540,6 +5575,8 @@ const Glenmoss = (() => {
     w.nests??=newNests();
     // Apply frost to pre-1.40 saves before the real calendar can thaw them.
     seasonalHarvest(w);
+    // Migrate existing wicks before a synced clock charges time away.
+    initLanterns(w);
     if(w.localClock)refreshClock(w,now);
     if(w.localClock||w.timeLock)w.phaseStart??=w.tick;
     refreshSeason(w,now);
@@ -5555,7 +5592,7 @@ const Glenmoss = (() => {
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
       a.task=null;a.move=false;a.action=a.inside?'Sheltering':'Ending lantern rounds';
     }
-    if(w.version===2)return initLanterns(initFamilies(w));
+    if(w.version===2)return initFamilies(w);
     // Keep the original landscape, residents' identities, inventories, clock and journal.
     const people=w.actors.filter(a=>a.group==='person');
     const keep=arrivals.slice(0,Math.min(6,Math.ceil(people.length/2)));
@@ -5571,7 +5608,7 @@ const Glenmoss = (() => {
     });
     w.version=2;w.arrows=[];w.nextHunt=w.tick;
     Object.assign(w.stats,{hunts:0,losses:0,breaches:0,injuries:0});
-    return initLanterns(initFamilies(w));
+    return initFamilies(w);
   }
   function advanceWounds(w){
     // Run once before any worker moves. Only hands-on treatment pauses

@@ -3,6 +3,7 @@ const v=require('../src/world');
 const {catalog}=require('../src/catalog');
 const {mealSeconds,awakeSeconds}=require('../src/work');
 const {matchingSites}=require('../src/duties');
+const {estimatedSecondsUntilCollapse}=require('../src/construction');
 const {rescueHelper}=require('../src/survival');
 const plans=require('../src/estimates');
 
@@ -26,6 +27,7 @@ function context(w,a,id){
   }
   if(id==='fight_fire')return {fires:[...w.houses,...w.trees].filter(b=>b.fire).map(b=>({
     x:b.x,site:b.type||'Cottage '+(b.style+1),cottage:b.type?undefined:b.style+1,bucketsRemaining:Math.ceil(b.fire/30),
+    estimatedSecondsUntilCollapse:estimatedSecondsUntilCollapse(w,b),
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
   if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({

@@ -2342,10 +2342,10 @@ test('MCP ties a completed relight to its own wick and explains changing village
   assert.equal(lights.lit,1);
   assert.equal(lights.total,9);
   assert.equal(lights.nextBurnout.secondsRemaining,status.villager.lastLantern.secondsRemaining);
-  assert.ok(lights.nextBurnout.secondsRemaining>=72&&lights.nextBurnout.secondsRemaining<=90);
+  assert.ok(lights.nextBurnout.secondsRemaining>=144&&lights.nextBurnout.secondsRemaining<=180);
   w.speed=10;
   const preview=(await call('list_duties')).duties.find(d=>d.id==='light_lantern').context;
-  assert.ok(preview.nextBurnout.secondsRemaining<=9);
+  assert.equal(preview.nextBurnout.secondsRemaining,Math.ceil(lights.nextBurnout.secondsRemaining/10));
   assert.equal(preview.lit,lights.lit);
   v.setTimeLock(w,true);run(25);
   assert.equal((await call('get_status')).villager.lastLantern.secondsRemaining,null);
@@ -3164,7 +3164,8 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   const status=await next;
   const fire=status.alerts[0];
   assert.equal(status.clock.tick,w.tick);
-  assert.deepEqual(fire,{type:'fire',tick:w.tick,x:h.x,cottage:1,intactPercent:100,justLeft:true,bucketsRemaining:2});
+  assert.deepEqual(fire,{type:'fire',tick:w.tick,x:h.x,cottage:1,intactPercent:100,justLeft:true,
+    bucketsRemaining:2,estimatedSecondsUntilCollapse:49.6});
   assert.equal(status.villager.sleeping,false);
   assert.equal((await call('list_duties')).alerts[0].cottage,1);
   run(30);
@@ -3177,7 +3178,7 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   const reminder=await update;
   assert.equal(reminder.clock.tick,fire.tick+100);
   assert.deepEqual(reminder.alerts,[{type:'fire',tick:w.tick,x:h.x,cottage:1,
-    intactPercent:Math.ceil(h.health),bucketsRemaining:1}]);
+    intactPercent:Math.ceil(h.health),bucketsRemaining:1,estimatedSecondsUntilCollapse:87.6}]);
   h.health=1;
   run(110);
   await until(()=>warnings(messages).length>=3);
@@ -3186,6 +3187,85 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   assert.equal(cleared.alerts,undefined);
   assert.equal(cleared.recentAlerts[0].type,'cottage_destroyed');
   assert.equal((await call('get_status')).recentAlerts,undefined);
+});
+
+test('a known tree fire stays visible through supper and a new roof fire wakes the next wait',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Vale'),messages=collectNotices(client);
+  const h=w.houses[0],tree=w.trees.at(-1);
+  a.x=h.x;a.hunger=60;
+  Object.assign(tree,{fire:30,fireAge:0,spread:true});
+  run(1);
+  const first=(await call('get_status')).alerts[0];
+  assert.equal(first.x,tree.x);
+  run(95);
+  const meal=call('select_duty',{duty:'eat_supper'});
+  await until(()=>a.order?.clientWaiting);
+  run(5);
+  assert.ok(a.order.clientWaiting);
+  assert.deepEqual((await call('get_status')).alerts,[{...first,tick:101}]);
+  run(20);
+  assert.equal((await meal).completedDuty,'eat_supper');
+  assert.deepEqual(warnings(messages),[first]);
+
+  // Even a reminder between decisions cannot end the next wait on dispatch.
+  run(80);
+  await until(()=>warnings(messages).length===2);
+  const work=call('select_duty',{duty:'mine'});
+  await until(()=>a.order?.clientWaiting);
+  Object.assign(h,{fire:60,fireAge:0});
+  run(1);
+  const alarm=await work;
+  assert.equal(alarm.clock.tick,202);
+  assert.equal(alarm.outcome,'in_progress');
+  assert.match(alarm.reason,/Cottage 1.*fire/);
+  assert.equal(a.order.duty,'mine');
+});
+
+test('roof fire estimates track weather, partial burn intervals, water and speed in alerts and duties',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call}=await join('Kit');
+  const h=Object.assign(w.houses[0],{fire:60,fireAge:0,health:76,spread:true});
+  Object.assign(w.trees[0],{fire:30,fireAge:0,spread:true});
+  const check=async seconds=>{
+    const {alerts,duties}=await call('list_duties');
+    const sites=duties.find(d=>d.id==='fight_fire').context.fires;
+    for(const entries of [alerts,sites]){
+      assert.equal(entries.find(e=>e.cottage===1).estimatedSecondsUntilCollapse,seconds);
+      assert.ok(!('estimatedSecondsUntilCollapse' in entries.find(e=>e.x===w.trees[0].x)));
+    }
+  };
+  run(15);
+  await check(36.5);
+  w.speed=5;
+  await check(7.3);
+  w.weather='Wind';w.speed=10;
+  run(1);
+  await check(3.04);
+  h.fire=30;
+  run(1);
+  await check(5.03);
+});
+
+for(const cottage of [1,undefined])test('a lost '+(cottage?'numbered':'automatic')+' firefighting target reports destruction on the collapse tick',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Kit');
+  const h=Object.assign(w.houses[0],{health:4,fire:60,fireAge:0});
+  a.x=500;
+  const job=client.callTool({name:'select_duty',arguments:{duty:'fight_fire',cottage}});
+  await until(()=>a.order?.clientWaiting);
+  run(19);
+  assert.equal(a.order.fireTarget,h.id);
+  const live=await call('get_status');
+  assert.equal(live.alerts[0].estimatedSecondsUntilCollapse,.1);
+  run(1);
+  const lost=failedDuty(await job,'fight_fire');
+  assert.equal(lost.clock.tick,h.burnedAt);
+  assert.equal(lost.reason,'Cottage 1 was destroyed by fire.');
+  assert.equal(lost.alerts[0].type,'cottage_destroyed');
+  assert.equal((await call('get_status')).lastFailure.reason,lost.reason);
+  const retry=await client.callTool({name:'select_duty',arguments:{duty:'fight_fire',cottage:1}});
+  assert.equal(failedDuty(retry,'fight_fire').reason,lost.reason);
 });
 
 test('a firefighter covers both bucket trips and the last bucket wakes an observer once',{timeout:6000},async t=>{
@@ -3230,9 +3310,13 @@ test('a fire losing its last responder warns immediately, even while another fir
   run(1);
   const start=await observer.call('get_status');
   assert.deepEqual(start.alerts.map(b=>b.helper),['Kit','Fern']);
+  const work=observer.call('select_duty',{duty:'mine'});
+  await until(()=>observer.a.order?.clientWaiting);
   await first.call('select_duty',{duty:'auto',wait:false});
   run(1);
-  const lost=await observer.call('get_status');
+  const lost=await work;
+  assert.equal(lost.outcome,'in_progress');
+  assert.match(lost.reason,/Cottage 1.*fire/);
   assert.deepEqual(lost.alerts.map(b=>b.tick),[2,1]);
   assert.equal(lost.alerts[0].helper,undefined);
   run(100);
@@ -3247,7 +3331,7 @@ test('a resident saves one tree while a tree that burns down earns no credit',as
   w.actors.push(resident);
   const tree=w.trees.find(b=>Math.abs(b.x)<100),lost=w.trees[0];
   Object.assign(tree,{fire:30,fireAge:0,spread:true});
-  Object.assign(lost,{fire:30,fireAge:13,spread:true});
+  Object.assign(lost,{fire:30,fireAge:27,spread:true}); // One dry second left.
   run(1);
   const active=(await call('get_status')).alerts;
   assert.equal(active.find(b=>b.x===tree.x).helper,resident.kind);
@@ -3521,20 +3605,19 @@ test('a monster hits the rescuer, the abandoned patient alerts again until helpe
   const other=call('select_duty',{duty:'auto'});
   await until(()=>a.order?.duty==='auto');
   run(60);
-  const reminder=await other;
+  const reminder=await call('get_status');
   assert.equal(reminder.clock.tick,abandoned.tick+100);
-  assert.equal(reminder.outcome,'in_progress');
+  assert.equal(a.order.clientWaiting,true);
   assert.equal(a.order?.duty,'auto');
-  assert.match(reminder.reason,/Elm.*No helper/);
   assert.deepEqual(reminder.alerts,[{...abandoned,tick:w.tick,secondsLeft:abandoned.secondsLeft-10}]);
   const retry=call('select_duty',{duty:'rescue'});
   await until(()=>a.order?.duty==='rescue');
+  assert.equal((await other).outcome,'reassigned');
   run(320);
   assert.equal((await retry).completedDuty,'rescue');
   assert.equal(patient.a.down,0);
-  await until(()=>warnings(messages).some(b=>b.tick===abandoned.tick+100));
   const calls=warnings(messages).filter(b=>b.type==='villager_down');
-  assert.deepEqual(calls.map(b=>b.tick),[first.tick,abandoned.tick,abandoned.tick+100]);
+  assert.deepEqual(calls.map(b=>b.tick),[first.tick,abandoned.tick]);
   const clear=await call('get_status');
   assert.equal(clear.alerts,undefined);
   assert.equal(clear.recentAlerts,undefined);

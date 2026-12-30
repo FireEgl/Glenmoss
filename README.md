@@ -59,13 +59,13 @@ Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visi
 
 Other interruptions, such as fleeing to a cottage or encountering a monster at the mine exit, also return immediately. For `outcome: "interrupted"`, check `assignment` to see whether the visitor will resume when safe. The top-level `reason` explains the interruption. The client's public explanation stays in `villager.reason` while the order remains assigned.
 
-**[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Active warnings repeat every **10 simulation seconds**. Eating an emergency ration and losing a cottage each trigger a single notice.
+**[Danger alerts](docs/mcp.md#danger-alerts)** warn visitors about monsters, attacks on cottages, fires and people who collapse. Each visitor also gets a private warning with 60 simulation seconds of food or awake time left. Unattended dangers stay visible in tool replies. Outside a blocking duty wait they also trigger reminders every **10 simulation seconds**. Eating an emergency ration and losing a cottage each trigger a single notice.
 
 Everyone gets the first warning. Reminders pause for the specific patient, fire or monster a resident or visitor is handling. A guard pursuing a monster also covers that monster’s attack on a cottage. If the last helper stops, everyone gets an immediate warning and reminders resume.
 
 Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates wake an idle `get_status` wait and appear once in `recentAlerts`. They leave unrelated work running.
 
-A warning can return `in_progress` with a reason before a duty finishes. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
+A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
@@ -191,7 +191,7 @@ Your choice stays with the valley even if you turn sync off. It also sets the ca
 
 Choose **Device time** to return to automatic detection. The standalone edition follows your device clock. With Node.js, the browser that enables sync or selects **Device time** sets the clock zone for everyone watching that valley.
 
-Speed controls still affect movement, work, weather and aging. The synced clock keeps going through pauses and catches up when you reopen the valley. Each local midnight advances the day number, and lanterns use 8–10 real hours of fuel. Switching sync off resumes the short cycle from the displayed day and time.
+Speed controls still affect movement, work, weather and aging. The synced clock keeps going through pauses and catches up when you reopen the valley. Each local midnight advances the day number, and lanterns use 16–20 real hours of fuel. Switching sync off resumes the short cycle from the displayed day and time.
 
 Turn on **Settings → Real-world seasons** to follow the calendar. Choose **North** (the default) or **South** for your hemisphere. In the north, spring starts March 1, summer June 1, autumn September 1 and winter December 1. The southern seasons are six months apart from the northern ones.
 
@@ -327,7 +327,9 @@ Each standing roof the tornado crosses can take one hit. The funnel is strongest
 
 Lightning can scorch a cottage, set its roof on fire or ignite a tree. Iron braces reduce the chance of roof ignition. When a bolt misses the roofs and a tree is eligible, it has a 40% chance of starting a tree fire. Lightning can start one fire per minute at 1× across the whole valley. Embers can still spread during that minute. After a lightning or tornado strike, the same roof gets at least a minute at 1× before the next direct hit. Rain, storms and snow slow fire damage, but villagers still need to put the fire out.
 
-Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
+Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. The first bucket slows roof damage. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
+
+Fire damage occurs every two simulation seconds. At 1× an unattended cottage at full health burns down in 40 seconds in wind, 50 in clear weather or mist, and 68 in rain, storms or snow. A tree lasts 28 seconds in dry weather or 38 in wet weather. Damage already taken can shorten the time available. MCP visitors can see the current [collapse estimate](docs/mcp.md#danger-alerts) for each burning cottage.
 
 Every new cottage, full rebuild or repair job requires **one iron** from the village supply. The founders bring two iron. Builders pay for the iron and the first timber together. The site keeps the iron through breaks, changes of worker and reloads. At completion the iron reinforces the walls. **Journal → Village** shows the stockpile and marks jobs waiting for iron.
 
@@ -343,9 +345,9 @@ If every cottage is unsafe, working adults look for the quickest way to open a d
 
 Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
 
-Each path and porch lantern burns for a random 8–10 in-world hours each time it is lit. The timer runs through sunrise and midnight and resumes when you load your save. Hover over a lit lantern to see how long it has been burning. A puff of smoke marks the moment it goes out, and **Journal → Events** records the burn time.
+Each path and porch lantern burns for **16–20 in-world hours** each time it is lit. In the normal cycle at 1×, that’s 144–180 seconds. The timer runs through sunrise and midnight and resumes when you load your save. Hover over a lit lantern to see how long it has been burning. A puff of smoke marks the moment it goes out, and **Journal → Events** records the burn time.
 
-When you open an older save, Glenmoss uses the most recent lighting or cottage completion recorded in the journal. If neither is available for an existing lantern, it counts from the start of the world. Lanterns past their lifetime go dark on load.
+On loading an older save, a lit lantern with an 8–10 hour wick gets double its original lifetime. Time already spent still counts. Dark lamps stay dark. For very old saves without individual timers, Glenmoss uses the last lighting or cottage completion in the journal, falling back to the start of the world. Lanterns past their lifetime go dark on load.
 
 Residents start lantern rounds at 5:36 p.m., one hour before nightfall. After dark, adults still outside can finish a round or light a lantern nearby or on their way home. Storms, fires and monsters can interrupt the rounds. An MCP visitor can take a direct order to light one lantern at any hour, even from indoors. Open **Journal → Village** and select an unlit lantern to find it or follow the villager tending it.
 

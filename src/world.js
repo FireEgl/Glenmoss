@@ -163,6 +163,8 @@ const Glenmoss = (() => {
     w.nests??=newNests();
     // Apply frost to pre-1.40 saves before the real calendar can thaw them.
     seasonalHarvest(w);
+    // Migrate existing wicks before a synced clock charges time away.
+    initLanterns(w);
     if(w.localClock)refreshClock(w,now);
     if(w.localClock||w.timeLock)w.phaseStart??=w.tick;
     refreshSeason(w,now);
@@ -178,7 +180,7 @@ const Glenmoss = (() => {
     for(const a of w.actors)if(a.task?.job==='relight'&&(!lampTime(w)||a.inside)){
       a.task=null;a.move=false;a.action=a.inside?'Sheltering':'Ending lantern rounds';
     }
-    if(w.version===2)return initLanterns(initFamilies(w));
+    if(w.version===2)return initFamilies(w);
     // Keep the original landscape, residents' identities, inventories, clock and journal.
     const people=w.actors.filter(a=>a.group==='person');
     const keep=arrivals.slice(0,Math.min(6,Math.ceil(people.length/2)));
@@ -194,7 +196,7 @@ const Glenmoss = (() => {
     });
     w.version=2;w.arrows=[];w.nextHunt=w.tick;
     Object.assign(w.stats,{hunts:0,losses:0,breaches:0,injuries:0});
-    return initLanterns(initFamilies(w));
+    return initFamilies(w);
   }
   function advanceWounds(w){
     // Run once before any worker moves. Only hands-on treatment pauses

@@ -5,7 +5,7 @@ const GlenmossConstruction = (() => {
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,suitableSite,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,suitableSite,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
   function payIron(w,h){
@@ -27,8 +27,11 @@ const GlenmossConstruction = (() => {
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
     const name='Cottage '+n;
-    if(id==='fight_fire')return h.fire?undefined:name+' is not on fire.';
-    if(h.fire)return name+' is on fire.';
+    if(h.fire)return id==='fight_fire'?undefined:name+' is on fire.';
+    if(id==='fight_fire'){
+      if(h.burnedAt===undefined)return name+' is not on fire.';
+      return name+(h.collapsed?' was destroyed.':' was destroyed by fire.');
+    }
     if(suitableSite[id](h))return;
     if(h.burnedAt!==undefined)return name+' was destroyed.';
     if(h.build<10)return name+' is still under construction.';
@@ -195,6 +198,12 @@ const GlenmossConstruction = (() => {
       h.collapsed=true;
       log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
     }else log(w,'Cottage '+(h.style+1)+' burned to the ground.','fire',h);
+    // Keep the target's identity before dispatch releases the bucket claim.
+    // Untargeted orders can still switch to another active fire.
+    for(const a of w.actors)if(a.order?.fireTarget===h.id){
+      if(a.order.cottage===undefined&&(w.houses.some(b=>b.fire)||w.trees.some(b=>b.fire)))continue;
+      failDuty(a,cottageIssue(w,'fight_fire',h.style+1));
+    }
   }
   function burnDown(w,b){
     if(!isTree(b))return collapse(w,b);
@@ -225,6 +234,23 @@ const GlenmossConstruction = (() => {
     const dest=firePoint(target);
     w.fx.push({...firePoint(source),end:dest.x,top:dest.y,id:target.id,t:w.tick,type:'ember'});
   }
+  // Damage, tree loss and ember rolls advance together. The first bucket
+  // slows roof damage without restarting the two-second interval.
+  const burnInterval=2;
+  function fireDamage(w,h){
+    const damage=wet(w)?3:w.weather==='Wind'?5:4;
+    return h.fire<=30?Math.ceil(damage/2):damage;
+  }
+  function estimatedSecondsUntilCollapse(w,h){
+    if(!h?.fire||isTree(h))return;
+    const hits=Math.ceil(h.health/fireDamage(w,h));
+    const seconds=hits*burnInterval-(h.fireAge||0)%burnInterval;
+    // Weather runs on whole simulation seconds. Account for the partial
+    // second already elapsed, including after a speed change or reload.
+    const ticksPerSecond=1/Work.step;
+    const ticks=seconds*ticksPerSecond-w.tick%ticksPerSecond;
+    return Math.round(ticks*Work.step*100/w.speed)/100;
+  }
   function burn(w){
     // Land embers a second after launch. Snapshot the fires before adding
     // new ones so a chain cannot cross the valley in a single tick.
@@ -239,14 +265,15 @@ const GlenmossConstruction = (() => {
     }
     for(const b of burning){
       b.fireAge=(b.fireAge||0)+1;
+      if(b.fireAge%burnInterval)continue;
+      const stage=b.fireAge/burnInterval;
       if(isTree(b)){
-        if(b.fireAge>=(wet(w)?19:14)){burnDown(w,b);continue}
+        if(stage>=(wet(w)?19:14)){burnDown(w,b);continue}
       }else{
-        const damage=wet(w)?3:w.weather==='Wind'?5:4;
-        b.health=Math.max(0,b.health-(b.fire<=30?Math.ceil(damage/2):damage));
+        b.health=Math.max(0,b.health-fireDamage(w,b));
         if(!b.health){burnDown(w,b);continue}
       }
-      if(b.fireAge%7===5&&(isTree(b)||b.fire>30))scatterEmbers(w,b);
+      if(stage%7===5&&(isTree(b)||b.fire>30))scatterEmbers(w,b);
     }
   }
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
@@ -391,6 +418,6 @@ const GlenmossConstruction = (() => {
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
     siteOwner,siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
-    flammable,ignite,collapse,burn,fireTarget,fightFire,workOnCottage};
+    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fireTarget,fightFire,workOnCottage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossConstruction;

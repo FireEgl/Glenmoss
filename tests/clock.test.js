@@ -194,7 +194,21 @@ test('lanterns keep the same fuel through speed changes, clock switches and relo
   run(later,duration-720);
   assert.equal(post.lit,false);
   const morning=reload(w,local(7,0,0,2));
-  assert.ok(morning.lighting.posts.every(p=>!p.lit));
+  assert.ok(morning.lighting.posts.every(p=>p.lit));
+  const afternoon=reload(w,local(15,0,0,2));
+  assert.ok(afternoon.lighting.posts.every(p=>!p.lit));
+});
+
+test('a synced save extends old wicks before accounting for time away',()=>{
+  const w=v.create(12);
+  v.setClockMode(w,'local',local(19));
+  w.lighting.posts[0].burnAt=9*v.hour/v.step;
+  const later=reload(w,local(7,0,0,2)),l=later.lighting.posts[0];
+  assert.ok(l.lit);
+  assert.equal(v.burnDuration(later,l),'12h 00m');
+  assert.equal(l.burnAt,18*v.hour/v.step);
+  v.refreshClock(later,local(13,0,0,2));
+  assert.equal(l.lit,false);
 });
 
 test('a hundredth day starts one show at local midnight or after resuming the short cycle',()=>{

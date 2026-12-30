@@ -181,6 +181,10 @@ test('losing the last safe cottage stops both roaming monsters and raids without
   assert.ok(w.actors.includes(brute));
   assert.equal(w.actors.filter(a=>a.group==='monster').length,1);
   for(const h of w.houses){h.build=10;h.health=100}
+  // Isolate cottage recovery from the starter lamps still burning at night.
+  v.restore(w);
+  for(const l of v.lanterns(w))l.lit=false;
+  assert.equal(v.monsterPressure(w),1);
   run(w,10);
   assert.equal(w.actors.filter(a=>a.raid).length,2);
 });

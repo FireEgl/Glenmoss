@@ -1,6 +1,7 @@
 'use strict';
 const v=require('../src/world');
 const {wallAttacker}=require('../src/combat');
+const {estimatedSecondsUntilCollapse}=require('../src/construction');
 const {responsesThisTick}=require('../src/chronicle');
 const {ateRation,rescueHelper}=require('../src/survival');
 const {sleeping}=require('../src/villagers');
@@ -41,7 +42,7 @@ function personalAlerts(w,a,add){
 // Each live incident has its own reminder clock. Reading a tool result
 // acknowledges the latest warning without moving the next reminder.
 function watchAlerts(w,visitor,onAlert){
-  let active=new Map(),shelter,reportedPatient,reportedFire,lastRead=-1;
+  let active=new Map(),shelter,reportedPatient,reportedFire;
   const unseen=new Map();
   function remember(key,alert){
     unseen.delete(key);
@@ -53,7 +54,7 @@ function watchAlerts(w,visitor,onAlert){
     }
   }
   function scan(initial=false){
-    const current=new Map(),fresh=[],resolved=[];
+    const current=new Map(),fresh=[],reminders=[],resolved=[];
     const responses=responsesThisTick(w),endedAttacks=new Map();
     // Follow the exact target, including during the run to get water or
     // into range. A patrol or a queued order cannot cover a different threat.
@@ -70,10 +71,12 @@ function watchAlerts(w,visitor,onAlert){
       // The first close approach is urgent. Crossing back and forth does
       // not restart the clock on every step.
       current.set(key,{...alert,approached:data.nearby||old?.approached});
-      if(due)fresh.push(alert);
-      // Only new incidents and real changes belong in recentAlerts once
-      // the danger passes. A reminder of a known danger expires with it.
-      if(changed)remember(key,alert);
+      // Only new incidents and escalations can wake a duty wait. Reminders
+      // refresh live readings and idle status waits without becoming unread.
+      if(changed){
+        fresh.push(alert);
+        remember(key,alert);
+      }else if(due)reminders.push(alert);
     }
     function resolve(key,data,helper){
       unseen.delete(key);
@@ -100,7 +103,8 @@ function watchAlerts(w,visitor,onAlert){
       if(h.fire||h.burnedAt===w.tick){
         // Evacuation can happen on the very tick that ignites the roof.
         if(shelter===h&&inside!==h)location.justLeft=true;
-        if(h.fire)add('fire'+h.id,{type:'fire',...location,bucketsRemaining:Math.ceil(h.fire/30),helper:helperFor(h)});
+        if(h.fire)add('fire'+h.id,{type:'fire',...location,bucketsRemaining:Math.ceil(h.fire/30),
+          estimatedSecondsUntilCollapse:estimatedSecondsUntilCollapse(w,h),helper:helperFor(h)});
         else add('ruin'+h.id,{type:'cottage_destroyed',...location});
       }
       const key='wall'+h.id,attacker=wallAttacker(w,h);
@@ -148,13 +152,13 @@ function watchAlerts(w,visitor,onAlert){
       resolve(key,{type:'cottage_attack_ended',monsterId,monster,cottage},hit?.helper);
     }
     active=current;
-    return {fresh,resolved};
+    return {fresh,reminders,resolved};
   }
   scan(true); // Login includes live dangers, never outcomes from before the visit.
   messageListeners.set(visitor,notice=>{
     // Several distinct messages can arrive on the same tick.
     remember(Symbol(notice.type),notice);
-    onAlert([],unreadReason(),[notice]);
+    onAlert({reason:unreadReason(),resolved:[notice]});
   });
   function stop(){
     messageListeners.delete(visitor);
@@ -163,11 +167,12 @@ function watchAlerts(w,visitor,onAlert){
   const stopTicks=v.onTick(w,()=>{
     if(visitor.dead){
       stop();active.clear();unseen.clear();
-      onAlert([]);
+      onAlert({});
       return;
     }
-    const {fresh,resolved}=scan();
-    if(fresh.length||resolved.length)onAlert(fresh,fresh.length?unreadReason(true):undefined,resolved);
+    const updates=scan();
+    if(updates.fresh.length)updates.reason=unreadReason(true);
+    if(updates.fresh.length||updates.reminders.length||updates.resolved.length)onAlert(updates);
   });
   function read(villager){
     // Some clients never forward logging notifications to the model.
@@ -179,11 +184,13 @@ function watchAlerts(w,visitor,onAlert){
       if(alert.type==='hunger')alert.secondsUntilStarvation=villager.secondsUntilStarvation;
       if(alert.type==='exhaustion')alert.secondsUntilExhaustion=villager.secondsUntilExhaustion;
       if(alert.type==='tornado_warning')alert.secondsUntilTornado=v.tornadoCountdown(w,w.speed);
+      if(alert.type==='fire'&&alert.cottage)
+        alert.estimatedSecondsUntilCollapse=estimatedSecondsUntilCollapse(w,v.cottageByNumber(w,alert.cottage));
       alerts.push(alert);
     }
     const recentAlerts=[];
     for(const [key,alert] of unseen)if(!active.has(key))recentAlerts.push(alert);
-    unseen.clear();lastRead=w.tick;
+    unseen.clear();
     // A client may still be acting on a warning after the incident ends.
     // A fresh reply showing the all-clear ends that ambiguity.
     if(!alerts.some(alert=>alert.type==='villager_down'&&alert.name!==visitor.kind))reportedPatient=undefined;
@@ -199,11 +206,7 @@ function watchAlerts(w,visitor,onAlert){
   // do. Check again at order time, giving outstanding dangers priority.
   function unreadReason(afterDispatch=false){
     const {inside}=visitor,duty=visitor.order?.duty;
-    // Give new incidents priority over simultaneous reminders. Clients
-    // without logging support also get reminders during unrelated work.
-    const pending=new Set(unseen.keys());
-    for(const [key,alert] of active)if(alert.tick>lastRead)pending.add(key);
-    for(const key of pending){
+    for(const key of unseen.keys()){
       const alert=active.get(key);
       if(!alert||alert.helper)continue;
       const {type,monster,cottage,name,cause}=alert;

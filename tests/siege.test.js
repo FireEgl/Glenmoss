@@ -87,7 +87,7 @@ test('iron braces halve three monster strikes and a destroyed cottage needs a fu
   assert.ok(h.lantern.lit);
   assert.equal(h.lantern.litAt,w.tick);
   const lifetime=(h.lantern.burnAt-w.tick)*v.step/v.hour;
-  assert.ok(lifetime>=8&&lifetime<=10);
+  assert.ok(lifetime>=16&&lifetime<=20);
 });
 
 test('fractional cottage strength survives reporting, repair work and reload',()=>{

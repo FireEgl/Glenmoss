@@ -51,10 +51,10 @@ function checkWick(l,start){
   assert.ok(l.lit);
   assert.equal(l.litAt,start);
   assert.ok(Number.isInteger(l.burnAt));
-  assert.ok(l.burnAt-start>=8*ticksPerHour&&l.burnAt-start<=10*ticksPerHour);
+  assert.ok(l.burnAt-start>=16*ticksPerHour&&l.burnAt-start<=20*ticksPerHour);
 }
 
-test('all path and porch lanterns expire on their own tick between eight and ten hours',()=>{
+test('all path and porch lanterns expire on their own tick between 16 and 20 hours',()=>{
   const schedules=new Set();
   for(const seed of [1,2,3]){
     const w=v.create(seed);
@@ -65,9 +65,9 @@ test('all path and porch lanterns expire on their own tick between eight and ten
     const due=lamps.map(l=>l.burnAt);
     assert.ok(new Set(due).size>1);
     schedules.add(due.join(','));
-    advance(w,8*ticksPerHour-1);
+    advance(w,16*ticksPerHour-1);
     assert.deepEqual(unlit(w),[]);
-    while(w.tick<10*ticksPerHour){
+    while(w.tick<20*ticksPerHour){
       v.tick(w);
       for(const [i,l] of lamps.entries()){
         assert.equal(l.lit,w.tick<due[i]);
@@ -81,6 +81,23 @@ test('all path and porch lanterns expire on their own tick between eight and ten
     assert.equal(w.events.filter(e=>e.icon==='lantern').length,lamps.length);
   }
   assert.equal(schedules.size,3);
+});
+
+test('a saved 8–10 hour wick gains its original lifetime once without refilling spent fuel',()=>{
+  const w=v.create(4),[post,out]=w.lighting.posts;
+  w.tick=500;
+  Object.assign(post,{litAt:100.25,burnAt:820.25});
+  Object.assign(out,{lit:false,litAt:-500,burnAt:250});
+  const h=w.houses[0];
+  h.health=5; // An unsafe porch still consumes its wick.
+  Object.assign(h.lantern,{litAt:10,burnAt:910});
+  const copy=reload(w);
+  assert.equal(copy.lighting.posts[0].litAt,100.25);
+  assert.equal(copy.lighting.posts[0].burnAt,1540.25);
+  assert.equal(copy.houses[0].lantern.burnAt,1810);
+  assert.deepEqual(copy.lighting.posts[1],out);
+  assert.equal(copy.lighting.seed,w.lighting.seed);
+  assert.deepEqual(reload(copy),copy);
 });
 
 test('a legacy save recovers recent ignitions, retires stale flames and preserves unlit wicks',()=>{
@@ -257,10 +274,11 @@ test('each relight starts a fresh timer, including across a midnight save and a 
     v.tick(valley);
     assert.equal(wick.lit,false);
     assert.equal(valley.tick,due);
-    assert.ok(v.dark(valley));
+    assert.ok(!v.dark(valley));
   }
   assert.deepEqual(copy.lighting,w.lighting);
-  // The same lamp can be lit again, even before dawn, and burn into daylight.
+  // The wick lasted past dawn. Residents wait for the next evening round.
+  advance(w,3023-w.tick);
   w.actors=[p];p.x=l.x-10;p.wait=0;p.hunger=0;
   advance(w,18);
   checkWick(l,w.tick);

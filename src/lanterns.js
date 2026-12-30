@@ -12,7 +12,7 @@ const GlenmossLanterns = (() => {
 
   // Street posts are permanent. A porch lantern belongs to its cottage and
   // goes away with it. Use the actual wick positions for lighting and work.
-  const minBurn=Math.round(8*hour/step),maxBurn=Math.round(10*hour/step);
+  const minBurn=Math.round(16*hour/step),maxBurn=Math.round(20*hour/step);
   const wickTick=w=>w.timeLock?.wick??(w.localClock?w.localClock.burnSeconds/secondsPerTick:w.tick);
   function lightWick(w,l,litAt=wickTick(w)){
     // One independent draw per ignition, preserved across dawn and reloads.
@@ -63,7 +63,14 @@ const GlenmossLanterns = (() => {
     delete w.lighting.day;delete w.lighting.dawnTick;delete w.lighting.burns;
     for(const l of lanterns(w,true)){
       delete l.outAt;delete l.outDay;
-      if(!l.lit||l.burnAt!==undefined)continue;
+      if(!l.lit)continue;
+      if(l.burnAt!==undefined){
+        // Extend an old 8–10 hour wick once, keeping its ignition and random roll.
+        // Clock switches can leave fractional ticks on both timestamps.
+        const duration=Math.round(l.burnAt-l.litAt);
+        if(duration>=minBurn/2&&duration<=maxBurn/2)l.burnAt+=duration;
+        continue;
+      }
       const last=w.events.find(e=>
         (e.id===l.id&&e.icon==='lantern'&&e.msg.includes(' relit '))||
         (l.house&&e.id===l.house&&e.icon==='home'&&e.msg.includes(' finished ')));

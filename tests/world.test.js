@@ -56,7 +56,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley still sees an injury before the first founder reaches
   // old age with archers checking for bystanders before release.
-  const w=v.create(4), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(3), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -145,7 +145,7 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(31);
+  const w=v.create(56);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
@@ -187,7 +187,8 @@ test('after a tornado the village finishes its nearly complete house first, then
   const w=cottageWeather(20,'Storm'),home=w.houses[0];
   // The funnel passes the west cottage on tick 108 and then lifts.
   w.tick=107;w.tornado={id:w.next++,start:0,dir:1,duration:132,peak:96};
-  w.nextRoofStrike=1000;
+  // Keep a second emergency from sending the builders to fight tree fires.
+  w.nextFire=w.nextRoofStrike=1000;
   home.health=14;w.food=31;
   Object.assign(w.houses[1],{build:8,ironPaid:true});
   run(w,1);
@@ -543,13 +544,18 @@ function unattended(weather){
 }
 
 test('rain buys time but unattended fires destroy even reinforced cottages',()=>{
-  for(const weather of ['Clear','Rain']){
+  for(const [weather,duration] of [['Clear',50],['Rain',68],['Wind',40],['Snow',68]]){
     const w=unattended(weather),h=w.houses[0];
     h.scorch=true;h.armor=3;
+    const {estimatedSecondsUntilCollapse}=require('../src/construction');
+    assert.equal(estimatedSecondsUntilCollapse(w,h),duration);
     run(w,200);
-    assert.equal(h.health,weather==='Rain'?40:20);
+    assert.equal(h.health,weather==='Wind'?50:weather==='Clear'?60:70);
     assert.ok(h.fire);
-    run(w,weather==='Rain'?140:50);
+    run(w,duration*10-201);
+    assert.equal(estimatedSecondsUntilCollapse(w,h),.1);
+    assert.ok(h.fire);
+    v.tick(w);
     assert.equal(h.burnedAt,w.tick);
     assert.equal(h.health,0);
     assert.equal(h.build,0);
@@ -562,7 +568,7 @@ test('wind can carry embers directly between the central cottages',()=>{
   for(const weather of ['Wind','Clear']){
     const w=unattended(weather);
     w.houses[1].build=10;
-    run(w,60);
+    run(w,110);
     assert.equal(!!w.houses[1].fire,weather==='Wind');
   }
 });
@@ -575,17 +581,17 @@ test('embers survive a save, spread via a tree, and leave a stump that regrows',
   // Outside direct roof-to-roof range, with an apple tree between them.
   near.x=-335;near.build=10;far.build=10;
   w.houses[0].fire=60;
-  run(w,55);
+  run(w,105);
   assert.ok(!tree.fire&&tree.fruit>0);
   assert.ok(w.fx.some(f=>f.type==='ember'&&f.id===tree.id));
   const copy=v.restore(JSON.parse(JSON.stringify(w)));
   run(w,5);
   assert.ok(tree.fire&&!near.fire);
   assert.equal(tree.fruit,0);
-  run(w,60);run(copy,65);
+  run(w,110);run(copy,115);
   assert.equal(JSON.stringify(copy),JSON.stringify(w));
   assert.ok(near.fire&&!far.fire);
-  run(w,80);
+  run(w,170);
   assert.equal(tree.burnedAt,w.tick);
   assert.equal(tree.size,0);
   run(w,340);
@@ -607,6 +613,21 @@ test('saplings take 1,334 dry or 667 wet seconds to mature, even with a locked s
       if(i===seconds-1)assert.ok(tree.size<1);
     }
     assert.equal(tree.size,1);
+  }
+});
+
+test('trees burn for 28 dry or 38 wet seconds, even across a mid-interval save',()=>{
+  for(const [weather,seconds] of [['Clear',28],['Wind',28],['Rain',38],['Snow',38]]){
+    const w=unattended(weather);
+    delete w.houses[0].fire;
+    const tree=v.create(9).trees[0];
+    w.trees=[Object.assign(tree,{fire:30,fireAge:0,spread:true})];
+    run(w,15);
+    const copy=v.restore(structuredClone(w));
+    run(copy,seconds*10-16);
+    assert.ok(copy.trees[0].fire);
+    v.tick(copy);
+    assert.equal(copy.trees[0].burnedAt,seconds*10);
   }
 });
 
@@ -645,9 +666,9 @@ test('a lone carpenter can rebuild the last home from zero food and timber',()=>
   w.food=0;w.wood=0;w.forecast=10000;
   w.actors[0].x=h.x;
   h.fire=60;h.health=2;
-  run(w,10);
+  run(w,20);
   assert.equal(h.build,0);
-  assert.equal(h.burnedAt,10);
+  assert.equal(h.burnedAt,20);
   assert.ok(!w.actors[0].inside);
   let spent=0,points=0;
   for(let i=0;i<4000&&h.build<10;i++){
@@ -662,7 +683,7 @@ test('a lone carpenter can rebuild the last home from zero food and timber',()=>
     assert.equal(h.build,build+1);
     assert.equal(spent,h.build);
     assert.equal(h.health,h.build*10);
-    if(h.build<10)assert.equal(h.burnedAt,10);
+    if(h.build<10)assert.equal(h.burnedAt,20);
   }
   assert.equal(h.build,10);
   assert.equal(points,100);

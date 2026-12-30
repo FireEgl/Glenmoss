@@ -204,7 +204,7 @@ test('a fire is named in the chronicle and remembered by the affected family',()
   const w=quiet(),[p,q]=w.actors,h=w.houses[0];
   p.home=h.id;p.x=240;q.x=80;
   Object.assign(h,{fire:60,health:1,ironPaid:true});
-  w.tick=9;v.tick(w);
+  run(w,20);
   assert.equal(w.family.chronicle[0].name,'The Orchard Lane fire');
   assert.match(messages(p),/Survived the Orchard Lane fire/);
   assert.doesNotMatch(messages(q),/Orchard Lane/);
