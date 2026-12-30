@@ -58,11 +58,12 @@ const GlenmossOrders = (() => {
   }
   const responds=(a,duty)=>!a.agent||a.order?.duty===duty;
   const minNap=hour/step;
-  function startOrder(a,duty,cottage,reported){
+  function startOrder(a,duty,cottage,{monsterId,since,patient}){
     const order={duty};
     if(cottage!==undefined)order.cottage=cottage;
-    if(reported.since!==undefined)order.since=reported.since;
-    if(duty==='rescue'&&reported.patient)order.rescueFor=reported.patient;
+    if(monsterId!==undefined)order.monsterId=monsterId;
+    if(since!==undefined)order.since=since;
+    if(duty==='rescue'&&patient)order.rescueFor=patient;
     a.order=order;
     delete a.stayAsleep;
   }
@@ -71,9 +72,10 @@ const GlenmossOrders = (() => {
     a.style=5;a.wait=0;
   }
   function failDuty(a,reason){
-    const {duty,cottage}=a.order;
+    const {duty,cottage,monsterId}=a.order;
     a.failedDuty={requestedDuty:duty,reason};
     if(cottage!==undefined)a.failedDuty.cottage=cottage;
+    if(monsterId!==undefined)a.failedDuty.monsterId=monsterId;
     // Bring existing goods home, but never credit a failed order. A
     // different load or mine shift preceding this order still has its owner.
     if(a.cargo?.duty===duty)delete a.cargo.duty;

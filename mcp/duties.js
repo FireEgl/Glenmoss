@@ -47,17 +47,19 @@ function duties(w,visitor,only){
   return plans(w,visitor,only).map(plan=>{
     const {a,id,cottage,site,target,active,state,ticks,resting,showActivity}=plan;
     const {label,estimateFor}=catalog[id];
-    const describeDuty=id==='auto'||id==='guard'&&!active||id==='sleep'&&target&&target!==a.task;
+    const monsterId=id==='guard'?target?.monsterId:undefined;
+    const describeDuty=id==='auto'||id==='guard'&&!active&&monsterId===undefined||id==='sleep'&&target&&target!==a.task;
     let description=describeDuty?label:showActivity?a.action:target?.label||label;
     if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
     if(only==='sleep'&&!a.order&&a.resting)description=a.action;
     else if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
-    return {id,cottage,activity:id==='auto'?target.activity:undefined,
+    return {id,cottage,monsterId,activity:id==='auto'?target.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,
-      description,x:site?.x??target?.x,estimatedSeconds,
-      estimateFor:resting?'check in at full rest, sleeping until reassigned':estimateFor,
+      description,x:monsterId===undefined?site?.x??target?.x:Math.round(target.x),estimatedSeconds,
+      estimateFor:monsterId!==undefined?catalog[id].targetEstimateFor:
+        resting?'check in at full rest, sleeping until reassigned':estimateFor,
       state,context:context(w,a,id)};
   });
 }

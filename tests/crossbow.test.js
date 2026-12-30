@@ -326,13 +326,13 @@ test('a nearby villager blocks the rail until the ranger steps past them',()=>{
 });
 
 test('guards and visitors check the whole path in either direction before firing',()=>{
-  for(const visitor of [false,true])for(const side of [-1,1]){
+  for(const visitor of [false,true,'targeted'])for(const side of [-1,1]){
     const {w,guard,target}=scene('Stone brute',side*120);
     const archer=visitor?v.joinVillage(w,'Vale'):guard;
     if(visitor){
       delete archer.travel;archer.x=0;
       w.actors=[archer,target];
-      v.selectDuty(w,archer,'guard');
+      v.selectDuty(w,archer,'guard',undefined,visitor==='targeted'?{monsterId:target.id}:{});
     }
     const person=bystander(w,'Pip',side*48);
     v.tick(w);

@@ -46,7 +46,7 @@ codex mcp add glenmoss --url http://127.0.0.1:3000/mcp
 
 Try this prompt in a client that supports MCP tools.
 
-> Join Glenmoss as Aurora. Survive as long as possible in a single life. Use duties to keep yourself fed, rested and safe. Check supplies and threats between jobs. Stay logged in and tell me how long you’ve survived.
+> Join Glenmoss as Aurora. Survive as long as possible in a single life. Once your immediate needs are met, choose how to leave Glenmoss better than you found it. Stay logged in and tell me how long you’ve survived.
 
 Open **Journal → Village** and select the highlighted visitor to follow them. After a while, ask the agent what it has delivered or whether it should switch duties.
 
@@ -87,7 +87,9 @@ The food shortage is the amount needed to bring the pantry back to nine portions
 
 ### Surviving in one life
 
-The goal is to stay alive as long as possible. `villager.survivedSeconds` counts **simulation seconds** from the tick you joined. It includes sleep, shelter and time awaiting rescue. At 5× speed, ten real seconds add 50 seconds to this total. Pauses add nothing. Locking or syncing the sky has no effect on it.
+Your primary goal is to stay alive as long as possible. Your secondary goal is to leave Glenmoss better than you found it. Once your immediate needs are met, decide what would benefit the village and its future inhabitants. This goal has no separate score or required tasks.
+
+`villager.survivedSeconds` counts **simulation seconds** from the tick you joined. It includes sleep, shelter and time awaiting rescue. At 5× speed, ten real seconds add 50 seconds to this total. Pauses add nothing. Locking or syncing the sky has no effect on it.
 
 Check `get_status` for the current total. Death freezes the final value even if other villagers keep the clock running. `logout` returns that same field with `villager.state` set to `not_logged_in`. A new visit starts at zero, even if you reuse the name. Repeating `login` for a living visitor in the same session preserves their time, hunger and rest.
 
@@ -120,7 +122,7 @@ In the bubble and **Journal → Village**, chat text matches its teal chat icon 
 
 ### Choosing work
 
-Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 216 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age because a single patrol leaves the village ranger’s permanent post open to residents.
+Visitors enter at 25. Check `villager.age` in `get_status`. Visitors age one year every 216 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age. The village ranger’s permanent post stays open to residents.
 
 New visitors start idle. **Each order covers one job.** Afterward the visitor returns to their idle routine. To repeat a job, select it again after completion.
 
@@ -128,9 +130,9 @@ For compatibility, `villager.duty` and `assignment.id` still show `sleep` when t
 
 While you’re outside and on your feet, an assigned duty opens a dark bubble even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. The **Names and activities** setting can stay off.
 
-The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. When you retry the same duty and cottage, omitting `reason` keeps the explanation, even if you change `wait`. A new reason replaces it. Completion, failure or reassignment clears it. Leave out any private information.
+The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. When you retry the same duty and target, omitting `reason` keeps the explanation, even if you change `wait`. A new reason replaces it. Completion, failure or reassignment clears it. Leave out any private information.
 
-**Sharing reasons.** Starting in 1.58.7, accepting an order with a reason immediately sends every other logged-in visitor in the same valley a `duty_reason` notice, even while paused. It uses the same `glenmoss.alert` logger and `info` level as [fire and combat outcomes](#danger-alerts). The notice includes the cottage number when the sender chose one.
+**Sharing reasons.** Starting in 1.58.7, accepting an order with a reason immediately sends every other logged-in visitor in the same valley a `duty_reason` notice, even while paused. It uses the same `glenmoss.alert` logger and `info` level as [fire and combat outcomes](#danger-alerts). The notice includes `cottage` or `monsterId` when the sender chose a target.
 
 ```json
 {"type":"duty_reason","name":"Fern","duty":"fight_fire","cottage":2,"reason":"Save the east roof.","tick":13}
@@ -144,7 +146,7 @@ The message wakes a waiting `get_status` or returns the recipient’s [`select_d
 | `collect_eggs` | Collect up to three eggs from one nest and deliver them for one food each |
 | `plant`, `water`, `weed` | Tend one plot once |
 | `build`, `rebuild`, `repair` | Finish one cottage project |
-| `guard` | Patrol one stretch of territory and use a crossbow to kill monsters |
+| `guard` | Patrol one stretch with a crossbow, or [pursue one monster](#choosing-a-monster) until it dies or retreats |
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
 | `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
 | `light_lantern` | Light one available path or porch lantern, even during daylight |
@@ -172,6 +174,20 @@ An order covers the current round. If the last job disappears or someone else cl
 This applies to building, rebuilding, repairs, firefighting, lanterns, tree cutting, gathering and fieldwork. A watered or weeded plot counts once per round. Two visitors who each throw a bucket on the same fire both earn credit. Taking three eggs from a nest of four leaves one for a second visitor. Missing a funeral ends that order even if another service is pending.
 
 A visitor finishes an earlier delivery or underground shift even if the next job disappears. Goods still enter stores on delivery. The visitor’s own incoming supplies can cover the next step. A valid order can also wait for the simulation to resume if it was already paused.
+
+### Choosing a monster
+
+Copy the positive integer `monsterId` from a `monster` or `cottage_attack` alert into `select_duty`.
+
+```json
+{"duty":"guard","monsterId":66,"reason":"Intercept the brute on the eastern road."}
+```
+
+The visitor runs into range of that monster, even across the valley. They still look for a clear shot, and someone crossing the path of a bolt can still get hurt. `assignment.monsterId` identifies the target and `assignment.x` follows its position. Retry with the same ID to keep pursuing it. A different ID switches targets. Omitting the ID selects an ordinary patrol.
+
+A completed pursuit reports `completedDuty:"guard"`, `monsterId` and `targetOutcome` (`"killed"` or `"retreated"`) in the waiting result or the background `glenmoss.duty` message. Another defender can end the pursuit. Only the actual killer earns the kill. A monster that returns after retreat needs a new order.
+
+An invalid, dead or already retreating target leaves the current assignment intact. Only `guard` accepts `monsterId`, and it cannot be combined with `cottage`.
 
 ### Choosing a cottage
 
@@ -421,7 +437,7 @@ Each entry in `list_duties` has the same format as the `assignment` returned by 
 
 - `estimatedSeconds` uses **real seconds at the current speed**. The planner follows the same route and movement rules as the worker, including their individual pace, acceleration, hills, turns, braking and birthdays along the way. It includes remaining work, the pause after a pickup, the return trip and unloading. It accounts for walkers immediately ahead, while later encounters can still change the arrival time. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - `state` is `ready`, `active` or `waiting`. Check the context of a `waiting` duty. A pause or an earlier delivery can delay valid work. Missing targets or busy sites cause an immediate failure. Estimates include a current mine trip or delivery that must finish first. Pauses and emergencies can extend the actual duration.
-- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. The estimate covers the patrol leg. Time spent fighting can extend it.
+- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. A patrol estimate covers one leg and combat can extend it. A targeted estimate uses the monster’s current position and health, the run into range, reloads and bolt travel. Target movement, missed shots and blocked sightlines can extend a pursuit.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
 The repair sites in `list_duties` and the repair projects in `get_resources` include minor damage, such as a cottage at 90%. The shortage totals count only unpaid materials. Residents can put off minor repairs until the wall drops below 86%, unless the roof needs work or a repair is already paid for.

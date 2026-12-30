@@ -231,7 +231,9 @@ function watchAlerts(w,visitor,onAlert){
         if(visitor.task?.job==='sleep')continue;
         return 'Tired. '+needs(w,visitor).secondsUntilExhaustion+'s of awake time left.';
       }
-      if(duty==='guard'||duty==='eat_supper'&&inside)continue;
+      // A patrol can engage nearby threats. A pursuit covers only its target.
+      if(duty==='guard'&&(visitor.order.monsterId===undefined||visitor.order.monsterId===alert.monsterId))continue;
+      if(duty==='eat_supper'&&inside)continue;
       if(type==='cottage_attack')return (monster||'A monster')+' is attacking cottage '+cottage+'.';
       if(type==='monster')return monster+(alert.nearby?' is nearby.':' sighted at x='+alert.x+'.');
     }

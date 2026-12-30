@@ -3,7 +3,10 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const sim=require('../src/world');
 const {sleepTask}=require('../src/survival');
-const {observeOrder}=require('../src/orders');
+const {observeOrder,carry}=require('../src/orders');
+const {damage}=require('../src/combat');
+const duties=require('../mcp/duties');
+const monster=require('./monster');
 const {status,viewerActor}=require('../mcp/visitor');
 const {visitorCaption}=require('../src/frames');
 
@@ -78,6 +81,60 @@ test('a queued assignment survives the completion of a previous delivery',()=>{
   assert.equal(patrol(),undefined);
   assert.equal(a.order,guard);
   assert.deepEqual(a.completedCycles,{harvest:1});
+});
+
+test('targeted guard estimates include a prior delivery and survive a reload at either age',()=>{
+  for(const age of [25,80])for(const hauling of [false,true]){
+    const {w,a}=village();
+    a.x=100;a.age=age;
+    const foe=Object.assign(monster(w),{x:440,dir:-1});
+    w.actors.push(foe);
+    if(hauling)carry(w,a,'wood',1,0,'chop_wood');
+    assert.ok(sim.selectDuty(w,a,'guard',undefined,{monsterId:foe.id}));
+    const estimate=duties(w,a,'guard')[0];
+    assert.equal(estimate.state,hauling?'waiting':'ready');
+    assert.equal(estimate.monsterId,foe.id);
+    const copy=sim.restore(structuredClone(w)),[guard]=copy.actors;
+    const order=guard.order,watch=observeOrder(copy,guard);
+    assert.equal(order.monsterId,foe.id);
+    for(let i=0;i<650&&guard.order;i++)sim.tick(copy);
+    assert.deepEqual(watch(),{outcome:'completed'});
+    assert.equal(order.targetOutcome,'retreated');
+    assert.equal(guard.delivered.wood,hauling?1:0);
+    assert.equal(guard.completedCycles.guard,1);
+    assert.ok(copy.tick*sim.step<=estimate.estimatedSeconds);
+    assert.deepEqual(guard.route,a.route);
+  }
+});
+
+test('switching targets ignores hits on the old monster and shares only pursuit credit',()=>{
+  const {w,a}=village(),peer=sim.joinVillage(w,'Pine');
+  const first=monster(w),second=monster(w);
+  w.actors.push(first,second);
+  const select=(guard,foe)=>sim.selectDuty(w,guard,'guard',undefined,{monsterId:foe.id});
+  assert.ok(select(a,first));
+  const old=a.order;
+  assert.ok(select(a,second));
+  const order=a.order;
+  assert.notEqual(old,order);
+  assert.ok(select(a,second));
+  assert.equal(a.order,order);
+  assert.ok(select(peer,second));
+  damage(w,first,first.life,a);
+  assert.equal(a.order,order);
+  assert.equal(a.completedCycles.guard,undefined);
+  damage(w,second,second.life,peer);
+  assert.equal(order.targetOutcome,'killed');
+  assert.equal(a.story.kills,1);
+  assert.equal(peer.story.kills,1);
+  for(const p of [a,peer]){
+    assert.equal(p.order,undefined);
+    assert.equal(p.completedCycles.guard,1);
+  }
+  assert.ok(!select(a,second));
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  sim.tick(w);
+  assert.equal(a.task.job,'patrol');
 });
 
 test('older snapshots distinguish an automatic nap, an ordered nap and sleeping after completion',()=>{

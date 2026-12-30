@@ -124,6 +124,7 @@ const GlenmossCore = (() => {
   const pitX=-42,mining=Work.mine,tunnelNames=['east','west'];
   const villagerRunSpeed=speed.run;
   const hostile=a=>a.group==='monster'&&!a.dead&&!a.retreat;
+  const monsterById=(w,id)=>w.actors.find(a=>a.id===id&&a.group==='monster'&&!a.dead);
   // One world pixel is one sprite pixel. The rail sits at shoulder height.
   const crossbowRange=150,boltSpeed=22;
   function nearestHome(w,x){
@@ -161,7 +162,7 @@ const GlenmossCore = (() => {
     farmPlots,appleCount,readyOrchard,clearApples,pick,rand,nearest,ground,stamp,effect,
     roles,arrivals,standing,safeHome,cottagePercent,cottagePressure,population,game,
     huntingLimit,species,animals,monsters,sites,fruitTrees,treeHeight,appleX,windfallX,
-    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,pursue,hostile,
+    newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,pursue,hostile,monsterById,
     crossbowRange,boltSpeed,nearestHome,exhausted,exposed,scorched,leaveBed,needsFood,
     ripeCones,harvestGrowth,growing,guardRecovery,timberLoad,sleepReserve,
     sleepingIndoors,dayTicks,nearbyFoe};

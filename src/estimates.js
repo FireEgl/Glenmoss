@@ -5,7 +5,8 @@ const Work=require('./work');
 const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
-const {pitX,edge,entry,nearestHome}=require('./core');
+const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
+const {boltDamage,guardReload}=require('./combat');
 const {deliveryX,minNap}=require('./orders');
 const {onShift,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
@@ -77,6 +78,14 @@ function duration(w,a,id,t,hauling,delay=0){
     return Math.max(travel,gathering)+funeralQuiet-(f?.quiet||0);
   }
   if(id==='guard'){
+    if(t.monsterId!==undefined){
+      // Budget for a full health bar at the current position. A retreat
+      // or a second archer may end the pursuit earlier.
+      const approach=walk(a.x,t.x,speed.run,{stop:crossbowRange});
+      const ready=Math.max(approach,Math.ceil((a.cd||0)/step)-delay);
+      const shots=Math.ceil(t.life/boltDamage);
+      return ready+(shots-1)*Math.ceil(guardReload/step)+Math.ceil(crossbowRange/boltSpeed)+1;
+    }
     return walk(a.x,t.x,t.pace??a.route.pace,{stop:1,work:true})+1;
   }
   if(id==='eat_supper'||id==='light_lantern'){

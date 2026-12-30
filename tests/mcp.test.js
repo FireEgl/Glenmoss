@@ -91,9 +91,13 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(o=>o.name).sort(),expected);
     assert.match(client.getInstructions(),/survive as long as possible in one life/);
+    assert.match(client.getInstructions(),/secondary goal is to leave Glenmoss better than you found it/);
     assert.match(client.getInstructions(),/logout ends your run/);
     assert.doesNotMatch(client.getInstructions(),/\bguard\b|fight back|crossbow/i);
     for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
+    const input=tools.find(o=>o.name==='select_duty').inputSchema;
+    assert.match(input.properties.monsterId.description,/dies or retreats/);
+    assert.ok(!input.required.includes('monsterId'));
   }
   await a.call('select_duty',{duty:'guard'},true);
   const guestList=await a.call('list_duties');
@@ -507,7 +511,7 @@ test('invalid optional tool arguments leave the current order intact',{timeout:5
   const {a,call}=await join('Cedar');
   await call('select_duty',{duty:'mine',wait:false,reason:'Gather iron'});
   const order=a.order;
-  for(const args of [{wait:'false'},{cottage:0},{reason:'  '},{reason:'x'.repeat(121)}])
+  for(const args of [{wait:'false'},{cottage:0},{monsterId:0},{monsterId:1.5},{reason:'  '},{reason:'x'.repeat(121)}])
     await call('select_duty',{duty:'build',wait:false,...args},true);
   for(const args of [{after:-1},{limit:0},{limit:21},{category:'other'}])
     await call('get_events',args,true);
@@ -933,6 +937,100 @@ test('guard stays active from patrol through pursuit and shooting, then resumes 
   await check();
   w.paused=true;
   assert.equal((await call('get_status')).assignment.state,'waiting');
+});
+
+test('targeted guard follows the alert ID past patrol range and completes on retreat',{timeout:8000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Wren',true);
+  a.x=100;
+  const foe=Object.assign(monster(w),{x:440,dir:-1});
+  w.actors.push(foe);run(1);
+  const {monsterId}=(await call('get_status')).alerts.find(e=>e.type==='monster');
+  assert.equal(monsterId,foe.id);
+  const pending=call('select_duty',{duty:'guard',monsterId});
+  await until(()=>a.order?.clientWaiting);
+  run(1);
+  assert.ok(a.x>100);
+  assert.equal(a.action,'Running into range');
+  const {assignment}=await call('get_status');
+  assert.equal(assignment.state,'active');
+  assert.equal(assignment.monsterId,monsterId);
+  assert.equal(assignment.x,Math.round(foe.x));
+  assert.match(assignment.estimateFor,/dies or retreats/);
+  assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),assignment);
+  for(let i=0;i<450&&a.order;i++)run(1);
+  assert.equal(a.order,undefined);
+  const result=await pending;
+  assert.equal(result.completedDuty,'guard');
+  assert.equal(result.monsterId,monsterId);
+  assert.equal(result.targetOutcome,'retreated');
+  assert.equal(result.villager.monstersSlain,0);
+  assert.equal(result.assignment.id,'sleep');
+});
+
+test('a different threat can wake a targeted guard without diverting the pursuit',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Brook');
+  a.x=0;
+  const target=Object.assign(monster(w),{x:405,dir:-1});
+  w.actors.push(target);
+  const pending=call('select_duty',{duty:'guard',monsterId:target.id});
+  await until(()=>a.order?.clientWaiting);
+  run(1);
+  assert.ok(a.order.clientWaiting);
+  const nearer=Object.assign(monster(w),{x:-115});
+  w.actors.push(nearer);
+  run(1);
+  assert.equal(a.order.clientWaiting,false);
+  const result=await pending;
+  assert.equal(result.outcome,'in_progress');
+  assert.match(result.reason,/nearby/);
+  assert.equal(result.assignment.monsterId,target.id);
+  assert.equal(result.monsterId,target.id);
+  assert.ok(result.alerts.some(e=>e.monsterId===nearer.id&&!e.helper));
+  run(3);
+  assert.equal(a.order.monsterId,target.id);
+  assert.equal(a.closingOn,target.id);
+  assert.equal(w.arrows.length,0);
+});
+
+test('invalid guard targets preserve work and a background pursuit reports the exact kill',{timeout:6000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Kit'),peer=await join('Fern');
+  const messages=completionMessages(client);
+  a.x=0;peer.a.x=-350;
+  const foe=Object.assign(monster(w),{x:110,dir:-1,life:2});
+  const other=Object.assign(monster(w),{x:-60,retreat:-1,life:2});
+  w.actors.push(foe,other);
+  const guard={duty:'guard',monsterId:foe.id,wait:false};
+  const {assignment}=await call('select_duty',{...guard,reason:'Watch the eastern road.'});
+  assert.equal(assignment.monsterId,foe.id);
+  const order=a.order;
+  for(const [args,reason] of [
+    [{monsterId:a.id},/invalid/],[{monsterId:w.next+99},/no longer present/],
+    [{monsterId:other.id},/retreating/],[{cottage:1},/cottage/],[{duty:'mine'},/Only guard/]
+  ]){
+    const reply=await client.callTool({name:'select_duty',arguments:{...guard,...args}});
+    assert.ok(reply.isError);
+    const refused=JSON.parse(reply.content[0].text);
+    assert.match(refused.reason,reason);
+    assert.equal(refused.assignment.monsterId,foe.id);
+    assert.equal(a.order,order);
+  }
+  assert.equal((await call('select_duty',guard)).villager.reason,order.reason);
+  assert.equal(a.order,order);
+  run(1);
+  const {recentAlerts,alerts}=await peer.call('get_status');
+  assert.equal(recentAlerts.find(e=>e.type==='duty_reason').monsterId,foe.id);
+  assert.equal(alerts.find(e=>e.type==='monster'&&e.monsterId===foe.id).helper,a.kind);
+  run(10);
+  await until(()=>messages.length);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].data.completedDuty,'guard');
+  assert.equal(messages[0].data.monsterId,foe.id);
+  assert.equal(messages[0].data.targetOutcome,'killed');
+  assert.equal(a.story.kills,1);
+  assert.equal(a.order,undefined);
 });
 
 test('resource totals and duty sites agree for minor damage and paid repairs',async t=>{

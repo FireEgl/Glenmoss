@@ -22,7 +22,15 @@ const GlenmossCombat = (() => {
     scheduleRaid(w);
     return a;
   }
-  const boltDamage=2,retreatTicks=30/step,monsterMaxLife=8;
+  const boltDamage=2,guardReload=1.35,retreatTicks=30/step,monsterMaxLife=8;
+  // A retreat can end again on the very next move. Settle every pursuit at
+  // the actual hit, while the kill itself belongs only to the attacker.
+  function finishIntercept(w,foe,outcome){
+    for(const p of w.actors)if(!p.dead&&p.order?.duty==='guard'&&p.order.monsterId===foe.id){
+      p.order.targetOutcome=outcome;
+      completed(w,p,'guard');
+    }
+  }
   function feedMonster(w,a){
     if(a?.group!=='monster'||a.dead||a.life>=monsterMaxLife)return;
     a.life=Math.min(monsterMaxLife,a.life+1);
@@ -81,6 +89,7 @@ const GlenmossCombat = (() => {
           a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
           delete a.warned;delete a.swing;
           a.action='Retreating '+(a.retreat<0?'west':'east');
+          finishIntercept(w,a,'retreated');
           log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
         }
       }
@@ -99,6 +108,7 @@ const GlenmossCombat = (() => {
     feedMonster(w,attacker);
     if(a.group==='monster'){
       recordResponse(w,a,attacker,'killed');
+      finishIntercept(w,a,'killed');
       if(attacker.story){
         attacker.story.kills++;
         if(attacker.story.kills===1||attacker.story.kills%5===0)
@@ -188,7 +198,7 @@ const GlenmossCombat = (() => {
       if(aim.rail)strikeBolt(w,aim.shot,aim.rail,a);
       else w.arrows.push(aim.shot);
       a.shot=a.swing=w.tick;
-      a.cd=defending?1.35:1.65;
+      a.cd=defending?guardReload:1.65;
     }else a.pitch=boltAngle(a,target,aimHeight(target)).pitch;
     return true;
   }
@@ -516,7 +526,7 @@ const GlenmossCombat = (() => {
     a.task=null;
   }
 
-  return {scheduleRaid,raid,boltDamage,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
+  return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
     boltPose,actorY,villagerSignal,boltFrame,arrows,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();

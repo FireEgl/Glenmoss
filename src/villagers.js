@@ -63,8 +63,8 @@ const GlenmossVillagers=(()=>{
   }
   function assignmentState(w,a,id,preview,joined){
     const task=taskFor(a,id);
-    // Fighting suspends the patrol task but is still active guard work.
-    // Keep using the preview of the remaining patrol leg for its estimate.
+    // Fighting is active guard work. Its forecast follows the selected
+    // monster or, for an ordinary patrol, the remaining leg.
     const combat=id==='guard'&&a.order?.duty===id&&defending(a);
     const active=!!task||combat;
     const target=task||preview;

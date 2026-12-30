@@ -11,7 +11,7 @@ const {observeOrder}=require('../src/orders');
 // or progress token. A session notification can still report its completion.
 function watchDuty(w,a,request,reply){
   const {requestId,signal,notify}=request||{};
-  const requestedDuty=a.order.duty,start=performance.now();
+  const order=a.order,requestedDuty=order.duty,start=performance.now();
   const elapsed=()=>performance.now()-start;
   let finished=false;
   const observe=observeOrder(w,a,!request);
@@ -24,7 +24,8 @@ function watchDuty(w,a,request,reply){
     signal?.removeEventListener('abort',cancel);
     const completedDuty=outcome==='completed'?requestedDuty:undefined;
     const conflict=outcome==='failed'?a.failedDuty?.conflict:undefined;
-    reply({outcome,requestedDuty,completedDuty,reason,conflict,elapsedSeconds:Math.round(elapsed()/1000)});
+    reply({outcome,requestedDuty,completedDuty,reason,conflict,monsterId:order.monsterId,
+      targetOutcome:order.targetOutcome,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');
   function check(atTick=false,alert){

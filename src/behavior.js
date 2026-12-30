@@ -3,7 +3,7 @@ const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
-    crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+    crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe,monsterById}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {startShift,mineWork,leaveMine}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
@@ -67,7 +67,10 @@ const GlenmossBehavior = (() => {
   }
   function chooseVisitor(w,a){
     if(!a.order)return;
-    if(a.order.duty==='guard')return planPatrol(w,a);
+    if(a.order.duty==='guard'){
+      if(a.order.monsterId===undefined)planPatrol(w,a);
+      return;
+    }
     // A missing target is checked at the end of this tick. Leave the
     // worker free for dispatch instead of assigning a stationary watch.
     a.task=dutyTasks(w,a)[a.order.duty]??null;
@@ -218,7 +221,7 @@ const GlenmossBehavior = (() => {
     const shelter=!directed&&(w.weather==='Storm'||w.severe||dark(w)&&!nightShift(w,a)&&!w.court?.pair.includes(a.id));
     // Once below the entrance, finish the trip and take the ladder back to the surface.
     if(onShift(a)){mineWork(w,a);return}
-    const foe=nearbyFoe(w,a);
+    let foe=nearbyFoe(w,a);
     const retreat=!guard||a.life<3||(a.fear&&a.life<guardRecovery);
     // A visitor can eat or sleep in the cottage reached while fleeing.
     // A pending pickup still takes precedence over a queued order.
@@ -231,6 +234,8 @@ const GlenmossBehavior = (() => {
       const threat=funnel||(foe&&Math.abs(foe.x-a.x)<134?foe:null);
       if(escapeDanger(w,a,threat,wasInside))return;
     }else a.fear=null;
+    // An explicit target changes aim only after the usual safety checks.
+    if(guard&&a.order?.monsterId!==undefined)foe=retreat?null:monsterById(w,a.order.monsterId);
     // A visitor can flee or finish a prior haul, but never delegate
     // decisions about work, meals or emergencies to the resident planner.
     if(a.order?.duty==='auto'&&!dutyHold(a))return takeBreak(w,a,inCottage);

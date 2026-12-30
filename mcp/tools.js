@@ -3,7 +3,7 @@ const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
-const {matchingSites}=require('../src/duties');
+const {matchingSites,targetIssue}=require('../src/duties');
 const {reportedDuty,status}=require('./visitor');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
@@ -21,7 +21,8 @@ const waitExplanations={
   cancelled:'The client cancelled the wait.',
   disconnected:'The client connection closed during the wait.'
 };
-const instructions='Your goal in Glenmoss is to survive as long as possible in one life. Use duties to stay alive. '+
+const instructions='Your primary goal is to survive as long as possible in one life. Your secondary goal is to leave Glenmoss better than you found it. '+
+  'When your immediate needs are met, choose for yourself how to improve the village for its current and future inhabitants. '+
   'Call login once, then get_resources and list_duties. Check villager.survivedSeconds in get_status. '+
   'After a disconnect, call login with the same name within five minutes to resume that visitor. Death or logout ends your run. '+
   'select_duty waits for one job and reports progress every 20 seconds when requested. Missing work and fully claimed sites fail immediately with a reason. There is no queue. '+
@@ -66,6 +67,7 @@ const tools={
       'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
+      monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or retreats. Omit for one patrol leg.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
@@ -216,11 +218,11 @@ function createVisit(server,getWorld){
   const background=new Map();
   function notifyOnCompletion(w){
     const {duty,cottage}=visitor.order;
-    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason,conflict})=>{
+    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason,conflict,monsterId,targetOutcome})=>{
       background.delete(duty);
       if(!completedDuty&&outcome!=='failed')return;
       const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason,conflict};
-      const data={...result,cottage,...needs(w,visitor)};
+      const data={...result,cottage,monsterId,targetOutcome,...needs(w,visitor)};
       server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
         .catch(err=>console.error('MCP duty message failed:',err.message));
     });
@@ -315,15 +317,16 @@ function createVisit(server,getWorld){
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
     // Reject an incompatible target before replacing a valid pending order.
-    const issue=v.cottageIssue(w,args.duty,args.cottage);
-    if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,
+    const issue=targetIssue(w,args.duty,args.cottage,args.monsterId);
+    if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,monsterId:args.monsterId,
       reason:issue,elapsedSeconds:0,assignment:assignment()});
-    const reported={patient:alerts.reportedPatient,since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
+    const options={monsterId:args.monsterId,patient:alerts.reportedPatient,
+      since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
     offered.clear();
     pending?.finish('reassigned','A new order selected '+args.duty+'.');
     // A repeat can switch from a background order to waiting for its result.
     background.get(args.duty)?.finish('reassigned');
-    v.selectDuty(w,visitor,args.duty,args.cottage,reported);
+    v.selectDuty(w,visitor,args.duty,args.cottage,options);
     // Stop replaced orders now, before an unrelated idle nap can earn credit.
     for(const watch of background.values())watch.check();
     const selected=assignment();
@@ -338,7 +341,7 @@ function createVisit(server,getWorld){
     order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
     if(args.reason!==undefined&&args.reason!==order.reason){
       order.reason=args.reason;
-      shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,cottage:order.cottage,reason:order.reason});
+      shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,cottage:order.cottage,monsterId:order.monsterId,reason:order.reason});
     }
     if(!wait){
       notifyOnCompletion(w);
