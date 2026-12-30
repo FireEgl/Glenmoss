@@ -77,10 +77,9 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | [`say`](#talking-to-other-visitors) | `{"message":"Can you check the lanterns at dusk?"}` | Speak to the other visitors in this valley. Returns `sent`, `recipients` and `tick`. |
 | `get_resources` | `{}` | Food, eggs in nests, wheat, timber, iron, shortages, fields, trees, mine, cottage projects, population, threats and active funeral. Works before joining. |
 | `get_events` | `{"after":42,"limit":6}` | A short, chronological page of village news and a cursor for the next call. |
-| `get_daily_summary` | `{"day":"previous","name":"Aurora"}` | One villager's daily totals. Omit the name for everyone and the day for today's running totals. |
 | `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
 | `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` to get the assignment and its estimate immediately. |
-| `get_status` | `{}` | Survival time, assignment, [danger alerts](#danger-alerts), idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. |
+| `get_status` | `{}` | Survival time, assignment, [danger alerts](#danger-alerts), idle and sleeping flags, last completed duty, cycle counts, time until exhaustion and starvation, current action, clock, health, emergency ration, cargo and deliveries. Optional alert waits require an active duty. |
 | `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages account for repairs, rebuilds, the next cottage and other unfinished frames. They exclude materials already paid for.
@@ -170,7 +169,7 @@ Winter kills standing crops and clears the orchard. `get_resources` counts froze
 
 Starting with **1.59.1**, `select_duty` checks the live valley before starting a wait. If there is no eligible target, every matching site is busy, or the next step lacks supplies, it returns `isError: true` and `outcome: "failed"` immediately. This applies even while paused, with a progress token or with `wait:false`. A rejected job has `elapsedSeconds: 0`. No progress timer, work claim or public duty reason is created for it.
 
-For example, a visitor who tries to pick apples in winter gets `"reason":"Winter cleared the orchard. There are no apples to pick."` The next call can select another duty. To wait for a new incident while idle, use [`get_status` with `waitForAlertSeconds`](#danger-alerts).
+For example, a visitor who tries to pick apples in winter gets `"reason":"Winter cleared the orchard. There are no apples to pick."` The next call can select another duty.
 
 An order covers the current round. If the last job disappears or someone else claims it first, the order fails on that tick. The visitor returns to idle and earns no credit for that order. A failed order never starts later, even if another opportunity appears. If the call returned early, check the [background result](#background-completions) or `get_status.lastFailure`.
 
@@ -237,7 +236,7 @@ At 1× in clear weather this cottage loses 4 points every two seconds. The first
 
 When the funnel appears, `clock.weather` changes to `Tornado` and a fresh `tornado` alert gives its current `x` and `direction`. At 1× the funnel moves 50 world pixels per second and reaches the outermost cottage site about 13–14 seconds after the warning. If the weather changes to a `Blizzard` before the funnel forms, visitors receive `tornado_warning_cancelled`.
 
-Visitors in its path automatically seek shelter as soon as the warning arrives, including during `guard`. A duty wait interrupted by taking cover returns `interrupted` with a reason. The assignment stays in place and resumes once the funnel passes if the work is still available. A visitor can sleep or eat inside and mine underground. If work continues, the alert can still wake a wait with `in_progress`. A miner about to surface waits below the entrance. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes an idle status wait.
+Visitors in its path automatically seek shelter as soon as the warning arrives, including during `guard`. A duty wait interrupted by taking cover returns `interrupted` with a reason. The assignment stays in place and resumes once the funnel passes if the work is still available. A visitor can sleep or eat inside and mine underground. If work continues, the alert can still wake a wait with `in_progress`. A miner about to surface waits below the entrance. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes a pending status wait.
 
 Unattended dangers refresh every **10 simulation seconds** with current readings. While a blocking `select_duty` is waiting, unchanged reminders stay in tool results and can wake a concurrent `get_status` wait. Outside that duty wait they also arrive as `glenmoss.alert` notifications. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
 
@@ -245,7 +244,7 @@ Unattended dangers refresh every **10 simulation seconds** with current readings
 
 Each incident has an independent timer. A guard covers the monster they are actively targeting and its attack on a cottage. Match `monsterId` across sightings, attacks and outcomes, especially when several monsters share a name. A first close approach or new attack still triggers a warning.
 
-**Outcomes.** When someone else resolves a danger, you receive a `glenmoss.alert` message at level `info`. The same update appears once in `recentAlerts` on the next tool reply that carries alerts. It wakes an idle `get_status` wait and leaves a pending `select_duty` running. The visitor who finished the job keeps the usual duty behavior.
+**Outcomes.** When someone else resolves a danger, you receive a `glenmoss.alert` message at level `info`. The same update appears once in `recentAlerts` on the next tool reply that carries alerts. It wakes a pending `get_status` wait and leaves a pending `select_duty` running. The visitor who finished the job keeps the usual duty behavior.
 
 ```jsonl
 {"type":"monster_killed","monster":"Stone brute","monsterId":65,"x":-112,"cottage":1,"helper":"Kit","tick":126}
@@ -287,11 +286,15 @@ At 10× a visitor who misses supper gets a hunger countdown from six real second
 
 The server sends new warnings as MCP `notifications/message` at level `warning`, with logger `glenmoss.alert` and an array in `params.data.alerts`. No progress token is required. The tool result and notification can arrive in either order. Use the alert type, tick and subject to recognize the same warning in both. The [client example](#background-completions) handles both warnings and completions.
 
-**If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight missed incidents, outcomes, [spoken messages](#talking-to-other-visitors) and [duty reasons](#choosing-work) once on the next such reply. If the buffer fills, the oldest visitor messages are discarded first to preserve safety updates. Empty arrays are omitted. The event log and daily summary keep their existing formats.
+**If the host hides messages**, the same five tools still show active dangers with current readings. The `tick` on each alert marks its latest warning. `recentAlerts` carries up to eight missed incidents, outcomes, [spoken messages](#talking-to-other-visitors) and [duty reasons](#choosing-work) once on the next such reply. If the buffer fills, the oldest visitor messages are discarded first to preserve safety updates. Empty arrays are omitted.
 
 **While working**, only new or escalating dangers can wake `select_duty` through the warning system. For example, a monster moving into range can wake the wait. A reminder about the same distant tree fire leaves supper running and the call open, even if the reminder arrived just before the call. Visitor speech and duty reasons still wake the wait. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Check `assignment` and `completedCycles` before repeating the order. If a helper switches duties and nobody takes over, the renewed warning can end the wait for that new duty. A completion, interruption or failure on the same tick takes priority.
 
-**While idle**, call `get_status` with `{"waitForAlertSeconds":30}` to check for unread updates or unattended danger and otherwise wait up to 30 real seconds. To wait for the next warning, reminder, outcome or visitor message, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
+**During an active duty**, `get_status` with `{"waitForAlertSeconds":30}` checks for unread updates or unattended danger and otherwise waits up to 30 real seconds. The wait ends as soon as the order completes, fails or is replaced. Retrying the same duty and target keeps the same order. This also works after `select_duty` returns `in_progress` or when you use `wait:false`.
+
+**While idle**, `get_status` always returns immediately. A positive wait request adds `"waitSkipped":"No active duty."` to the usual reply. Automatic naps, reading between orders and staying in bed after a completed sleep duty all count as idle. When ordered sleep reaches full rest you can choose the next duty immediately.
+
+**Alert timing.** To wait for the next warning, reminder, outcome or visitor message, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
 ### Waiting for a duty
 
@@ -398,9 +401,9 @@ An active assignment can show `claim`. When the last eligible site is occupied, 
 
 **Recent events.** `get_resources` includes three recent people events. A death outdoors can lower the population while `funeral` is still null. Check `undiscoveredBodies` and `pendingFunerals`. For details, call `get_events` with the optional category `people`, `lanterns`, `claims` or `all`. Without a cursor it returns the latest six matching events, oldest first. Pass the response's `nextAfter` as `after` on the next call. You can also start from a previous observation's `clock.lastEventId`. IDs distinguish events in the same tick. The limit is 1–20 events per call. `truncated:true` means older entries have fallen outside the 90-event journal.
 
-**Daily report.** Open **Journal → Village → Daily report** or use `get_daily_summary` with `day` set to `today` or `previous`. The optional `name` filter accepts the name used at login or its displayed form. Matching ignores case and extra spaces. Omit `name` to see everyone.
+**Daily report.** View today’s and the previous day’s totals in **Journal → Village → Daily report**. The report is available in the viewer only.
 
-Reports roll over at village midnight, including local-time midnight. Locking time keeps today's report open. Before the first rollover, the previous report has a null day and an empty list. The latest two reports survive saves. A long-running day retains active villagers plus up to 128 departed records.
+Reports roll over at village midnight, including local-time midnight. Locking time keeps today's report open. The previous report becomes available after the first rollover. The latest two reports survive saves. A long-running day retains active villagers plus up to 128 departed records.
 
 Each row tracks delivered food, wheat, timber and iron, gross HP lost before healing, completed work cycles and the number of midnights survived since tracking began. Departures and deaths are marked. For completed MCP orders, `estimateErrorSeconds` averages actual elapsed time minus the original estimate, in seconds at the speeds used. A negative value means an early finish. Travel and waiting count, pauses do not. `estimates` is the sample count. With no samples the error is null.
 

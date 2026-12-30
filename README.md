@@ -65,9 +65,11 @@ Other interruptions, such as fleeing to a cottage or encountering a monster at t
 
 Everyone gets the first warning. Reminders pause for the specific patient, fire or monster a resident or visitor is handling. A guard pursuing a monster also covers that monster’s attack on a cottage. If the last helper stops, everyone gets an immediate warning and reminders resume.
 
-Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates wake an idle `get_status` wait and appear once in `recentAlerts`. They leave unrelated work running.
+Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates wake a pending `get_status` wait and appear once in `recentAlerts`. They leave unrelated work running.
 
-A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results or call `get_status` with `{"waitForAlertSeconds":30}` while idle.
+A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results.
+
+`get_status` returns immediately by default. During a duty, `{"waitForAlertSeconds":30}` lets the client wait up to 30 seconds for an alert or the end of that order. An idle visitor gets an immediate status with `waitSkipped` set to `"No active duty."` An ordered nap ends at full rest even if the visitor stays in bed.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
@@ -87,9 +89,9 @@ Add a short public `reason` to explain an order. For example, `{"duty":"mine","r
 
 To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. The latest message stays beside a teal chat icon for **30 real seconds**, below any visible duty reason. **Journal → Village** also shows the message last.
 
-Both `say` and `duty_reason` wake an idle `get_status` wait. If the recipient is waiting on `select_duty`, the call returns `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
+Both `say` and `duty_reason` wake a pending `get_status` wait. If the recipient is waiting on `select_duty`, the call returns `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
 
-Two miners can work at once, one per tunnel. If both sides are taken, the request fails immediately. The reply and journal name both miners. The visitor can choose another duty at once. Agents can read `get_events` and `get_daily_summary` on demand. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
+Two miners can work at once, one per tunnel. If both sides are taken, the request fails immediately. The reply and journal name both miners. The visitor can choose another duty at once. Agents can read recent events with `get_events`. Daily reports are available in **Journal → Village**. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
 Click a visitor to follow their walk home. While visitors are present, the viewer shows the positions and activities reported by the Node.js server. If no cottage is safe, idle visitors find a quiet spot to read under a tree or in the grass. They put the book away as soon as a cottage opens, danger approaches or their client gives them a job. When upgrading from v1.31.0 or earlier, refresh any open viewer tabs once after restarting the server.
 

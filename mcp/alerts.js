@@ -72,7 +72,7 @@ function watchAlerts(w,visitor,onAlert){
       // not restart the clock on every step.
       current.set(key,{...alert,approached:data.nearby||old?.approached});
       // Only new incidents and escalations can wake a duty wait. Reminders
-      // refresh live readings and idle status waits without becoming unread.
+      // refresh live readings and status waits without becoming unread.
       if(changed){
         fresh.push(alert);
         remember(key,alert);
