@@ -77,11 +77,11 @@ Each row shows age, health out of 10, hunger, exhaustion, [duty efficiency and m
 
 An amber crossed-out signal in **Online** means the connection dropped. The countdown shows real seconds left to reconnect. Hover to see the visit length. A visitor can finish the order they already have, then rests until their client chooses another duty.
 
-The visitor’s bubble shows their name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Active visitors get this display even with **Names and activities** off.
+Turn on **Settings → Names and activities** to show visitor bubbles. Each bubble shows the visitor’s name and duty at the top, with the current step underneath. For example, **Fern · Mine iron** can show **Heading to the west tunnel**, then **Climbing down the ladder**. Turning the setting off hides the bubbles, including chat, and leaves the scoreboard and Journal available.
 
-The stopwatch beside a duty is **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. An early reply turns it amber. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states.
+The stopwatch to the left of the visitor’s name on the scoreboard matches the one beside their duty in the bubble. It’s **green** while the client is waiting on `select_duty` and **amber** while the job continues in the background. A `wait:false` order starts amber. In either color, a slash means the client skipped [progress updates](docs/mcp.md#waiting-for-a-duty). **Journal → Village** spells out both states. Idle visitors have no stopwatch.
 
-Hover over an **amber stopwatch** above a visitor or in **Journal → Village** to see why the call returned. The explanation stays with that order until the client waits again, changes the order or finishes the job.
+Hover over any **amber stopwatch** to see why the call returned. The explanation stays with that order until the client waits again, changes the order or finishes the job.
 
 Add a short public `reason` to explain an order. For example, `{"duty":"mine","reason":"We need iron for a new cottage."}` shows the explanation beside a gold clipboard in the visitor’s dark bubble. Other visitors in the same valley immediately receive a [`duty_reason` update](docs/mcp.md#choosing-work) when the order is accepted. When retrying the same order, omit `reason` to keep the explanation without sending another notice.
 
@@ -253,7 +253,11 @@ For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife 
 
 The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 
-Each adult hen visits a straw nest to lay one egg per village day. Watch for them in the morning. A startled hen flees and can try again before nightfall. Locking the clock keeps the same daily limit. Eggs stay in the nest until someone collects them. Select **Journal → Village → Hen nests** to find the fullest nest. Villagers carry up to three eggs at a time and add one food per egg when they reach a cottage or the mill.
+**Journal → Village** shows the number of cottages and the village’s food, timber, iron and wheat stores. Select **Hen nests** to find the fullest nest.
+
+Each adult hen visits a straw nest to lay one egg per village day. Watch for them in the morning. A startled hen flees and can try again before nightfall. Villagers carry up to three eggs at a time and add one food per egg when they reach a cottage or the mill.
+
+Foxes, squirrels and boars can each steal one egg per village day. They have to reach the nest before a collector takes the eggs. Select the theft in **Journal → Events** to see which nest they visited. Locking the clock keeps the same daily limits for laying and stealing.
 
 When food climbs above 30, villagers put harvesting, egg collecting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 

@@ -269,7 +269,8 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scoreboard.folded :is(tbody,th:not(:first-child)){display:none}
 #scoreboard.folded #toggleScores:after{transform:rotate(-45deg)}
 #scores :is(th,td){border-top:1px solid #d5e3ff1a}
-#scores button{display:block;width:100%;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
+#scores .visitor{display:grid;grid-template-columns:15px 1fr;align-items:center}
+#scores button{display:block;grid-column:2;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
 #scores td:nth-child(6){color:var(--gold);font-weight:750}
 #scores [data-trend] svg{width:1em;height:1em;vertical-align:-.13em;stroke-width:3.5;margin-left:2px}
 #scores [data-trend=""] svg{visibility:hidden}
@@ -644,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.68.2</footer>
+    <footer id="version">Glenmoss v1.69.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -3912,7 +3913,7 @@ const GlenmossWildlife = (() => {
   const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
     species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,checkFieldwork,releaseTask,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
@@ -4114,6 +4115,26 @@ const GlenmossWildlife = (() => {
     log(w,'A hen laid an egg.','egg',nest);
     return true;
   }
+  // Like laying, each animal gets one successful raid per village day.
+  // Check the live nest on every step. A collector can still get there first.
+  function stealEgg(w,a,v){
+    if(a.stoleEggDay===day(w))return false;
+    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),54);
+    if(!nest)return false;
+    a.action='Sneaking up to a nest';
+    if(!walk(w,a,nest.x,v,0))return true;
+    nest.eggs--;
+    a.stoleEggDay=day(w);
+    a.action='Stealing an egg';
+    a.goal=a.home;a.wait=1.8;a.cd=3.8;
+    effect(w,nest,'straw',6,'crunch');
+    const thief='A '+a.kind.toLowerCase();
+    log(w,thief+' stole an egg.','egg',nest);
+    if(!nest.eggs)for(const p of w.actors){
+      if(p.task?.job==='gather'&&p.task.id===nest.id)releaseTask(p,thief+' stole the last egg from the nest.');
+    }
+    return true;
+  }
   function wildlife(w,a) {
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
@@ -4167,6 +4188,7 @@ const GlenmossWildlife = (() => {
       }
     }
     if(k==='Frog'&&night)return frogNight(w,a,v);
+    if((hunter||k==='Squirrel'||k==='Boar')&&a.cd<=0&&a.wait<=0&&stealEgg(w,a,v))return;
     if(hunter){
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){
@@ -10521,11 +10543,22 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const visitor=w.actors.find(a=>a.id===id&&a.agent);
       if(visitor)follow(visitor);
     };
-    name.append(button);row.append(name);
+    const line=document.createElement('div');
+    line.className='visitor';
+    line.append(button);name.append(line);row.append(name);
     for(let i=0;i<4;i++)row.insertCell();
     row.insertCell().innerHTML='<span></span>'+icon('trend');
     row.insertCell().innerHTML=icon('wifiOff')+'<span></span>';
     return row;
+  }
+  function sameProgress(a,b){
+    return a?.progressRequested===b?.progressRequested&&a?.clientWaiting===b?.clientWaiting&&a?.waitReason===b?.waitReason;
+  }
+  function showProgress(line,order){
+    if(sameProgress(line.order,order))return;
+    line.order=order;
+    line.querySelector('.progressToken')?.remove();
+    if(order?.progressRequested!==undefined)line.prepend(progressIcon(order,'scoreboard'));
   }
   function showEfficiency(cell,percent,trend){
     const text=percent+'%';
@@ -10562,6 +10595,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     guests.forEach((a,i)=>{
       const {health,hunger,exhaustion,efficiency,trend,minutes}=GlenmossFrames.visitorScore(fresh,a);
       const cells=scores.rows[i].cells;
+      showProgress(cells[0].firstElementChild,a.order);
       const values=[a.age,health,hunger+'%',exhaustion+'%'];
       values.forEach((value,j)=>{
         if(cells[j+1].textContent!==String(value))cells[j+1].textContent=value;
@@ -10623,8 +10657,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.order?.duty===p.order?.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
-        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
-        a.order?.waitReason===p.order?.waitReason)))
+        sameProgress(a.order,p.order))))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -11093,17 +11126,19 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         center=sx(door+side*40)+side*(d+8);
         bottom=sy(ground-32)+h/2;
       }
+    }else if(mark&&scoreboard.contains(mark)){
+      bottom=scoreboard.getBoundingClientRect().bottom+h+7;
     }else if(bottom<h+9&&y+h+22<=innerHeight-9)bottom=y+h+22;
     hint.style.left=clamp(center,d+9,innerWidth-d-9)+'px';
     hint.style.top=clamp(bottom,h+9,innerHeight-9)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
+  function progressIcon({progressRequested,clientWaiting,waitReason},place){
     const mark=document.createElement('i');
     mark.className='progressToken'+(progressRequested?' on':'')+(clientWaiting?' waiting':'');
     mark.innerHTML=icon(progressRequested?'timer':'timerOff');
     const label=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
-    if(withText)mark.append(label);
+    if(place==='journal')mark.append(label);
     if(clientWaiting||!waitReason){mark.title=label;return mark}
     mark.dataset.waitReason=waitReason;
     mark.setAttribute('aria-label',label+'. '+waitReason);
@@ -11118,7 +11153,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       if(hover.hold&&e.relatedTarget===world)return;
       hover=null;tooltip();
     };
-    if(!withText){
+    if(place==='bubble'){
       mark.onpointermove=()=>{if(hover?.mark===mark)hover.hold=true};
       mark.onwheel=world.onwheel;mark.onpointerdown=world.onpointerdown;
     }
@@ -11141,8 +11176,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
   }
   document.fonts?.addEventListener('loadingdone',invalidateNameSizes);
   function drawNames(dt){
-    const labels=showNames.checked;
-    if($('#hud').hidden||(!labels&&!visitorPlayback)){
+    if($('#hud').hidden||!showNames.checked){
       if(tags.size){nameLayer.replaceChildren();tags.clear()}
       return;
     }
@@ -11151,7 +11185,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     for(const a of w.actors){
       if(a.group!=='person'||a.hidden)continue;
       const caption=GlenmossFrames.visitorCaption(a);
-      if(!caption&&(a.inside||!labels))continue;
+      if(a.inside&&!caption)continue;
       const wx=drawnX(a),x=sx(wx);
       if(x<0||x>innerWidth)continue;
       let n=tags.get(a.id);
@@ -11160,23 +11194,21 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         tags.set(a.id,n);
       }
       const b=n.b,action=caption?caption.activity:a.action;
-      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
-         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||
-         n.clientWaiting!==caption?.clientWaiting||n.waitReason!==caption?.waitReason){
-        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
-        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.waitReason=caption?.waitReason;n.h=0;
+      if(n.label!==a.kind||n.action!==action||n.caption?.duty!==caption?.duty||n.caption?.speech!==caption?.speech||
+         n.caption?.reason!==caption?.reason||!sameProgress(n.caption,caption)){
+        n.label=a.kind;n.action=action;n.caption=caption;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
-          b.replaceChildren(name,' · '+n.duty);
-          if(n.progressRequested!==undefined)b.append(progressIcon(n));
-          if(action&&action!==n.duty){
+          b.replaceChildren(name,' · '+caption.duty);
+          if(caption.progressRequested!==undefined)b.append(progressIcon(caption,'bubble'));
+          if(action&&action!==caption.duty){
             const activity=document.createElement('small');
             activity.textContent=action;b.append(activity);
           }
-          if(n.reason)b.append(captionLine('reason',n.reason));
-          if(n.speech)b.append(captionLine('speech',n.speech));
+          if(caption.reason)b.append(captionLine('reason',caption.reason));
+          if(caption.speech)b.append(captionLine('speech',caption.speech));
         }else b.textContent=a.kind+' · '+action;
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
@@ -11199,7 +11231,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
       const {b,x,half,h,left,top}=n;
-      if(n.duty)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      if(n.caption)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
@@ -11412,14 +11444,14 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }else if(tab==='Village'){
       reportControl(list,'Daily report','today');
       const homes=w.houses.filter(h=>h.build===10);
-      title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
+      title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.mine.ore+' iron · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
       if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
       if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,true));
+        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,'journal'));
         if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+

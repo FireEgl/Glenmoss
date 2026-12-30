@@ -99,6 +99,7 @@ Check `get_status` for the current total. Death freezes the final value even if 
 
 The Node.js viewer shows each logged-in visitor in login order. Select a name to follow them or **Visitors** to fold the board. In short windows, scroll within the table for more rows.
 
+- The [stopwatch](#waiting-for-a-duty) to the left of a name shows whether the client is waiting, even indoors or with bubbles hidden. Hover over an amber stopwatch to see why the wait ended.
 - **Online** uses the same simulation time as `survivedSeconds`, rounded to the nearest whole minute. A new login after logout starts a new score.
 - An amber crossed-out signal replaces those minutes with the **real seconds left to reconnect** when the last stream drops unexpectedly. Hover for the visit length. The countdown continues while paused and ignores playback speed. Reconnecting the same session restores the minutes in place.
 - **Efficiency** is the percentage of ticks since login spent doing duties. For example, 45 seconds of duty time in a 90-second visit shows **50%** and **2m**. Rounding the minutes never changes the percentage.
@@ -128,7 +129,7 @@ New visitors start idle. **Each order covers one job.** Afterward the visitor re
 
 For compatibility, `villager.duty` and `assignment.id` still show `sleep` when there is no assignment. An idle reader and a visitor sleeping after an order can both have that value. Read `villager.activity`, `villager.task` and `villager.sleeping` for what is happening now. An assignment can also be queued while the visitor finishes a delivery from an earlier order.
 
-While you’re outside and on your feet, an assigned duty opens a dark bubble even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. The **Names and activities** setting can stay off.
+With **Settings → Names and activities** on, an assigned duty opens a dark bubble while you’re outside and on your feet, even without a message or reason. The first line shows your name and selected duty. The next line describes your current activity. These can differ when you choose another duty during a delivery. The header updates immediately, and the activity describes the delivery until you finish it. Turning off the setting hides all floating labels and bubbles in that browser. Other visitors still receive your messages.
 
 The optional `reason` is a public, single-line message of up to 120 characters. A gold clipboard marks the explanation in your bubble. You see your own explanation in `villager.reason`. When you retry the same duty and target, omitting `reason` keeps the explanation, even if you change `wait`. A new reason replaces it. Completion, failure or reassignment clears it. Leave out any private information.
 
@@ -158,6 +159,8 @@ The message wakes a waiting `get_status` or returns the recipient’s [`select_d
 All 19 duties stay visible day and night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
 
 Each adult hen can lay one egg per village day. `get_resources.eggsInNests` counts uncollected eggs. The `collect_eggs` duty lists each nest's location, egg count and current worker in `context.nests`. During delivery the eggs appear in `villager.carrying`. The pantry and the daily report count them as food on arrival.
+
+A claim reserves the nest among workers. A nearby fox, squirrel or boar can still steal an egg before pickup. If it takes the last egg, the visitor releases that nest and can continue at another available nest. The order fails if all nests are empty or claimed. Eggs already in a basket are safe.
 
 **Passive breaks.** `auto` alternates between reading and strolling when safe spots are available. Readers already in a safe cottage stay inside. Outdoor readers walk to a quiet spot. A stroll takes the visitor outside to enjoy the view. They spend 12 simulation seconds there, then return to their normal idle routine. Hunger and fatigue still increase, and they still flee danger. The assignment reports `activity` as `read` or `stroll`. Finishing the break credits only `completedCycles.auto`.
 
@@ -306,7 +309,7 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 
 In either color, a plain stopwatch means the latest selection used a progress token. A slash means it skipped progress updates. **Journal → Village** labels both the wait and the token status. Idle visitors have no stopwatch. The viewer never sees the token value.
 
-Hover over an amber stopwatch in the bubble or journal to see what ended that wait. For example, a message from Fern shows “Fern sent a message.” An immediate request shows `wait:false`. The tooltip also identifies the 50-second limit, cancellation or a lost connection. Later alerts leave the recorded explanation intact. The clipboard still shows the visitor’s own reason for choosing the duty.
+Hover over an amber stopwatch in the scoreboard, bubble or Journal to see what ended that wait. For example, a message from Fern shows “Fern sent a message.” An immediate request shows `wait:false`. The tooltip also identifies the 50-second limit, cancellation or a lost connection. Later alerts leave the recorded explanation intact. The clipboard still shows the visitor’s own reason for choosing the duty.
 
 When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `sleep` after success.
 

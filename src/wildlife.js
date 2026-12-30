@@ -3,7 +3,7 @@ const GlenmossWildlife = (() => {
   const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
     species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,checkFieldwork,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,checkFieldwork,releaseTask,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
@@ -205,6 +205,26 @@ const GlenmossWildlife = (() => {
     log(w,'A hen laid an egg.','egg',nest);
     return true;
   }
+  // Like laying, each animal gets one successful raid per village day.
+  // Check the live nest on every step. A collector can still get there first.
+  function stealEgg(w,a,v){
+    if(a.stoleEggDay===day(w))return false;
+    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),54);
+    if(!nest)return false;
+    a.action='Sneaking up to a nest';
+    if(!walk(w,a,nest.x,v,0))return true;
+    nest.eggs--;
+    a.stoleEggDay=day(w);
+    a.action='Stealing an egg';
+    a.goal=a.home;a.wait=1.8;a.cd=3.8;
+    effect(w,nest,'straw',6,'crunch');
+    const thief='A '+a.kind.toLowerCase();
+    log(w,thief+' stole an egg.','egg',nest);
+    if(!nest.eggs)for(const p of w.actors){
+      if(p.task?.job==='gather'&&p.task.id===nest.id)releaseTask(p,thief+' stole the last egg from the nest.');
+    }
+    return true;
+  }
   function wildlife(w,a) {
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
@@ -258,6 +278,7 @@ const GlenmossWildlife = (() => {
       }
     }
     if(k==='Frog'&&night)return frogNight(w,a,v);
+    if((hunter||k==='Squirrel'||k==='Boar')&&a.cd<=0&&a.wait<=0&&stealEgg(w,a,v))return;
     if(hunter){
       const prey=nearest(w.actors,a.x,b=>!b.dead&&['Hen','Rabbit','Squirrel'].includes(b.kind),63);
       if(prey){

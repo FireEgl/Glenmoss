@@ -20,6 +20,86 @@ function advance(w,ticks){
 }
 const eggs=w=>v.resources(w).eggsInNests;
 
+function raid(kind){
+  const w=v.create(1),nest=w.nests[0],a=w.actors.find(p=>p.kind===kind);
+  w.actors=[a];w.forecast=w.nextAttack=1e6;
+  v.setTimeLock(w,true);
+  a.home=a.x=nest.x-25;a.wait=a.cd=0;
+  nest.eggs=2;
+  return {w,nest,a};
+}
+
+test('foxes, squirrels and boars walk to the nest and steal once per day, even across a save',()=>{
+  for(const kind of ['Fox','Squirrel','Boar']){
+    const {w,nest,a}=raid(kind);
+    advance(w,1);
+    assert.ok(a.move&&a.x<nest.x);
+    assert.equal(eggs(w),2);
+    for(let i=0;i<40&&nest.eggs===2;i++)advance(w,1);
+    assert.equal(a.x,nest.x);
+    assert.equal(eggs(w),1);
+    assert.equal(w.food,10);
+    assert.equal(w.events[0].msg,'A '+kind.toLowerCase()+' stole an egg.');
+    assert.equal(w.events[0].x,nest.x);
+    const copy=backup.read(backup.write(w,{}),v).world;
+    advance(copy,2200);
+    assert.equal(eggs(copy),1);
+    v.setTimeLock(copy,false);
+    v.setClockMode(copy,'local',new Date('2026-02-10T12:00:00Z'),'UTC');
+    v.refreshClock(copy,new Date('2026-02-11T12:00:00Z'));
+    const thief=copy.actors[0];
+    thief.x=nest.x;thief.wait=thief.cd=0;
+    advance(copy,1);
+    assert.equal(eggs(copy),0);
+  }
+});
+
+test('two hungry animals reaching the same last egg cause only one theft',()=>{
+  const {w,nest,a}=raid('Squirrel');
+  const boar=v.create(1).actors.find(p=>p.kind==='Boar');
+  w.actors.push(boar);
+  nest.eggs=1;
+  a.x=boar.x=nest.x;boar.wait=boar.cd=0;
+  advance(w,1);
+  assert.equal(eggs(w),0);
+  assert.equal(w.events.filter(e=>e.msg.includes('stole an egg')).length,1);
+  assert.equal(boar.stoleEggDay,undefined);
+});
+
+test('a collector at the nest scares off a thief and delivers the egg only once',()=>{
+  const {w,nest,a}=raid('Boar');
+  nest.eggs=1;
+  const p=v.joinVillage(w,'Finch');
+  p.x=nest.x;p.ration=true;delete p.travel;
+  v.selectDuty(w,p,'collect_eggs');
+  advance(w,1);
+  assert.ok(a.flight);
+  advance(w,80);
+  assert.equal(eggs(w),0);
+  assert.equal(a.stoleEggDay,undefined);
+  assert.equal(p.delivered.food,1);
+  assert.equal(w.food,11);
+});
+
+test('losing the last egg releases the claim and a visitor can continue only at another full nest',()=>{
+  for(const other of [0,1]){
+    const {w,nest,a}=raid('Squirrel'),p=v.joinVillage(w,'Finch');
+    nest.eggs=1;w.nests[2].eggs=other;
+    p.x=nest.x+95;p.ration=true;delete p.travel;
+    v.selectDuty(w,p,'collect_eggs');
+    assert.equal(p.task.id,nest.id);
+    advance(w,30);
+    assert.equal(nest.eggs,0);
+    assert.equal(p.delivered.food,0);
+    assert.equal(w.food,10);
+    if(other)assert.equal(p.task.id,w.nests[2].id);
+    else{
+      assert.ok(!p.order&&!p.task);
+      assert.match(p.failedDuty.reason,/nests are empty/);
+    }
+  }
+});
+
 test('two hens walk to nests and lay once each per day, including after saving mid-visit',()=>{
   const w=yard();
   const [west,east]=w.actors;

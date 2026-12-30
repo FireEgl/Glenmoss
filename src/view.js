@@ -231,11 +231,22 @@
       const visitor=w.actors.find(a=>a.id===id&&a.agent);
       if(visitor)follow(visitor);
     };
-    name.append(button);row.append(name);
+    const line=document.createElement('div');
+    line.className='visitor';
+    line.append(button);name.append(line);row.append(name);
     for(let i=0;i<4;i++)row.insertCell();
     row.insertCell().innerHTML='<span></span>'+icon('trend');
     row.insertCell().innerHTML=icon('wifiOff')+'<span></span>';
     return row;
+  }
+  function sameProgress(a,b){
+    return a?.progressRequested===b?.progressRequested&&a?.clientWaiting===b?.clientWaiting&&a?.waitReason===b?.waitReason;
+  }
+  function showProgress(line,order){
+    if(sameProgress(line.order,order))return;
+    line.order=order;
+    line.querySelector('.progressToken')?.remove();
+    if(order?.progressRequested!==undefined)line.prepend(progressIcon(order,'scoreboard'));
   }
   function showEfficiency(cell,percent,trend){
     const text=percent+'%';
@@ -272,6 +283,7 @@
     guests.forEach((a,i)=>{
       const {health,hunger,exhaustion,efficiency,trend,minutes}=GlenmossFrames.visitorScore(fresh,a);
       const cells=scores.rows[i].cells;
+      showProgress(cells[0].firstElementChild,a.order);
       const values=[a.age,health,hunger+'%',exhaustion+'%'];
       values.forEach((value,j)=>{
         if(cells[j+1].textContent!==String(value))cells[j+1].textContent=value;
@@ -333,8 +345,7 @@
       if(ready&&conflict)note(conflict.msg,4200);
       if(joined.length||conflict||w.actors.some(p=>p.agent&&!guests.some(a=>a.id===p.id&&a.order?.duty===p.order?.duty&&
         a.action===p.action&&a.order?.reason===p.order?.reason&&a.speech===p.speech&&
-        a.order?.progressRequested===p.order?.progressRequested&&a.order?.clientWaiting===p.order?.clientWaiting&&
-        a.order?.waitReason===p.order?.waitReason)))
+        sameProgress(a.order,p.order))))
         lastJournal=-Infinity;
       w=fresh;ready=true;dirty=true;restoreCamera();
       if(command||!displayStamp||visitorPlayback&&gap!==0)fraction=0;
@@ -803,17 +814,19 @@
         center=sx(door+side*40)+side*(d+8);
         bottom=sy(ground-32)+h/2;
       }
+    }else if(mark&&scoreboard.contains(mark)){
+      bottom=scoreboard.getBoundingClientRect().bottom+h+7;
     }else if(bottom<h+9&&y+h+22<=innerHeight-9)bottom=y+h+22;
     hint.style.left=clamp(center,d+9,innerWidth-d-9)+'px';
     hint.style.top=clamp(bottom,h+9,innerHeight-9)+'px';
   }
   const nameLayer=$('#names'),showNames=$('#labels'),tags=new Map();
-  function progressIcon({progressRequested,clientWaiting,waitReason},withText=false){
+  function progressIcon({progressRequested,clientWaiting,waitReason},place){
     const mark=document.createElement('i');
     mark.className='progressToken'+(progressRequested?' on':'')+(clientWaiting?' waiting':'');
     mark.innerHTML=icon(progressRequested?'timer':'timerOff');
     const label=(clientWaiting?'Client waiting':'In background')+(progressRequested?' · Progress token':' · No progress token');
-    if(withText)mark.append(label);
+    if(place==='journal')mark.append(label);
     if(clientWaiting||!waitReason){mark.title=label;return mark}
     mark.dataset.waitReason=waitReason;
     mark.setAttribute('aria-label',label+'. '+waitReason);
@@ -828,7 +841,7 @@
       if(hover.hold&&e.relatedTarget===world)return;
       hover=null;tooltip();
     };
-    if(!withText){
+    if(place==='bubble'){
       mark.onpointermove=()=>{if(hover?.mark===mark)hover.hold=true};
       mark.onwheel=world.onwheel;mark.onpointerdown=world.onpointerdown;
     }
@@ -851,8 +864,7 @@
   }
   document.fonts?.addEventListener('loadingdone',invalidateNameSizes);
   function drawNames(dt){
-    const labels=showNames.checked;
-    if($('#hud').hidden||(!labels&&!visitorPlayback)){
+    if($('#hud').hidden||!showNames.checked){
       if(tags.size){nameLayer.replaceChildren();tags.clear()}
       return;
     }
@@ -861,7 +873,7 @@
     for(const a of w.actors){
       if(a.group!=='person'||a.hidden)continue;
       const caption=GlenmossFrames.visitorCaption(a);
-      if(!caption&&(a.inside||!labels))continue;
+      if(a.inside&&!caption)continue;
       const wx=drawnX(a),x=sx(wx);
       if(x<0||x>innerWidth)continue;
       let n=tags.get(a.id);
@@ -870,23 +882,21 @@
         tags.set(a.id,n);
       }
       const b=n.b,action=caption?caption.activity:a.action;
-      if(n.label!==a.kind||n.action!==action||n.duty!==caption?.duty||n.speech!==caption?.speech||
-         n.reason!==caption?.reason||n.progressRequested!==caption?.progressRequested||
-         n.clientWaiting!==caption?.clientWaiting||n.waitReason!==caption?.waitReason){
-        n.label=a.kind;n.action=action;n.duty=caption?.duty;n.speech=caption?.speech;n.reason=caption?.reason;
-        n.progressRequested=caption?.progressRequested;n.clientWaiting=caption?.clientWaiting;n.waitReason=caption?.waitReason;n.h=0;
+      if(n.label!==a.kind||n.action!==action||n.caption?.duty!==caption?.duty||n.caption?.speech!==caption?.speech||
+         n.caption?.reason!==caption?.reason||!sameProgress(n.caption,caption)){
+        n.label=a.kind;n.action=action;n.caption=caption;n.h=0;
         b.className=caption?'name visitor bubble':a.agent?'name visitor':'name';
         if(caption){
           const name=document.createElement('strong');
           name.textContent=a.kind;
-          b.replaceChildren(name,' · '+n.duty);
-          if(n.progressRequested!==undefined)b.append(progressIcon(n));
-          if(action&&action!==n.duty){
+          b.replaceChildren(name,' · '+caption.duty);
+          if(caption.progressRequested!==undefined)b.append(progressIcon(caption,'bubble'));
+          if(action&&action!==caption.duty){
             const activity=document.createElement('small');
             activity.textContent=action;b.append(activity);
           }
-          if(n.reason)b.append(captionLine('reason',n.reason));
-          if(n.speech)b.append(captionLine('speech',n.speech));
+          if(caption.reason)b.append(captionLine('reason',caption.reason));
+          if(caption.speech)b.append(captionLine('speech',caption.speech));
         }else b.textContent=a.kind+' · '+action;
       }
       // Follow the same interpolated walk and ladder as the sprite. Leave
@@ -909,7 +919,7 @@
     GlenmossFrames.placeNames(names,innerWidth,w.paused?1:dt);
     for(const n of names){
       const {b,x,half,h,left,top}=n;
-      if(n.duty)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
+      if(n.caption)b.style.setProperty('--tail',clamp(x-left,16-half,half-16)+'px');
       b.style.transform='translate3d('+(left-half)+'px,'+(top-h)+'px,0)';
     }
   }
@@ -1122,14 +1132,14 @@
     }else if(tab==='Village'){
       reportControl(list,'Daily report','today');
       const homes=w.houses.filter(h=>h.build===10);
-      title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.grain+' wheat');
+      title(homes.length+(homes.length===1?' cottage':' cottages')+' · '+w.food+' food · '+w.wood+' timber · '+w.mine.ore+' iron · '+w.grain+' wheat');
       const guests=people().filter(a=>a.agent);
       if(w.visitorsOnly)title('MCP visitors only · '+guests.length+' of 6');
       if(w.visitorsOnly&&!guests.length)row('Waiting for visitors','Join through MCP with the login tool.','home');
       const activity=p=>{
         const detail=document.createDocumentFragment();
         detail.append(p.action);
-        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,true));
+        if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,'journal'));
         if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
