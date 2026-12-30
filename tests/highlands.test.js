@@ -11,10 +11,11 @@ function canvas(){
   const gradient=()=>({addColorStop(){}});
   const stack=[];
   const ctx={
-    globalAlpha:1,imageSmoothingEnabled:true,
-    save(){stack.push([this.globalAlpha,this.imageSmoothingEnabled])},
-    restore(){[this.globalAlpha,this.imageSmoothingEnabled]=stack.pop()},
-    scale(){},rotate(angle){rotations.push(angle)},translate(){},setTransform(){},clearRect(){},
+    globalAlpha:1,imageSmoothingEnabled:true,tx:0,ty:0,
+    save(){stack.push([this.globalAlpha,this.imageSmoothingEnabled,this.tx,this.ty])},
+    restore(){[this.globalAlpha,this.imageSmoothingEnabled,this.tx,this.ty]=stack.pop()},
+    translate(x,y){this.tx+=x;this.ty+=y},
+    scale(){},rotate(angle){rotations.push(angle)},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,
     createRadialGradient(...args){
       // Browsers throw on non-finite coordinates or negative radii.
@@ -477,6 +478,34 @@ test('the same chimney drifts downwind, with a different rhythm for each cottage
   const [first,second]=w.houses;
   first.build=0;second.build=10;
   assert.notDeepEqual(puffs().map(p=>p[2]),right.map(p=>p[2]));
+});
+
+test('falling snow and rain stay over the same ground when panning or following a miner',()=>{
+  const w=Glenmoss.create(22);
+  w.actors=[];w.paused=true;w.timeLock={seconds:14*3600};
+  const colors=new Set(['#dae9ffb0','#f6fbfff2','#dfecfd8c','#caeefb42']);
+  function drops(cam,baseline,scale,t=173.5){
+    const screen=canvas(),ctx=screen.getContext(),points=[];
+    const origin=Math.round((screen.width/2-cam)*scale)/scale;
+    screen.width*=scale;
+    ctx.fillRect=(x,y,width,height)=>{
+      if(!colors.has(ctx.fillStyle))return;
+      // Compare only the ground shared by all three views, in world pixels.
+      x+=ctx.tx-origin;y+=ctx.ty-baseline;
+      if(Math.abs(x)<165&&y>=-110&&y<0)points.push([x,y,width,height]);
+    };
+    paint.render(screen,w,t,cam,undefined,true,baseline,scale);
+    return points;
+  }
+  for(const [weather,severe,windDir] of [['Snow',false,1],['Snow',true,-1],
+      ['Rain',false,-1],['Storm',false,1],['Storm',true,-1]]){
+    Object.assign(w,{weather,severe,windDir});
+    const fixed=drops(0,176,1);
+    assert.ok(fixed.length>50);
+    assert.deepEqual(drops(75,176,1),fixed);
+    assert.deepEqual(drops(-82.25,117,4),fixed);
+    assert.notDeepEqual(drops(0,176,1,174),fixed);
+  }
 });
 
 test('rain, flakes and low mist fade at both ends, including fractional frames',()=>{

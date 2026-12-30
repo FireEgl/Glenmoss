@@ -321,7 +321,7 @@ The nearest available adult runs to help once the route is safe. Rescuers can cl
 
 Residents finish their trip to supper before starting a lantern round. A villager who collapses from hunger needs one portion of food as well as help. The pantry holds that portion for the patient until treatment finishes. If the pantry is empty, workers can gather food while the clock runs down. Wounds and exhaustion can still be treated without food.
 
-**Watching the sky.** Rain, snowfall and low mist take seven simulation seconds to roll in or clear. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
+**Watching the sky.** Rain, snowfall and low mist take seven simulation seconds to roll in or clear. Raindrops and snowflakes follow the wind over the landscape as you pan. Pause and drag the view to see them suspended over the same trees and rooftops. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
 
 **Severe weather.** Thunderstorms can bring hail and more frequent lightning. In winter, blizzards drive snow across the valley and residents seek shelter. Regular wind still turns the mill and carries embers. Only a tornado deals direct wind damage to cottages.
 

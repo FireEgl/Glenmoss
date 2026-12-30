@@ -2314,12 +2314,12 @@ const Paint=(()=>{
     }
     ctx.restore();
   }
-  function hail(t,W,Y,cam,dir){
+  function hail(t,W,Y,origin,dir){
     // Anchor the bounce to the ground in world space, even while panning.
     for(let i=0;i<148;i++){
       const phase=(t*.92+i*.618)%1,age=phase-.78;
       const x=((i*317+F(t*.92+i*.618)*127)%1400-700)+dir*age*134;
-      const u=W/2+x-cam;
+      const u=origin+x;
       if(u<-4||u>W+4)continue;
       const y=Y+G(x)+(age<0?age*352:-age*(.22-age)*760);
       if(age<0)streak(u-dir,y-3,u,y,'#cde3ff70');
@@ -2343,7 +2343,7 @@ const Paint=(()=>{
     }
     ctx.restore();
   }
-  function precipitation(front,t,W,Y,cam,h,light,alpha){
+  function precipitation(front,t,W,H,Y,origin,h,light,alpha){
     if(!alpha||(!Glenmoss.wet(front)&&front.weather!=='Mist'))return;
     seed=98112;
     const {weather,severe,windDir:dir}=front,storm=weather==='Storm';
@@ -2356,34 +2356,48 @@ const Paint=(()=>{
     }
     ctx.globalAlpha=alpha;
     if(severe)grad(0,Y,['#16213b66','#24304762','#36425935'],0,W);
+    if(weather==='Mist'){
+      fogBanks(t,W,Y,dir,light,alpha);
+      ctx.globalAlpha=1;
+      return;
+    }
+    // Repeat one field of particles across the valley. The camera only
+    // selects the visible copy, with enough margin to wrap off screen.
+    const margin=7,span=W+2*margin,height=R(H*.741);
+    function dropX(drift){
+      const x=int(0,span-1)-F(span/2)+drift;
+      return x-span*F((x+origin+margin)/span);
+    }
+    // Use the same snapped origin as the terrain. Lowering the camera
+    // towards the mine crops the sky without changing the fall distance.
+    ctx.save();ctx.translate(origin,Y-height);
     if(weather==='Snow'){
       for(let i=0;i<475;i++){
         const drift=dir*(severe?t*(83+i%45)+17*S(t*2+i%5):t*5);
-        const x=(int(0,W+14)+S(t*1.5+i)*6+drift%(W+14)+W+14)%(W+14)-7;
-        const y=(int(0,Y)+t*((severe?34:12)+i%19))%Math.max(1,Y-int(-6,7));
+        const x=dropX(S(t*1.5+i)*6+drift);
+        const y=(int(0,height)+t*((severe?34:12)+i%19))%Math.max(1,height-int(-6,7));
         if(severe&&i%2===0)rect(x,y,3+i%4,1,'#dfecfd8c');
         else dot(x,y,i%3?'#dae9ffb0':'#f6fbfff2',i%6?1:2);
       }
-    }else if(weather==='Mist'){
-      fogBanks(t,W,Y,dir,light,alpha);
     }else{
       const drift=t*(severe?122:storm?68:39)*dir;
       for(let j=0;j<(storm?530:345);j++){
-        const x=(int(0,W)+drift%W+W)%W;
-        const y=(int(0,Y)+t*(202+j%35))%Math.max(1,Y+int(-4,15));
+        const x=dropX(drift);
+        const y=(int(0,height)+t*(202+j%35))%Math.max(1,height+int(-4,15));
         streak(x,y,x+dir*(severe?3:storm?2:1),y+int(3,8),'#caeefb42');
       }
-      if(severe)hail(t,W,Y,cam,dir);
     }
+    ctx.restore();
+    if(severe&&storm)hail(t,W,Y,origin,dir);
     ctx.globalAlpha=1;
   }
-  function weather(w,t,W,H,Y,cam,flash,air,light,h){
+  function weather(w,t,W,H,Y,origin,flash,air,light,h){
     if(Y<=0)return;
-    precipitation(air.old,t,W,Y,cam,h,light,1-air.mix);
-    precipitation(w,t,W,Y,cam,h,light,air.mix);
+    precipitation(air.old,t,W,H,Y,origin,h,light,1-air.mix);
+    precipitation(w,t,W,H,Y,origin,h,light,air.mix);
     if(flash&&w.weather==='Storm'&&w.lightning&&w.tick-w.lightning<4){
       // The same bolt touches the same point at every zoom level.
-      const x0=W/2+(w.strikeX??0)-cam,y0=Y+(w.strikeY??-56);
+      const x0=origin+(w.strikeX??0),y0=Y+(w.strikeY??-56);
       seed=w.lightning;
       let x=x0;
       for(let y=y0;y>0;y-=10){
@@ -2401,7 +2415,7 @@ const Paint=(()=>{
       // Anchor them to the landscape so panning never pushes them across the screen.
       const fade=clamp(Math.min((Glenmoss.time(w)+5.4)%24,11-(Glenmoss.time(w)+5.4)%24)*2,0,1);
       for(const anchor of [-568,-388,-237,-85,-18,55,175,287,421,537]){
-        const base=W/2+anchor-cam;
+        const base=origin+anchor;
         if(base<-45||base>W+45)continue;
         for(let j=0;j<4;j++){
           const p=anchor*1.711+j*2.31,f=.78+.28*C(p);
@@ -2868,7 +2882,7 @@ const Paint=(()=>{
     missiles(w,t);
     effects(w,t);
     ctx.restore();
-    weather(w,t,W,H,Y,cam,flash,air,light,h);
+    weather(w,t,W,H,Y,origin,flash,air,light,h);
   }
   function portrait(canvas,a){
     ctx=canvas.getContext('2d');ctx.clearRect(0,0,32,32);
