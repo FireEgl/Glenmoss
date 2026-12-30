@@ -40,6 +40,10 @@ if(!standalone&&fs.existsSync(save)){
     console.error('Save does not match the requested village mode. Use a separate GLENMOSS_SAVE or the default save for this mode.');
     process.exit(1);
   }
+  try{Glenmoss.validateSave(saved)}catch(err){
+    console.error('Could not load',save,'·',err.message);
+    process.exit(1);
+  }
 }
 let w, timer, last, fraction=0;
 function persist(){

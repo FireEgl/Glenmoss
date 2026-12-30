@@ -101,3 +101,42 @@ test('incomplete, unrelated and unsafe files are refused before an import',()=>{
     assert.throws(()=>backup.read(bad,sim));
   }
 });
+
+test('disk saves and browser imports reject broken identities, locations and outfits before use',()=>{
+  const original=sim.create(45);
+  for(const damage of [
+    w=>delete w.actors[0].style,
+    w=>w.actors[1].look=8,
+    w=>delete w.houses[0].x,
+    w=>delete w.houses[0].lantern.y,
+    w=>delete w.lighting.posts[0].y,
+    w=>delete w.actors.find(a=>a.kind==='Bluebird').id,
+    w=>w.actors.find(a=>a.kind==='Rabbit').group='monster',
+    w=>w.actors.find(a=>a.kind==='Rabbit').kind='Nightwing'
+  ]){
+    const w=structuredClone(original);
+    damage(w);
+    const file=backup.write(w,{});
+    assert.throws(()=>sim.restore(w),/Invalid/,String(damage));
+    assert.throws(()=>backup.read(file,sim),/Invalid/,String(damage));
+  }
+  // A visitor's chosen name can coincide with a creature's species.
+  sim.joinVillage(original,'Nightwing');
+  assert.equal(backup.read(backup.write(original,{}),sim).world.actors.at(-1).group,'person');
+});
+
+test('damaged effects and individual rockets can be dropped without cancelling a celebration',()=>{
+  const w=sim.create(91);
+  w.clockOffset=((99*24-8)*3600)-40;
+  sim.tick(w);
+  const [first,second,third,...remaining]=w.festival.shots;
+  delete first.color;delete second.launch;delete third.seed;
+  const spark={type:'spark',t:w.tick,x:0,y:0};
+  w.fx=[{...spark,y:undefined},{...spark,type:'ember',end:45},spark];
+  const {world}=backup.read(backup.write(w,{}),sim);
+  assert.deepEqual(world.fx,[spark]);
+  assert.deepEqual(world.festival.shots,remaining);
+  assert.equal(world.festival.end,w.festival.end);
+  assert.equal(world.tick,w.tick);
+  assert.equal(world.seed,w.seed);
+});

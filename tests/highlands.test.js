@@ -15,7 +15,12 @@ function canvas(){
     save(){stack.push([this.globalAlpha,this.imageSmoothingEnabled])},
     restore(){[this.globalAlpha,this.imageSmoothingEnabled]=stack.pop()},
     scale(){},rotate(angle){rotations.push(angle)},translate(){},setTransform(){},clearRect(){},
-    getTransform:()=>({a:1}),createLinearGradient:gradient,createRadialGradient:gradient,
+    getTransform:()=>({a:1}),createLinearGradient:gradient,
+    createRadialGradient(...args){
+      // Browsers throw on non-finite coordinates or negative radii.
+      assert.ok(args.every(Number.isFinite)&&args[2]>=0&&args[5]>=0);
+      return gradient();
+    },
     fills:0,
     fillRect(x,y){
       this.fills++;
@@ -422,6 +427,40 @@ test('an undiscovered visitor keeps their appearance after reload and other char
   const next=Glenmoss.joinVillage(saved,'Finch');
   Object.assign(next,{x:100,life:9});
   assert.ok(signs(saved,1).hurt);
+});
+
+test('a bad sprite, door or glow cannot interrupt a live frame or portrait',()=>{
+  const w=Glenmoss.create(14);
+  w.clockOffset=15*3600;
+  const [adult,child,healthy,rabbit]=w.actors;
+  delete adult.style;
+  child.age=9;child.look=99;
+  healthy.life=9;
+  rabbit.kind='Nightwing';
+  const badMonster={...rabbit,kind:'Rabbit',group:'monster',id:w.next++};
+  w.actors.push(badMonster);
+  w.family.bodies.push({agent:true,x:0,age:25,style:5,dir:1});
+  delete w.houses[0].x;
+  delete w.lighting.posts[2].y;
+  w.fx=[{type:'spark',t:0,x:0}];
+  for(const a of [adult,child,rabbit,badMonster])paint.portrait(canvas(),a);
+  paint.render(canvas(),w,.1,0,new Map());
+  assert.ok(signs(w,.1).hurt);
+});
+
+test('a bad rocket cannot hide the people beneath the fireworks, with flashes on or off',()=>{
+  const w=Glenmoss.create(15);
+  w.clockOffset=(99*24-8)*3600-40;
+  Glenmoss.tick(w);
+  w.actors[0].life=9;
+  const first=w.festival.shots[0],t=first.burst*Glenmoss.step+.1;
+  for(const key of ['color','launch','seed']){
+    w.festival.shots[0]={...first,[key]:undefined};
+    paint.render(canvas(),w,t,0,undefined,false);
+    assert.ok(signs(w,t).hurt);
+  }
+  delete w.festival.shots;
+  assert.ok(signs(w,t).hurt);
 });
 
 test('the same chimney drifts downwind, with a different rhythm for each cottage',()=>{

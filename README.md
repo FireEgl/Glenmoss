@@ -129,6 +129,8 @@ Existing worlds retain their terrain, day, stocks, journal and construction. Vil
 
 The file stays on your device. These controls are available in the standalone and public editions. The shared Node.js edition uses its own `valley.json` file.
 
+Glenmoss checks permanent records before loading a world. If an import fails, your current world stays in place. If the browser cannot open its autosave, Settings opens over a paused temporary village. That village never saves. Choose **Restore previous world** if available, or **Import world** to load a backup. On Node.js, a failed check stops startup and reports the problem in the terminal. The server leaves the file untouched.
+
 ## Watch the valley
 
 | Control | What it does |

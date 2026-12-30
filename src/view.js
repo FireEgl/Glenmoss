@@ -101,18 +101,37 @@
       const legacy=JSON.parse(localStorage.getItem('mossvale.'+k));
       if(legacy!==null&&k==='settings')store(k,legacy);
       return legacy??f;
-    }catch{return f}
+    }catch(err){
+      if(k==='world'&&err instanceof SyntaxError)throw err;
+      return f;
+    }
   }
   function store(k,v){try{localStorage.setItem('glenmoss.'+k,JSON.stringify(v));return true}catch{return false}}
   const connected=!!document.body.dataset.connected;
-  let popout=null,reloading=false;
+  let popout=null,reloading=false,recovering=false;
+  function localWorld(fallback){
+    try{
+      const data=saved('world',null);
+      if(data===null)return fallback??Glenmoss.create();
+      if(data.version===1)store('world.v1',data);
+      const loaded=Glenmoss.restore(data);
+      store('world',loaded);
+      return loaded;
+    }catch(err){
+      // Leave the unreadable save and the previous backup available for recovery.
+      console.error('Could not open the saved world',err);
+      recovering=true;
+      $('#loadWarning').hidden=$('#options').hidden=false;
+      $('#settings').setAttribute('aria-expanded','true');
+      $('#exportWorld').disabled=true;
+      $('#pop').hidden=true;
+      const temporary=fallback??Glenmoss.create();
+      temporary.paused=true;
+      return temporary;
+    }
+  }
   // The placeholder before the first server snapshot must also omit founders.
-  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):saved('world',null);
-  if(w?.version===1)store('world.v1',w);
-  if(w){
-    w=Glenmoss.restore(w);
-    if(!connected)store('world',w);
-  }else w=Glenmoss.create();
+  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):localWorld();
   const viewSettings=saved('settings',{});
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
   let cam=0,target=0,roamClock=0,trackingStorm=null,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
@@ -153,7 +172,7 @@
     resize();
   }
   function saveCamera(){
-    if(!cameraReady||popout||reloading)return;
+    if(!cameraReady||popout||reloading||recovering)return;
     // Keep the visible center and depth in world units, independent of the
     // display's pixel density. A temporary mine view has its own magnification.
     const c={x:cam,pan:fitted()?0:Math.max(0,viewHeight*.741-baseline)};
@@ -197,7 +216,7 @@
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,delay);
   }
   function persist(){
-    if(!connected&&!popout&&!reloading&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
+    if(!connected&&!popout&&!reloading&&!recovering&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
   }
   const scoreboard=$('#scoreboard'),scores=$('#scores');
   $('#toggleScores').onclick=e=>{
@@ -535,14 +554,19 @@
     function restoreBackup(text){
       const backup=GlenmossBackup.read(text,Glenmoss);
       const day=Glenmoss.day(backup.world);
-      if(!confirm('Load Day '+day+' and its settings in this browser? Your current world will be kept as the previous world.'))return;
+      const message=recovering?'This will replace the unreadable save.':'Your current world will be kept as the previous world.';
+      if(!confirm('Load Day '+day+' and its settings in this browser? '+message))return;
       saveCamera();
-      const previous=GlenmossBackup.write(w,viewSettings);
       try{
-        localStorage.setItem('glenmoss.previous',previous);
+        if(!recovering)localStorage.setItem('glenmoss.previous',GlenmossBackup.write(w,viewSettings));
+        const original=localStorage.getItem('glenmoss.world');
         localStorage.setItem('glenmoss.world',JSON.stringify(backup.world));
         try{localStorage.setItem('glenmoss.settings',JSON.stringify(backup.settings))}
-        catch(err){store('world',w);throw err}
+        catch(err){
+          if(original===null)localStorage.removeItem('glenmoss.world');
+          else localStorage.setItem('glenmoss.world',original);
+          throw err;
+        }
       }catch{
         note('Unable to save. Check available browser storage.',5000);
         return;
@@ -1421,7 +1445,7 @@
     requestAnimationFrame(loop);
     if(popout){
       if(!popout.closed)return;
-      w=saved('world',null)||w;
+      w=localWorld(w);
       popout=null;document.body.inert=false;
       dirty=true;last=lastDraw=now;$('#notice').hidden=true;update();
     }

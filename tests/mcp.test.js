@@ -256,6 +256,22 @@ test('only live logins run a visitors-only server, including at 10× and after a
   assert.equal(start.clock.paused,false);
 });
 
+test('the visitor server refuses a broken save before listening or writing to disk',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-visitors-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const save=path.join(dir,'valley-visitors.json'),w=v.create(14,{visitorsOnly:true});
+  delete w.houses[0].x;
+  const original=JSON.stringify(w);
+  fs.writeFileSync(save,original);
+  const result=spawnSync(process.execPath,[require.resolve('../server'),'--visitors-only'],{
+    env:{...process.env,GLENMOSS_SAVE:save,HOST:'127.0.0.1',PORT:'0'},encoding:'utf8',timeout:5000
+  });
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/Invalid cottage position/);
+  assert.doesNotMatch(result.stdout,/Glenmoss is ready/);
+  assert.equal(fs.readFileSync(save,'utf8'),original);
+});
+
 test('visitors-only startup cannot overwrite a regular village or bypass loopback restrictions',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-visitors-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

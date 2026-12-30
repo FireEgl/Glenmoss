@@ -22,7 +22,7 @@ const Glenmoss = (() => {
   const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {weatherName,weatherBlend,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
-    seasonalHarvest,transitionSeason,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
+    seasonalHarvest,transitionSeason,validFirework,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {dutyTasks,workClaim,claimText,reviewVisitorOrders,selectDuty,resources}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
   const {worker}=typeof module!=='undefined'?require('./behavior'):GlenmossBehavior;
 
@@ -131,8 +131,50 @@ const Glenmoss = (() => {
     delete a.projectId;delete a.rescueFor;delete a.fireTarget;delete a.doused;
     delete a.ticket;delete a.conflict;
   }
-  function restore(w,now){
+  // Check permanent records before any migration can modify the loaded world.
+  // Disk saves, local storage and portable backups share these checks.
+  const onMap=x=>Number.isFinite(x)&&Math.abs(x)<=2048;
+  const validOutfit=n=>Number.isInteger(n)&&n>=0&&n<8;
+  const validPoint=p=>onMap(p?.x)&&onMap(p.y);
+  function validateSave(w){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    for(const a of w.actors){
+      if(!Number.isSafeInteger(a?.id)||!onMap(a.x)||typeof a.kind!=='string')throw Error('Invalid actor');
+      if(a.group==='person'){
+        // Version one had twelve uniforms. Its population migration retires the extras.
+        if(w.version===2&&(!validOutfit(a.style)||a.look!==undefined&&!validOutfit(a.look)))
+          throw Error('Invalid villager outfit');
+      }else{
+        const kinds=a.group==='animal'?animals:a.group==='monster'?monsters:null;
+        if(!kinds?.includes(a.kind))throw Error('Invalid creature group or species');
+      }
+    }
+    for(const b of w.family?.bodies??[]){
+      if(!onMap(b?.x)||typeof b.name!=='string'||![-1,1].includes(b.dir)||!validOutfit(b.style)||!validOutfit(b.look))
+        throw Error('Invalid outdoor death record');
+    }
+    if(!Array.isArray(w.houses))throw Error('Invalid cottage list');
+    for(const h of w.houses){
+      if(!onMap(h?.x))throw Error('Invalid cottage position');
+      if(h.lantern&&!validPoint(h.lantern))throw Error('Invalid porch lantern position');
+    }
+    if(w.lighting&&(!Array.isArray(w.lighting.posts)||!w.lighting.posts.every(validPoint)))
+      throw Error('Invalid lantern post position');
+  }
+  function restoreEffects(w){
+    // Transient effects can be discarded independently, without rerolling a show.
+    w.fx=(w.fx??[]).filter(f=>validPoint(f)&&Number.isFinite(f.t)&&
+      (f.type!=='ember'&&f.type!=='bucket'||onMap(f.end)&&onMap(f.top)));
+    const show=w.festival;
+    if(show){
+      if(!Array.isArray(show.sites)||!show.sites.length||!show.sites.every(s=>onMap(s?.x))||
+         !onMap(show.x)||!Array.isArray(show.shots))delete w.festival;
+      else show.shots=show.shots.filter(validFirework);
+    }
+  }
+  function restore(w,now){
+    validateSave(w);
+    restoreEffects(w);
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
     w.skySeed??=w.seed;
@@ -292,7 +334,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
     tickListeners.get(w)?.forEach(listener=>listener());
   }
-  return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
+  return {validateSave,validFirework,footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     aiming,weatherName,weatherBlend,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};

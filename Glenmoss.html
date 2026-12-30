@@ -581,6 +581,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </div>
   <section class="panel surface" id="options" hidden>
     <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
+    <p id="loadWarning" role="alert" hidden>Glenmoss couldn’t open your saved world. This temporary village won’t overwrite it. Import a backup to resume.</p>
     <div id="transfer" role="group" aria-label="World backup" hidden>
       <button id="exportWorld" data-icon="download">Export world</button>
       <button id="importWorld" data-icon="upload">Import world</button>
@@ -643,7 +644,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.68.1</footer>
+    <footer id="version">Glenmoss v1.68.2</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -4563,6 +4564,12 @@ const GlenmossEnvironment = (() => {
     const x=Math.round((sites[0].x+sites[sites.length-1].x)/2);
     return {number,sites,x,shots:[]};
   }
+  const fireworkColors=6;
+  function validFirework(s){
+    return Number.isFinite(s?.x)&&Number.isFinite(s.cx)&&Number.isFinite(s.cy)&&
+      Number.isSafeInteger(s.launch)&&Number.isSafeInteger(s.burst)&&s.burst>s.launch&&
+      Number.isFinite(s.seed)&&Number.isInteger(s.color)&&s.color>=0&&s.color<fireworkColors;
+  }
   function planFireworks(w,t,number){
     const {sites,x}=w.festival?.number===number?w.festival:placeRacks(w,number);
     const shots=[],rng={seed:(w.seed^Math.imul(number,0x9e3779b9))>>>0};
@@ -4574,7 +4581,7 @@ const GlenmossEnvironment = (() => {
       const launch=t+delay,burst=launch+(side?12:15);
       const cx=clamp(x+side*94+Math.round(rand(rng)*26-13),site.x-126,site.x+126);
       shots.push({launch,burst,x:site.x,cx,cy:-(side?113:138)-Math.floor(rand(rng)*14),
-        color:(i+number/100-1)%6,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
+        color:(i+number/100-1)%fireworkColors,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
     }
     w.festival={t,number,sites,shots,x,end:shots.at(-1).burst+29};
   }
@@ -4759,7 +4766,7 @@ const GlenmossEnvironment = (() => {
   }
 
   return {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
-    seasonalHarvest,transitionSeason,fireworks,celebrate,nature,transitionLight};
+    seasonalHarvest,transitionSeason,validFirework,fireworks,celebrate,nature,transitionLight};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossEnvironment;
 
@@ -5456,7 +5463,7 @@ const Glenmoss = (() => {
   const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {weatherName,weatherBlend,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
-    seasonalHarvest,transitionSeason,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
+    seasonalHarvest,transitionSeason,validFirework,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
   const {dutyTasks,workClaim,claimText,reviewVisitorOrders,selectDuty,resources}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
   const {worker}=typeof module!=='undefined'?require('./behavior'):GlenmossBehavior;
 
@@ -5565,8 +5572,50 @@ const Glenmoss = (() => {
     delete a.projectId;delete a.rescueFor;delete a.fireTarget;delete a.doused;
     delete a.ticket;delete a.conflict;
   }
-  function restore(w,now){
+  // Check permanent records before any migration can modify the loaded world.
+  // Disk saves, local storage and portable backups share these checks.
+  const onMap=x=>Number.isFinite(x)&&Math.abs(x)<=2048;
+  const validOutfit=n=>Number.isInteger(n)&&n>=0&&n<8;
+  const validPoint=p=>onMap(p?.x)&&onMap(p.y);
+  function validateSave(w){
     if(!w||!Array.isArray(w.actors)||![1,2].includes(w.version))throw Error('Unrecognized save file');
+    for(const a of w.actors){
+      if(!Number.isSafeInteger(a?.id)||!onMap(a.x)||typeof a.kind!=='string')throw Error('Invalid actor');
+      if(a.group==='person'){
+        // Version one had twelve uniforms. Its population migration retires the extras.
+        if(w.version===2&&(!validOutfit(a.style)||a.look!==undefined&&!validOutfit(a.look)))
+          throw Error('Invalid villager outfit');
+      }else{
+        const kinds=a.group==='animal'?animals:a.group==='monster'?monsters:null;
+        if(!kinds?.includes(a.kind))throw Error('Invalid creature group or species');
+      }
+    }
+    for(const b of w.family?.bodies??[]){
+      if(!onMap(b?.x)||typeof b.name!=='string'||![-1,1].includes(b.dir)||!validOutfit(b.style)||!validOutfit(b.look))
+        throw Error('Invalid outdoor death record');
+    }
+    if(!Array.isArray(w.houses))throw Error('Invalid cottage list');
+    for(const h of w.houses){
+      if(!onMap(h?.x))throw Error('Invalid cottage position');
+      if(h.lantern&&!validPoint(h.lantern))throw Error('Invalid porch lantern position');
+    }
+    if(w.lighting&&(!Array.isArray(w.lighting.posts)||!w.lighting.posts.every(validPoint)))
+      throw Error('Invalid lantern post position');
+  }
+  function restoreEffects(w){
+    // Transient effects can be discarded independently, without rerolling a show.
+    w.fx=(w.fx??[]).filter(f=>validPoint(f)&&Number.isFinite(f.t)&&
+      (f.type!=='ember'&&f.type!=='bucket'||onMap(f.end)&&onMap(f.top)));
+    const show=w.festival;
+    if(show){
+      if(!Array.isArray(show.sites)||!show.sites.length||!show.sites.every(s=>onMap(s?.x))||
+         !onMap(show.x)||!Array.isArray(show.shots))delete w.festival;
+      else show.shots=show.shots.filter(validFirework);
+    }
+  }
+  function restore(w,now){
+    validateSave(w);
+    restoreEffects(w);
     if(w.visitorsOnly)setPaused(w);
     renameVillage(w);
     w.skySeed??=w.seed;
@@ -5726,7 +5775,7 @@ const Glenmoss = (() => {
     w.fx=w.fx.filter(f=>w.tick-f.t<19);
     tickListeners.get(w)?.forEach(listener=>listener());
   }
-  return {footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
+  return {validateSave,validFirework,footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,minNap,lanternReduction,reachableLamp,
     aiming,weatherName,weatherBlend,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
     aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
@@ -5917,17 +5966,11 @@ const GlenmossBackup=(()=>{
     for(const {windfall:f} of w.trees)if(f!==undefined){
       if(!Number.isInteger(f?.slot)||!bounded(f.slot,0,5)||!Number.isSafeInteger(f.tick)||!bounded(f.tick,0,w.tick))invalid();
     }
-    for(const b of w.family.bodies??[]){
-      if(!bounded(b.x,-2048,2048)||typeof b.name!=='string'||![-1,1].includes(b.dir)||
-         !Number.isInteger(b.style)||!bounded(b.style,0,7)||!Number.isInteger(b.look)||!bounded(b.look,0,7))invalid();
-    }
     if(!bounded(w.mine.depth,0,512)||w.mine.drives.some(d=>!bounded(d.dug,0,512))||
        w.houses.length!==6||w.houses.some(h=>!bounded(h.build,0,10)||!bounded(h.health,0,100))||
        w.trees.some(t=>!bounded(t.size,0,2)||t.grewFrom!==undefined&&!bounded(t.grewFrom,0,1)))invalid();
     for(const a of w.actors){
       if(a.morningDelay!==undefined&&!bounded(a.morningDelay,0,180))invalid();
-      if(!bounded(a.x,-2048,2048)||typeof a.kind!=='string'||!['person','animal','monster'].includes(a.group))invalid();
-      if(a.group!=='person'&&!Object.hasOwn(simulation.species,a.kind))invalid();
       if(a.ration!==undefined&&typeof a.ration!=='boolean')invalid();
     }
     const world=simulation.restore(w);
@@ -6338,6 +6381,7 @@ function drawMonsters({sprite,rect,dot,oval,line,glow}){
     'Marsh wisp':spirit,'Thorn imp':thorn,'Dire wolf':wolf,'Hollow shade':shade};
   const heights=Glenmoss.monsterHeights;
   function paint(a,t,swing,steps){
+    if(!Object.hasOwn(artists,a.kind))return;
     const stride=a.move?sin(steps*Math.PI):0;
     const phase=t+(a.id||0)*.13;
     const tint=a.kind==='Marsh wisp'?'#48e0ed51':'#913dad4d';
@@ -6392,6 +6436,8 @@ const Paint=(()=>{
     }
   }
   function glow(x,y,r,c){
+    // A missing lamp position or malformed particle must not abort the frame.
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r)||r<=0)return;
     const g=ctx.createRadialGradient(x,y,0,x,y,r);
     g.addColorStop(0,c);g.addColorStop(1,c.slice(0,7)+'00');
     rect(x-r,y-r,r*2,r*2,g);
@@ -7763,6 +7809,7 @@ const Paint=(()=>{
   ];
   const visitorLooks=new Map();
   function visitorLook(name){
+    if(typeof name!=='string')return null;
     if(visitorLooks.has(name))return visitorLooks.get(name);
     let state=2166136261;
     for(const ch of name.normalize('NFC').trim().replace(/ +/g,' ').toLowerCase()){
@@ -7780,8 +7827,9 @@ const Paint=(()=>{
     visitorLooks.set(name,look);
     return look;
   }
+  const outfit=i=>Number.isInteger(i)&&outfits[i]||outfits[0];
   function youngster(a,t,steps){
-    const [hair,shine]=outfits[a.look??0];
+    const [hair,shine]=outfit(a.look);
     const baby=a.age<2;
     const bob=a.move?R(Math.abs(S(steps*PI))):0;
     const pal={'#':ink,H:shine,h:hair,s:'#d57949',S:'#ffc37e',w:'#fff1c9',a:a.style===6?'#aa485c':'#278590',A:a.style===6?'#f79786':'#99d7b3'};
@@ -7988,8 +8036,8 @@ const Paint=(()=>{
     if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
     const visitor=a.agent?visitorLook(a.kind??a.name):null;
-    const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
-    const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfits[a.look??k];
+    const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfit(k);
+    const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfit(a.look??k);
     const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
@@ -8316,7 +8364,9 @@ const Paint=(()=>{
       for(let i of [-1,1])oval(i*1.6,-2,1,1.3+S(t*22)*.94,k==='Bee'?'#ffffd5':c);
       return;
     }
-    const s=critters[k],x=-F(s[0].length/2),y=-s.length;
+    const s=critters[k];
+    if(!Array.isArray(s))return;
+    const x=-F(s[0].length/2),y=-s.length;
     if(k==='Deer'){
       // Opposite diagonal pairs support the body as each hoof lifts.
       for(const far of [1,0])for(const end of [-1,1]){
@@ -8808,7 +8858,8 @@ const Paint=(()=>{
       spill(l.x,l.y+8,29,24,warmLight,.23);
       spill(l.x,l.y+20,31,9,warmLight,.22);
     }
-    if(w.festival&&flash)for(const s of w.festival.shots){
+    if(flash&&Array.isArray(w.festival?.shots))for(const s of w.festival.shots){
+      if(!Glenmoss.validFirework(s))continue;
       const age=t-s.burst*Glenmoss.step;
       if(age<0||age>1.6)continue;
       const power=Math.min(1,age*9)*(1-age/1.6)**2;
@@ -8938,9 +8989,11 @@ const Paint=(()=>{
     ctx.restore();
   }
   function fireworks(show,t,flash){
+    if(!Array.isArray(show.sites)||!Array.isArray(show.shots))return;
     ctx.save();
     for(const site of show.sites){
-      const x=site.x,y=G(x),next=show.shots.find(s=>s.x===x&&s.launch*Glenmoss.step>t);
+      if(!Number.isFinite(site?.x))continue;
+      const x=site.x,y=G(x),next=show.shots.find(s=>s?.x===x&&s.launch*Glenmoss.step>t);
       rect(x-6,y-5,13,6,ink);rect(x-5,y-4,11,4,wood[2]);
       rect(x-5,y-4,11,1,wood[4]);
       if(!next)continue;
@@ -8952,6 +9005,7 @@ const Paint=(()=>{
       }
     }
     for(const s of show.shots){
+      if(!Glenmoss.validFirework(s))continue;
       const age=t-s.launch*Glenmoss.step,duration=(s.burst-s.launch)*Glenmoss.step;
       if(age<0||age>duration+2.8)continue;
       const base=G(s.x)-10;
@@ -9042,7 +9096,7 @@ const Paint=(()=>{
     if(left<56&&right>-24)bridge(t);
     const homes=[];
     for(const h of w.houses){
-      if(h.x<left-85||h.x>right+85)continue;
+      if(!Number.isFinite(h.x)||h.x<left-85||h.x>right+85)continue;
       if(!h.build){
         if(h.burnedAt!==undefined){
           ruins(h,t);
@@ -10337,18 +10391,37 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       const legacy=JSON.parse(localStorage.getItem('mossvale.'+k));
       if(legacy!==null&&k==='settings')store(k,legacy);
       return legacy??f;
-    }catch{return f}
+    }catch(err){
+      if(k==='world'&&err instanceof SyntaxError)throw err;
+      return f;
+    }
   }
   function store(k,v){try{localStorage.setItem('glenmoss.'+k,JSON.stringify(v));return true}catch{return false}}
   const connected=!!document.body.dataset.connected;
-  let popout=null,reloading=false;
+  let popout=null,reloading=false,recovering=false;
+  function localWorld(fallback){
+    try{
+      const data=saved('world',null);
+      if(data===null)return fallback??Glenmoss.create();
+      if(data.version===1)store('world.v1',data);
+      const loaded=Glenmoss.restore(data);
+      store('world',loaded);
+      return loaded;
+    }catch(err){
+      // Leave the unreadable save and the previous backup available for recovery.
+      console.error('Could not open the saved world',err);
+      recovering=true;
+      $('#loadWarning').hidden=$('#options').hidden=false;
+      $('#settings').setAttribute('aria-expanded','true');
+      $('#exportWorld').disabled=true;
+      $('#pop').hidden=true;
+      const temporary=fallback??Glenmoss.create();
+      temporary.paused=true;
+      return temporary;
+    }
+  }
   // The placeholder before the first server snapshot must also omit founders.
-  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):saved('world',null);
-  if(w?.version===1)store('world.v1',w);
-  if(w){
-    w=Glenmoss.restore(w);
-    if(!connected)store('world',w);
-  }else w=Glenmoss.create();
+  let w=connected?Glenmoss.create(undefined,{visitorsOnly:document.body.hasAttribute('data-visitors-only')}):localWorld();
   const viewSettings=saved('settings',{});
   let zoom=GlenmossBackup.validZoom(viewSettings.zoom)?viewSettings.zoom:1;
   let cam=0,target=0,roamClock=0,trackingStorm=null,following=null,drag=null,tab='Events',t=0,noticeTimer,dirty=true;
@@ -10389,7 +10462,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     resize();
   }
   function saveCamera(){
-    if(!cameraReady||popout||reloading)return;
+    if(!cameraReady||popout||reloading||recovering)return;
     // Keep the visible center and depth in world units, independent of the
     // display's pixel density. A temporary mine view has its own magnification.
     const c={x:cam,pan:fitted()?0:Math.max(0,viewHeight*.741-baseline)};
@@ -10433,7 +10506,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#notice').hidden=true,delay);
   }
   function persist(){
-    if(!connected&&!popout&&!reloading&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
+    if(!connected&&!popout&&!reloading&&!recovering&&!store('world',w)&&!hasError){note('Browser storage unavailable. This session will not be saved.');hasError=true}
   }
   const scoreboard=$('#scoreboard'),scores=$('#scores');
   $('#toggleScores').onclick=e=>{
@@ -10771,14 +10844,19 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     function restoreBackup(text){
       const backup=GlenmossBackup.read(text,Glenmoss);
       const day=Glenmoss.day(backup.world);
-      if(!confirm('Load Day '+day+' and its settings in this browser? Your current world will be kept as the previous world.'))return;
+      const message=recovering?'This will replace the unreadable save.':'Your current world will be kept as the previous world.';
+      if(!confirm('Load Day '+day+' and its settings in this browser? '+message))return;
       saveCamera();
-      const previous=GlenmossBackup.write(w,viewSettings);
       try{
-        localStorage.setItem('glenmoss.previous',previous);
+        if(!recovering)localStorage.setItem('glenmoss.previous',GlenmossBackup.write(w,viewSettings));
+        const original=localStorage.getItem('glenmoss.world');
         localStorage.setItem('glenmoss.world',JSON.stringify(backup.world));
         try{localStorage.setItem('glenmoss.settings',JSON.stringify(backup.settings))}
-        catch(err){store('world',w);throw err}
+        catch(err){
+          if(original===null)localStorage.removeItem('glenmoss.world');
+          else localStorage.setItem('glenmoss.world',original);
+          throw err;
+        }
       }catch{
         note('Unable to save. Check available browser storage.',5000);
         return;
@@ -11657,7 +11735,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     requestAnimationFrame(loop);
     if(popout){
       if(!popout.closed)return;
-      w=saved('world',null)||w;
+      w=localWorld(w);
       popout=null;document.body.inert=false;
       dirty=true;last=lastDraw=now;$('#notice').hidden=true;update();
     }

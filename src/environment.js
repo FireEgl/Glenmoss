@@ -196,6 +196,12 @@ const GlenmossEnvironment = (() => {
     const x=Math.round((sites[0].x+sites[sites.length-1].x)/2);
     return {number,sites,x,shots:[]};
   }
+  const fireworkColors=6;
+  function validFirework(s){
+    return Number.isFinite(s?.x)&&Number.isFinite(s.cx)&&Number.isFinite(s.cy)&&
+      Number.isSafeInteger(s.launch)&&Number.isSafeInteger(s.burst)&&s.burst>s.launch&&
+      Number.isFinite(s.seed)&&Number.isInteger(s.color)&&s.color>=0&&s.color<fireworkColors;
+  }
   function planFireworks(w,t,number){
     const {sites,x}=w.festival?.number===number?w.festival:placeRacks(w,number);
     const shots=[],rng={seed:(w.seed^Math.imul(number,0x9e3779b9))>>>0};
@@ -207,7 +213,7 @@ const GlenmossEnvironment = (() => {
       const launch=t+delay,burst=launch+(side?12:15);
       const cx=clamp(x+side*94+Math.round(rand(rng)*26-13),site.x-126,site.x+126);
       shots.push({launch,burst,x:site.x,cx,cy:-(side?113:138)-Math.floor(rand(rng)*14),
-        color:(i+number/100-1)%6,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
+        color:(i+number/100-1)%fireworkColors,pattern:i%3,seed:Math.floor(rand(rng)*1000)});
     }
     w.festival={t,number,sites,shots,x,end:shots.at(-1).burst+29};
   }
@@ -392,6 +398,6 @@ const GlenmossEnvironment = (() => {
   }
 
   return {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
-    seasonalHarvest,transitionSeason,fireworks,celebrate,nature,transitionLight};
+    seasonalHarvest,transitionSeason,validFirework,fireworks,celebrate,nature,transitionLight};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossEnvironment;

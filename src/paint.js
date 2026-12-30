@@ -41,6 +41,8 @@ const Paint=(()=>{
     }
   }
   function glow(x,y,r,c){
+    // A missing lamp position or malformed particle must not abort the frame.
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(r)||r<=0)return;
     const g=ctx.createRadialGradient(x,y,0,x,y,r);
     g.addColorStop(0,c);g.addColorStop(1,c.slice(0,7)+'00');
     rect(x-r,y-r,r*2,r*2,g);
@@ -1412,6 +1414,7 @@ const Paint=(()=>{
   ];
   const visitorLooks=new Map();
   function visitorLook(name){
+    if(typeof name!=='string')return null;
     if(visitorLooks.has(name))return visitorLooks.get(name);
     let state=2166136261;
     for(const ch of name.normalize('NFC').trim().replace(/ +/g,' ').toLowerCase()){
@@ -1429,8 +1432,9 @@ const Paint=(()=>{
     visitorLooks.set(name,look);
     return look;
   }
+  const outfit=i=>Number.isInteger(i)&&outfits[i]||outfits[0];
   function youngster(a,t,steps){
-    const [hair,shine]=outfits[a.look??0];
+    const [hair,shine]=outfit(a.look);
     const baby=a.age<2;
     const bob=a.move?R(Math.abs(S(steps*PI))):0;
     const pal={'#':ink,H:shine,h:hair,s:'#d57949',S:'#ffc37e',w:'#fff1c9',a:a.style===6?'#aa485c':'#278590',A:a.style===6?'#f79786':'#99d7b3'};
@@ -1637,8 +1641,8 @@ const Paint=(()=>{
     if(a.age<13)return youngster(a,t,steps);
     if(a.age<18)ctx.scale(.88,.88);
     const visitor=a.agent?visitorLook(a.kind??a.name):null;
-    const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfits[k];
-    const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfits[a.look??k];
+    const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfit(k);
+    const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfit(a.look??k);
     const scared=!!a.fear&&!a.inside,run=running(a);
     const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
@@ -1965,7 +1969,9 @@ const Paint=(()=>{
       for(let i of [-1,1])oval(i*1.6,-2,1,1.3+S(t*22)*.94,k==='Bee'?'#ffffd5':c);
       return;
     }
-    const s=critters[k],x=-F(s[0].length/2),y=-s.length;
+    const s=critters[k];
+    if(!Array.isArray(s))return;
+    const x=-F(s[0].length/2),y=-s.length;
     if(k==='Deer'){
       // Opposite diagonal pairs support the body as each hoof lifts.
       for(const far of [1,0])for(const end of [-1,1]){
@@ -2457,7 +2463,8 @@ const Paint=(()=>{
       spill(l.x,l.y+8,29,24,warmLight,.23);
       spill(l.x,l.y+20,31,9,warmLight,.22);
     }
-    if(w.festival&&flash)for(const s of w.festival.shots){
+    if(flash&&Array.isArray(w.festival?.shots))for(const s of w.festival.shots){
+      if(!Glenmoss.validFirework(s))continue;
       const age=t-s.burst*Glenmoss.step;
       if(age<0||age>1.6)continue;
       const power=Math.min(1,age*9)*(1-age/1.6)**2;
@@ -2587,9 +2594,11 @@ const Paint=(()=>{
     ctx.restore();
   }
   function fireworks(show,t,flash){
+    if(!Array.isArray(show.sites)||!Array.isArray(show.shots))return;
     ctx.save();
     for(const site of show.sites){
-      const x=site.x,y=G(x),next=show.shots.find(s=>s.x===x&&s.launch*Glenmoss.step>t);
+      if(!Number.isFinite(site?.x))continue;
+      const x=site.x,y=G(x),next=show.shots.find(s=>s?.x===x&&s.launch*Glenmoss.step>t);
       rect(x-6,y-5,13,6,ink);rect(x-5,y-4,11,4,wood[2]);
       rect(x-5,y-4,11,1,wood[4]);
       if(!next)continue;
@@ -2601,6 +2610,7 @@ const Paint=(()=>{
       }
     }
     for(const s of show.shots){
+      if(!Glenmoss.validFirework(s))continue;
       const age=t-s.launch*Glenmoss.step,duration=(s.burst-s.launch)*Glenmoss.step;
       if(age<0||age>duration+2.8)continue;
       const base=G(s.x)-10;
@@ -2691,7 +2701,7 @@ const Paint=(()=>{
     if(left<56&&right>-24)bridge(t);
     const homes=[];
     for(const h of w.houses){
-      if(h.x<left-85||h.x>right+85)continue;
+      if(!Number.isFinite(h.x)||h.x<left-85||h.x>right+85)continue;
       if(!h.build){
         if(h.burnedAt!==undefined){
           ruins(h,t);
