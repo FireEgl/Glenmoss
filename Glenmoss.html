@@ -645,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.70.1</footer>
+    <footer id="version">Glenmoss v1.71.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -3621,28 +3621,37 @@ const GlenmossWeather=(()=>{
   }
   // The warning travels ahead of the funnel. Let the trailing debris
   // pass before someone steps out of a cottage or climbs out of the mine.
-  function approachingTornado(w,x,range=Infinity){
+  function approachingTornado(w,x,range=Infinity,behind=32){
     const storm=w.tornado||w.tornadoWarning;
     if(!storm)return;
     // A negative age puts the front beyond the edge for route planning.
     // This gives runners the full warning period to reach a door.
     const {dir}=storm,front=frontAt(storm,w.tick-storm.start);
     const ahead=(x-front)*dir;
-    if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
+    if(ahead>=-behind&&ahead<=range)return {...wind,x:front,dir};
   }
   function strikeActors(w,x,power){
-    // Keep the contact list on the storm itself. A runner may stay in
-    // the funnel for several ticks, even across a save and reload.
+    // People take one hit per pass. Animals take smaller hits for as
+    // long as the grounded funnel overlaps them, even across a reload.
     const hits=w.tornado.hits??=[];
     for(const a of w.actors){
       if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
       if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
       if(a.kind==='Trout'&&a.alt<0)continue;
+      if(a.group==='animal'){
+        const tumble=a.tumble??={nextHit:w.tick};
+        tumble.last=w.tick;
+        if(w.tick>=tumble.nextHit){
+          damage(w,a,1,wind);
+          tumble.nextHit=w.tick+(power>80?2:power>40?3:4);
+        }
+        continue;
+      }
       // Check doors after the roof impact. A breach can expose people
       // on this very tick, but the walls absorb part of the blow.
       if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
       hits.push(a.id);
-      const hit=Math.ceil(power/(a.group==='animal'||a.inside?40:20));
+      const hit=Math.ceil(power/(a.inside?40:20));
       damage(w,a,hit,wind);
       if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
     }
@@ -3910,8 +3919,9 @@ if(typeof module!=='undefined')module.exports=GlenmossMining;
 <script>
 /* Animal behavior, roosts and quiet places shared with villagers. */
 const GlenmossWildlife = (() => {
-  const {hour,edge,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
+  const {hour,edge,entry,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
     species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,releaseTask,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {damage}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
@@ -4037,17 +4047,22 @@ const GlenmossWildlife = (() => {
     return nearest(w.actors,a.x,p=>p.group==='person'&&!p.dead&&!p.down&&!p.camping&&
       !p.inside&&!p.hidden&&!p.depth,radius);
   }
+  function escapeTarget(a,foe){
+    const distance=foe.group==='person'?shy[a.kind]*2:sprint[a.kind];
+    let dir=Math.sign(a.x-foe.x)||foe.dir||1;
+    // If boxed in at the boundary, make one break toward open country.
+    if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
+    const x=clamp(a.x+dir*distance,-edge,edge);
+    if(a.kind==='Frog'&&a.travel===undefined)return frogBank(a,x);
+    return a.kind==='Trout'?clamp(x,-9,41):x;
+  }
   function flee(w,a,foe,v,fly){
     if(a.bed)leaveBed(a);
-    if(!a.flight){
-      const person=foe.group==='person';
-      const distance=person?shy[a.kind]*2:sprint[a.kind];
-      let dir=Math.sign(a.x-foe.x)||foe.dir||1;
-      // If boxed in at the boundary, make one break toward open country.
-      if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
-      let x=clamp(a.x+dir*distance,-edge,edge);
-      if(a.kind==='Frog'&&a.travel===undefined)x=frogBank(a,x);
-      if(a.kind==='Trout'){x=clamp(x,-9,41);delete a.leap}
+    // Run beyond the visible valley, overriding even a short route from an older save.
+    const refuge=foe?.group==='weather'?entry*foe.dir:undefined;
+    if(!a.flight||refuge&&a.flight.x!==refuge){
+      const person=foe.group==='person',x=refuge??escapeTarget(a,foe);
+      if(a.kind==='Trout')delete a.leap;
       a.flight={x,kind:person?(foe.agent?'visitor':'villager'):foe.kind};
       // A passerby can startle a flock once without keeping it in
       // perpetual flight. Predators and wind still take priority.
@@ -4059,7 +4074,7 @@ const GlenmossWildlife = (() => {
     if(a.kind==='Trout')a.alt=Math.max(-32,a.alt-2);
     else if(a.kind==='Bluebird')a.alt=102;
     else a.alt=fly?fly+12:0;
-    if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0)){
+    if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0,entry)&&threat!=='tornado'){
       delete a.flight;
       a.goal=a.x;
       // Catch breath before foraging. At night seek cover immediately.
@@ -4137,6 +4152,24 @@ const GlenmossWildlife = (() => {
   }
   function wildlife(w,a) {
     const [v,range,fly]=species[a.kind], k=a.kind;
+    // A trout carried over land stays in the osprey's talons until release.
+    if(k==='Trout'&&a.travel!==undefined)return flyIn(w,a);
+    if(a.tumble){
+      const age=w.tick-a.tumble.last;
+      if(age<=3/step){
+        if(a.bed)leaveBed(a);
+        delete a.flight;delete a.nesting;
+        a.resting=true;a.move=false;
+        a.alt=Math.max(k==='Trout'?-32:0,a.alt-12);
+        a.action=age?'Dazed after the tornado':'Caught in the tornado';
+        return;
+      }
+      delete a.tumble;leaveBed(a);
+    }
+    const wind=w.tornado&&approachingTornado(w,a.x,150,0);
+    if(!wind&&a.flight?.kind==='tornado'){
+      delete a.flight;a.goal=a.home;
+    }
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
@@ -4146,7 +4179,11 @@ const GlenmossWildlife = (() => {
       a.wait=0;a.goal=a.home;
     }
     if(k==='Trout'){
-      if(a.travel!==undefined){flyIn(w,a);return}
+      if(wind){
+        delete a.leap;a.alt=Math.max(-32,a.alt-2);
+        a.move=false;a.action='Diving away from the tornado';
+        return;
+      }
       const person=passingPerson(w,a);
       if(a.flight||person)return flee(w,a,person,v,fly);
       const leaping=w.tick-a.leap<8;
@@ -4163,7 +4200,6 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const wind=w.tornado&&approachingTornado(w,a.x,75);
     const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
     if(k==='Hen'){
@@ -5648,7 +5684,7 @@ const Glenmoss = (() => {
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
     }
-    for(const a of w.actors)if(a.kind==='Frog'&&(a.bed||a.resting)){
+    for(const a of w.actors)if(a.kind==='Frog'&&!a.tumble&&(a.bed||a.resting)){
       leaveBed(a);a.action='Hopping';
     }
     // Migrate poses in older paused saves once. New frames use
@@ -5787,7 +5823,7 @@ const Glenmoss = (() => {
         const altitude=a.alt;
         wildlife(w,a);
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().
-        if(!a.bed&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
+        if(!a.bed&&!a.tumble&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
       }
       finishMove(a,startX,startDepth);
     }
@@ -7589,10 +7625,19 @@ const Paint=(()=>{
     roof(-22,-84,44,25,trim,true);
     rect(-23,-61,46,3,wood[1]);rect(-22,-61,44,1,trim[4]);
     rect(0,-98,1,16,wood[1]);dot(-1,-99,'#ffc078',3);
-    const pennant='#964542';
-    poly([[1,-95],[17,-94],[12,-91],[17,-88],[1,-89]],pennant);
-    line(2,-95,15,-94,'#e88454');
-    dot(5,-93,'#fff0a5',2);
+  }
+  // Keep the mast fixed. The pennant slackens as the wind changes sides.
+  function pennant(t,wind){
+    const pull=clamp(wind*3,-1,1),phase=t*7+S(t*2);
+    for(let i=1;i<=17;i++){
+      const x=R(i*pull),wave=S(phase-i*.48);
+      const y=-95+R(i/17*(6-5*Math.abs(pull)+(1+Math.abs(wind))*wave));
+      const h=Math.min(3,Math.ceil((18-i)/2));
+      const shade=wave<-.3?'#964542':'#bd5240';
+      rect(x,y,1,h,shade);rect(x,y+6-h,1,h,shade);
+      dot(x,y,'#e88454');
+      if(i===5||i===6)rect(x,y+2,1,2,'#fff0a5');
+    }
   }
   function rotor(){
     ctx.translate(45,104);
@@ -7609,11 +7654,12 @@ const Paint=(()=>{
       line(...pt(10,5),...pt(39,8),'#9d5232');line(...pt(0,0),...pt(41,0),wood[0],3);line(...pt(0,0),...pt(41,0),wood[3],1);
     }
   }
-  function windmill(t,snow){
+  function windmill(angle,snow,t,wind){
     ctx.save();ctx.translate(220,-16);
     blit(get('mill',88,124,()=>{
       ctx.translate(44,123);seed=139;millingHouse();
     }),-44,-123);
+    pennant(t,wind);
     if(snow){
       ctx.globalAlpha=snow;
       for(const side of [-1,1])line(0,-88,side*22,-63,'#e7f4f8',3);
@@ -7621,7 +7667,7 @@ const Paint=(()=>{
     }
     // Rotate one cached set of sails around the axle at display rate.
     ctx.translate(0,-59);
-    ctx.save();ctx.rotate(t+.36);ctx.imageSmoothingEnabled=true;
+    ctx.save();ctx.rotate(angle+.36);ctx.imageSmoothingEnabled=true;
     blit(get('sails',90,90,rotor),-45,-45);
     ctx.restore();
     oval(0,0,5,5,wood[0]);oval(0,0,3,3,wood[3]);dot(-1,-1,'#f8dd95',2);
@@ -8365,6 +8411,7 @@ const Paint=(()=>{
     Sheep:['...wwwwww....','..wwwwwwww...','.wwsswwww####','wsswwwww#bbb#','wwwwwwwwb##bw','.wsswwwssbb#.','..#######....'],
     Squirrel:['..####....','.#rooo#...','#ro#####..','#oo#oo##o#','#oo#owww#.','.#roooo#..','..#####...'],
     Boar:['...#####..#..','..#rbbbb##b#.','.#rrbbbbbbb##','#bbbbbbb##bpp','.bbbbbbswww##','..########...'],
+    Frog:['.######.','gg#gg#g#','#gggygg#','.######.'],
     Bluebird:['....####..','..##cccc#.','.#dcc##ccy','ccddccww#.','.#ddcww#..','..#####...','...y.y....'],
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
@@ -8510,7 +8557,14 @@ const Paint=(()=>{
       }
     }else if(a.group==='monster')monster(a,t,false,steps);
     else {
-      if(t*10-a.startled<10){
+      if(a.tumble){
+        for(let i=0;i<3;i++){
+          const phase=t*4+a.id+i*2*PI/3;
+          const x=6*C(phase),y=(a.kind==='Deer'?-20:-13)+2*S(phase);
+          if(S(phase)>0)stamp('dazed',['..#..','.#y#.','#ywy#','.#y#.','..#..'],pal,x-2,y-2);
+          else dot(x,y,'#ffe080',2);
+        }
+      }else if(t*10-a.startled<10){
         const y=-(a.kind==='Deer'?27:critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
@@ -9128,7 +9182,7 @@ const Paint=(()=>{
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
     trees(w,t,left,right,season);
-    if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow);
+    if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow,t,air.wind);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);

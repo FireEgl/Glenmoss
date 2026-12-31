@@ -476,6 +476,25 @@ test('a bad rocket cannot hide the people beneath the fireworks, with flashes on
   assert.ok(signs(w,t).hurt);
 });
 
+test('the pennant ripples from a fixed mast and turns with the same breeze as chimney smoke',()=>{
+  const w=Glenmoss.create(15);
+  w.actors=[];w.weather='Wind';w.windDir=1;
+  const flag=t=>{
+    const screen=canvas(),ctx=screen.getContext(),edge=[];
+    ctx.fillRect=(x,y)=>{if(ctx.fillStyle==='#e88454')edge.push([x,y])};
+    paint.render(screen,w,t,220);
+    return edge;
+  };
+  const east=flag(1),later=flag(1.25);
+  assert.ok(east.length>10&&east.every(([x])=>x>0));
+  assert.deepEqual(east[0],later[0]);
+  assert.notDeepEqual(east,later);
+  w.previousWeather={weather:'Wind',windDir:1};w.windDir=-1;w.changed=10;
+  assert.deepEqual(flag(1),east);
+  assert.ok(flag(4.5).every(([x])=>x===0));
+  assert.ok(flag(8).every(([x])=>x<0));
+});
+
 test('the same chimney drifts downwind, with a different rhythm for each cottage',()=>{
   const w=Glenmoss.create(15);
   w.actors=[];w.weather='Wind';

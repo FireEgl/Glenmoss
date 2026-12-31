@@ -175,7 +175,7 @@ Residents and MCP visitors follow the same rules. A sprint to escape danger, rea
 
 Footfalls and walking poses follow the distance covered. The viewer draws intermediate positions between simulation ticks, including on the mine ladder. Changing the frame rate leaves travel times unchanged.
 
-The sun, moon, clouds and mill sails move between ticks too. Locking the sky holds the sun or moon in place while clouds drift past and the mill keeps turning anticlockwise. Pausing stops the whole scene.
+The sun, moon, clouds and mill sails move between ticks too. The flag above the mill flutters in the same breeze as chimney smoke and droops as the wind changes direction. Locking the sky holds the sun or moon in place while clouds drift past and the mill keeps turning anticlockwise. Pausing stops the whole scene.
 
 ### Choosing a frame rate
 
@@ -333,7 +333,9 @@ Once the funnel appears, the roaming camera can track it. Watch for the cloud to
 
 **Taking cover.** Everyone in the tornado’s path, including rangers and MCP visitors, starts seeking shelter as soon as the warning arrives. At 1× that gives them about 13–14 seconds before the funnel reaches the first outer cottage site and 24 seconds before it reaches the middle of the bridge. They avoid routes blocked by monsters and skip a door if running toward the tornado would put them in its path. With no way inside they run ahead of the funnel or brace if trapped. Miners can work underground and wait below the entrance until the debris passes.
 
-The funnel can hit each exposed villager once for **1–6 HP** depending on its strength. A safe cottage protects everyone inside. If its walls give way, occupants can take a reduced hit of **1–3 HP** and seek another cottage. Anyone reduced to zero HP needs rescuing. Animals flee when the funnel gets close and can lose **1–3 HP** or die. Trout are safe underwater.
+The funnel can hit each exposed villager once for **1–6 HP** depending on its strength. A safe cottage protects everyone inside. If its walls give way, occupants can take a reduced hit of **1–3 HP** and seek another cottage. Anyone reduced to zero HP needs rescuing.
+
+Animals run or fly ahead of an approaching tornado, even past the edge of the valley. Trout dive to safety underwater. The funnel knocks animals down and deals **1 HP** on contact, then another **1 HP every 0.2–0.4 simulation seconds** while they remain inside. Stronger winds hit more often. Survivors stay down for **three seconds** after the funnel passes, with little stars circling overhead.
 
 Each standing roof the tornado crosses can take one hit. The funnel is strongest near the middle of its journey. It can tear off shingles or flatten a cottage completely. An iron brace absorbs half the impact and is spent. Villagers can repair damaged roofs and rebuild ruins.
 

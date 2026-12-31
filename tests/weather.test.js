@@ -283,7 +283,83 @@ test('a runner skips the closer door when the tornado would beat them there',()=
   assert.ok(a.inside&&a.life===10);
 });
 
-test('one contact per pass survives a reload for exposed people and wildlife, with swimming fish protected',()=>{
+test('a tornado overrides a shorter escape and animals keep running right up to contact',()=>{
+  for(const dir of [-1,1]){
+    const w=valley(a=>a.kind==='Fox'),fox=w.actors[0];
+    sweep(w,dir);
+    w.tick=77;
+    fox.x=-140*dir;
+    fox.flight={kind:dir===1?'villager':'tornado',x:fox.x-90*dir};
+    const start=fox.x;
+    while(!fox.tumble&&w.tick<190){
+      const previous=fox.x;
+      v.tick(w);
+      const gap=(fox.x-v.tornadoAt(w.tornado,w.tick).x)*dir;
+      if(!fox.tumble){
+        assert.equal(fox.flight.kind,'tornado');
+        assert.ok((fox.x-previous)*dir>0);
+      }else assert.ok(Math.abs(gap)<=12);
+    }
+    assert.ok((fox.x-start)*dir>215);
+    assert.ok(fox.tumble&&fox.resting&&!fox.move&&!fox.flight);
+  }
+});
+
+test('a bluebird leaves its roost and can escape past the valley edge without doubling back',()=>{
+  for(const dir of [-1,1]){
+    const w=valley(a=>a.kind==='Bluebird'),bird=w.actors[0];
+    sweep(w,dir);w.tornado.duration=272;w.tick=223;
+    Object.assign(bird,{x:590*dir,alt:22,resting:true,bed:{x:590*dir,alt:22}});
+    run(w,15);
+    assert.ok(!bird.bed&&!bird.resting&&bird.move&&bird.x*dir>v.edge);
+    run(w,w.tornado.duration-w.tick);
+    assert.ok(!w.tornado&&!bird.flight&&bird.life===3);
+    assert.equal(bird.dir,-dir);
+  }
+});
+
+test('approaching wind interrupts nesting and sends trout deeper into the stream',()=>{
+  const w=valley(a=>['Hen','Trout'].includes(a.kind));
+  const hen=w.actors.find(a=>a.kind==='Hen'),fish=w.actors.find(a=>a.kind==='Trout');
+  Object.assign(hen,{x:0,nesting:{id:w.nests[0].id,work:23}});
+  Object.assign(fish,{x:0,alt:-10,leap:104});
+  sweep(w);w.tick=105;
+  v.tick(w);
+  assert.ok(!hen.nesting&&hen.move&&hen.flight.kind==='tornado');
+  assert.ok(fish.alt<-10&&fish.leap===undefined);
+});
+
+test('a brief graze stuns for three seconds while longer contact can kill, even across a reload',()=>{
+  const w=valley(a=>a.kind==='Rabbit'||a.kind==='Frog');
+  const rabbit=w.actors[0],frog=w.actors.find(a=>a.kind==='Frog');
+  w.actors=[rabbit,frog];
+  sweep(w);w.tick=105;
+  rabbit.x=-140;frog.x=-160; // First and last edges of the same strong funnel.
+  v.tick(w);
+  for(const a of w.actors){
+    assert.equal(a.life,2);
+    assert.ok(a.resting&&!a.move&&!a.bed&&!a.down);
+  }
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    const [caught,grazed]=world.actors;
+    run(world,2);
+    assert.equal(caught.life,1);
+    assert.equal(grazed.life,2);
+    assert.match(grazed.action,/Dazed/);
+    run(world,2);
+    assert.ok(caught.dead);
+    assert.equal(world.stats.losses,1);
+    run(world,26);
+    assert.ok(grazed.resting&&grazed.tumble);
+    v.tick(world);
+    assert.ok(!grazed.tumble&&!grazed.resting);
+    assert.equal(grazed.life,2);
+  }
+  assert.deepEqual(w,copy);
+});
+
+test('people take one hit, wildlife takes repeated damage and submerged fish stay safe',()=>{
   const w=valley(a=>['Sheep','Trout','Hen'].includes(a.kind));
   const guest=v.joinVillage(w,'Brook');
   delete guest.travel;
@@ -291,13 +367,14 @@ test('one contact per pass survives a reload for exposed people and wildlife, wi
   hen.life=1;
   for(const h of w.houses)h.build=0;
   for(const a of w.actors)a.x=0;
+  sheep.x=10;
   for(const fish of w.actors.filter(a=>a.kind==='Trout'))fish.alt=-18;
   sweep(w);
   w.tick=135; // Midstream at tick 136.
   v.tick(w);
   assert.equal(guest.hurt,w.tick);
   assert.ok(guest.life<10&&guest.life>0);
-  assert.ok(sheep.life<3&&sheep.life>0&&sheep.flight);
+  assert.ok(sheep.life===2&&sheep.resting&&!sheep.flight);
   assert.ok(hen.dead);
   assert.equal(w.stats.losses,1);
   assert.equal(w.stats.hunts,0);
@@ -307,7 +384,9 @@ test('one contact per pass survives a reload for exposed people and wildlife, wi
   for(const world of [w,copy]){
     run(world,12);
     assert.equal(world.daily.rows[guest.id].hpLost,loss);
-    assert.equal(world.actors.find(a=>a.id===sheep.id).life,1);
+    const survivor=world.actors.find(a=>a.id===sheep.id);
+    assert.equal(survivor.life,1);
+    assert.ok(survivor.resting&&!survivor.move);
     for(const fish of world.actors.filter(a=>a.kind==='Trout'))assert.equal(fish.life,3);
   }
   assert.deepEqual(w,copy);

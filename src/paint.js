@@ -1170,10 +1170,19 @@ const Paint=(()=>{
     roof(-22,-84,44,25,trim,true);
     rect(-23,-61,46,3,wood[1]);rect(-22,-61,44,1,trim[4]);
     rect(0,-98,1,16,wood[1]);dot(-1,-99,'#ffc078',3);
-    const pennant='#964542';
-    poly([[1,-95],[17,-94],[12,-91],[17,-88],[1,-89]],pennant);
-    line(2,-95,15,-94,'#e88454');
-    dot(5,-93,'#fff0a5',2);
+  }
+  // Keep the mast fixed. The pennant slackens as the wind changes sides.
+  function pennant(t,wind){
+    const pull=clamp(wind*3,-1,1),phase=t*7+S(t*2);
+    for(let i=1;i<=17;i++){
+      const x=R(i*pull),wave=S(phase-i*.48);
+      const y=-95+R(i/17*(6-5*Math.abs(pull)+(1+Math.abs(wind))*wave));
+      const h=Math.min(3,Math.ceil((18-i)/2));
+      const shade=wave<-.3?'#964542':'#bd5240';
+      rect(x,y,1,h,shade);rect(x,y+6-h,1,h,shade);
+      dot(x,y,'#e88454');
+      if(i===5||i===6)rect(x,y+2,1,2,'#fff0a5');
+    }
   }
   function rotor(){
     ctx.translate(45,104);
@@ -1190,11 +1199,12 @@ const Paint=(()=>{
       line(...pt(10,5),...pt(39,8),'#9d5232');line(...pt(0,0),...pt(41,0),wood[0],3);line(...pt(0,0),...pt(41,0),wood[3],1);
     }
   }
-  function windmill(t,snow){
+  function windmill(angle,snow,t,wind){
     ctx.save();ctx.translate(220,-16);
     blit(get('mill',88,124,()=>{
       ctx.translate(44,123);seed=139;millingHouse();
     }),-44,-123);
+    pennant(t,wind);
     if(snow){
       ctx.globalAlpha=snow;
       for(const side of [-1,1])line(0,-88,side*22,-63,'#e7f4f8',3);
@@ -1202,7 +1212,7 @@ const Paint=(()=>{
     }
     // Rotate one cached set of sails around the axle at display rate.
     ctx.translate(0,-59);
-    ctx.save();ctx.rotate(t+.36);ctx.imageSmoothingEnabled=true;
+    ctx.save();ctx.rotate(angle+.36);ctx.imageSmoothingEnabled=true;
     blit(get('sails',90,90,rotor),-45,-45);
     ctx.restore();
     oval(0,0,5,5,wood[0]);oval(0,0,3,3,wood[3]);dot(-1,-1,'#f8dd95',2);
@@ -1946,6 +1956,7 @@ const Paint=(()=>{
     Sheep:['...wwwwww....','..wwwwwwww...','.wwsswwww####','wsswwwww#bbb#','wwwwwwwwb##bw','.wsswwwssbb#.','..#######....'],
     Squirrel:['..####....','.#rooo#...','#ro#####..','#oo#oo##o#','#oo#owww#.','.#roooo#..','..#####...'],
     Boar:['...#####..#..','..#rbbbb##b#.','.#rrbbbbbbb##','#bbbbbbb##bpp','.bbbbbbswww##','..########...'],
+    Frog:['.######.','gg#gg#g#','#gggygg#','.######.'],
     Bluebird:['....####..','..##cccc#.','.#dcc##ccy','ccddccww#.','.#ddcww#..','..#####...','...y.y....'],
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
@@ -2091,7 +2102,14 @@ const Paint=(()=>{
       }
     }else if(a.group==='monster')monster(a,t,false,steps);
     else {
-      if(t*10-a.startled<10){
+      if(a.tumble){
+        for(let i=0;i<3;i++){
+          const phase=t*4+a.id+i*2*PI/3;
+          const x=6*C(phase),y=(a.kind==='Deer'?-20:-13)+2*S(phase);
+          if(S(phase)>0)stamp('dazed',['..#..','.#y#.','#ywy#','.#y#.','..#..'],pal,x-2,y-2);
+          else dot(x,y,'#ffe080',2);
+        }
+      }else if(t*10-a.startled<10){
         const y=-(a.kind==='Deer'?27:critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
@@ -2709,7 +2727,7 @@ const Paint=(()=>{
     blit(garden(season),-700,-107);
     blit(ridges(season),-700,-148);
     trees(w,t,left,right,season);
-    if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow);
+    if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow,t,air.wind);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
     if(left<56&&right>-24)bridge(t);

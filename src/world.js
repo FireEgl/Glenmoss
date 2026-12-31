@@ -185,7 +185,7 @@ const Glenmoss = (() => {
     for(const r of Object.values(w.daily?.rows||{})){
       if(r.visitor&&!r.outcome&&!w.actors.some(a=>a.id===r.id))closeRow(w,r,'left');
     }
-    for(const a of w.actors)if(a.kind==='Frog'&&(a.bed||a.resting)){
+    for(const a of w.actors)if(a.kind==='Frog'&&!a.tumble&&(a.bed||a.resting)){
       leaveBed(a);a.action='Hopping';
     }
     // Migrate poses in older paused saves once. New frames use
@@ -324,7 +324,7 @@ const Glenmoss = (() => {
         const altitude=a.alt;
         wildlife(w,a);
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().
-        if(!a.bed&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
+        if(!a.bed&&!a.tumble&&species[a.kind][2])a.alt=clamp(a.alt,altitude-2.5,altitude+2.5);
       }
       finishMove(a,startX,startDepth);
     }

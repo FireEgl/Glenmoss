@@ -91,28 +91,37 @@ const GlenmossWeather=(()=>{
   }
   // The warning travels ahead of the funnel. Let the trailing debris
   // pass before someone steps out of a cottage or climbs out of the mine.
-  function approachingTornado(w,x,range=Infinity){
+  function approachingTornado(w,x,range=Infinity,behind=32){
     const storm=w.tornado||w.tornadoWarning;
     if(!storm)return;
     // A negative age puts the front beyond the edge for route planning.
     // This gives runners the full warning period to reach a door.
     const {dir}=storm,front=frontAt(storm,w.tick-storm.start);
     const ahead=(x-front)*dir;
-    if(ahead>=-32&&ahead<=range)return {...wind,x:front,dir};
+    if(ahead>=-behind&&ahead<=range)return {...wind,x:front,dir};
   }
   function strikeActors(w,x,power){
-    // Keep the contact list on the storm itself. A runner may stay in
-    // the funnel for several ticks, even across a save and reload.
+    // People take one hit per pass. Animals take smaller hits for as
+    // long as the grounded funnel overlaps them, even across a reload.
     const hits=w.tornado.hits??=[];
     for(const a of w.actors){
       if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
       if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
       if(a.kind==='Trout'&&a.alt<0)continue;
+      if(a.group==='animal'){
+        const tumble=a.tumble??={nextHit:w.tick};
+        tumble.last=w.tick;
+        if(w.tick>=tumble.nextHit){
+          damage(w,a,1,wind);
+          tumble.nextHit=w.tick+(power>80?2:power>40?3:4);
+        }
+        continue;
+      }
       // Check doors after the roof impact. A breach can expose people
       // on this very tick, but the walls absorb part of the blow.
       if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
       hits.push(a.id);
-      const hit=Math.ceil(power/(a.group==='animal'||a.inside?40:20));
+      const hit=Math.ceil(power/(a.inside?40:20));
       damage(w,a,hit,wind);
       if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
     }
