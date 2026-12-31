@@ -78,6 +78,15 @@ function assertNoOrder({villager,assignment}){
   assert.equal(assignment.x,undefined);
 }
 
+function assertDutyList({duties}){
+  assert.deepEqual(duties.map(d=>d.id),Object.keys(v.dutyJobs));
+  assert.deepEqual(duties.filter(d=>'estimateFor' in d).map(d=>d.id),['guard','sleep']);
+  for(const d of duties){
+    assert.ok(d.description&&!/undefined|NaN/.test(d.description),d.id);
+    assert.ok(Number.isInteger(d.estimatedSeconds)&&d.estimatedSeconds>=0,d.id);
+  }
+}
+
 test('MCP is opt-in, checks origin and optional bearer token, and rejects unknown sessions',async t=>{
   const normal=await valley(t,false);
   assert.equal((await fetch(normal.url+'/mcp')).status,404);
@@ -126,7 +135,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   }
   await a.call('select_duty',{duty:'guard'},true);
   const guestList=await a.call('list_duties');
-  assert.equal(guestList.duties.length,19);
+  assertDutyList(guestList);
   assert.ok(guestList.duties.every(d=>d.state==='waiting'&&d.estimatedSeconds>0));
   for(const name of ['',' <name> ','Pip','Frog','A'.repeat(21)])await a.call('login',{name},true);
   const login=await a.call('login',{name:'Nova'});
@@ -152,10 +161,8 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.equal(res.villager.duty,'idle');
   assert.ok(!available.duties.some(d=>d.id==='idle'));
   await b.call('select_duty',{duty:'idle'},true);
-  assert.deepEqual(available.duties.map(d=>d.id),Object.keys(v.dutyJobs));
-  for(const d of available.duties){
-    assert.ok(Number.isInteger(d.estimatedSeconds)&&d.estimatedSeconds>0&&d.estimateFor);
-  }
+  assertDutyList(available);
+  assert.ok(available.duties.every(d=>d.estimatedSeconds>0));
   const building=await a.call('select_duty',{wait:false,duty:'build'});
   assert.equal(building.assignment.estimatedSeconds,(await a.call('get_status')).assignment.estimatedSeconds);
   const second=await b.call('select_duty',{wait:false,duty:'build'});
@@ -453,6 +460,13 @@ test('a sleep order without shelter reports the outdoor activity even while paus
   assertNoOrder(reading);
   assert.equal(reading.assignment.context.safeCottages,0);
   assert.equal(reading.villager.task,null);
+  const list=await call('list_duties');
+  const sleep=list.duties.find(d=>d.id==='sleep');
+  assert.equal(list.villager.activity,'Reading under a tree');
+  assert.equal(sleep.state,'waiting');
+  assert.equal(sleep.context.safeCottages,0);
+  assert.match(sleep.description,/^Sleep until reassigned/);
+  assert.equal(sleep.estimateFor,'time to full rest');
   home.build=10;
   for(let i=0;i<90;i++)v.tick(w);
   const indoors=await call('get_status');
@@ -484,6 +498,8 @@ test('a client can observe incidents without waking, then choose rescue and fire
   run(8);
   const jobs=(await call('list_duties')).duties;
   assert.equal(jobs.find(d=>d.id==='rescue').context.patients[0].name,'Sol');
+  assert.equal(jobs.find(d=>d.id==='rescue').description,'Help Sol up');
+  assert.match(jobs.find(d=>d.id==='fight_fire').description,/tree.*refills/);
   assert.equal(jobs.find(d=>d.id==='fight_fire').context.fires[0].bucketsRemaining,1);
   assert.equal((await call('get_status')).villager.sleeping,true);
   assert.equal(p.tendedAt,undefined);
@@ -574,7 +590,7 @@ test('duty lists show empty stores and omit zero lifetime totals and unassigned 
   for(const key of ['delivered','cottagesCompleted','repairs','rescues','monstersSlain'])
     assert.ok(!(key in villager));
   assert.deepEqual(stores,{food:0,timber:0,iron:0});
-  assert.ok(duties.every(d=>d.description&&d.estimateFor));
+  assertDutyList({duties});
   const context=id=>duties.find(d=>d.id===id).context;
   for(const id of ['build','repair','rebuild'])assert.equal(context(id).stores,undefined);
   assert.equal(context('build').sites[0].worker,undefined);
@@ -641,7 +657,8 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     };
     const first=await sleep();
     assert.equal(first.state,'waiting');
-    assert.match(first.description,/480 seconds at 1×/);
+    assert.match(first.description,/until reassigned.*480s awake at 1×/);
+    assert.equal(first.estimateFor,'time to full rest');
     await reject(false);
     a.x=w.houses[0].x;
     run(4);
@@ -678,7 +695,11 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     assert.equal(done.completedDuty,'sleep');
     assertNoOrder(done);
     assert.equal(done.villager.secondsUntilExhaustion,480/speed);
-    assert.equal((await sleep()).state,'waiting');
+    const rested=await sleep();
+    assert.equal(rested.state,'waiting');
+    assert.equal(rested.estimatedSeconds,0);
+    assert.equal(rested.estimateFor,'already rested');
+    assert.match(rested.description,/cottage 1 until reassigned/);
     assert.equal((await reject(true)).sleeping,true);
     const ticks=a.dutyTicks;
     run(120);
@@ -1163,7 +1184,10 @@ test('targeted guard follows the alert ID through retreat until the fatal bolt',
   assert.equal(assignment.x,Math.round(foe.x));
   assert.match(assignment.estimateFor,/dies or escapes/);
   assert.equal(assignment.description,undefined);
-  assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),{...assignment,description:a.action});
+  const list=await call('list_duties');
+  assert.equal(list.villager.activity,a.action);
+  assert.deepEqual(list.duties.find(d=>d.id==='guard'),{...assignment,
+    description:'Intercept the selected monster',estimateFor:'until target dies or escapes'});
   for(let i=0;i<450&&!foe.retreat;i++)run(1);
   assert.equal(foe.retreat,1);
   assert.ok(a.order.clientWaiting);
@@ -1445,7 +1469,7 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     };
     const first=await supper();
     assert.equal(first.state,'waiting');
-    assert.match(first.description,/300 seconds at 1×/);
+    assert.match(first.description,/one pantry meal.*300s until starvation at 1×/);
     await tooEarly(false);
     run(1500);
     assert.equal((await call('get_status')).villager.secondsUntilStarvation,150/speed);
@@ -1599,6 +1623,10 @@ test('select_duty waits for delivery, keeps status available and observes full r
   const mid=await call('get_status');
   assert.equal(mid.villager.task,'deliver');
   assert.equal(mid.villager.delivered,undefined);
+  const trip=(await call('list_duties')).duties.find(d=>d.id==='harvest');
+  assert.equal(trip.description,'Deliver the current basket of produce');
+  assert.equal(trip.estimatedSeconds,mid.assignment.estimatedSeconds);
+  assert.equal(mid.assignment.estimateFor,'one basket delivered');
   run(60);
   const done=await order;
   assert.equal(done.clock.tick,w.tick);

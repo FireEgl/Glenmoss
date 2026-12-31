@@ -1,9 +1,10 @@
 'use strict';
 const v=require('../src/world');
 const {catalog}=require('../src/catalog');
+const {tunnelNames}=require('../src/core');
 const {mealSeconds,awakeSeconds}=require('../src/work');
 const {matchingSites}=require('../src/duties');
-const {estimatedSecondsUntilCollapse}=require('../src/construction');
+const {estimatedSecondsUntilCollapse,fireName}=require('../src/construction');
 const {rescueHelper}=require('../src/survival');
 const plans=require('../src/estimates');
 
@@ -45,22 +46,100 @@ function context(w,a,id,single){
     ...(catalog[id].sites==='crops'&&v.season(w)==='Winter'?{frozen:true}:{})};
 }
 
+// A list entry describes the whole timed cycle. The visitor's current
+// movement belongs in villager.activity, even during delivery or a nap.
+function cycleDescription(w,{id,target,cottage}){
+  const rule=catalog[id];
+  if(target?.job==='deliver'){
+    if(id==='collect_eggs')return 'Deliver the collected eggs (1 food each)';
+    if(id==='chop_wood')return 'Deliver the timber from one tree';
+    if(id==='mine')return 'Deliver the current load of iron';
+    return 'Deliver the current basket of '+(id==='pick_apples'?'apples':'produce');
+  }
+  const selected=rows=>target&&rows.find(b=>b.id===target.id);
+  const site=rule.sites&&selected(w[rule.sites]);
+  if(rule.sites==='crops'){
+    const crop=site?.type.toLowerCase();
+    if(id==='harvest'){
+      const produce={carrot:'carrots',tomato:'tomatoes',pumpkin:'pumpkins'}[crop]||crop;
+      return 'Harvest '+(produce||'ripe crops')+' and deliver one basket';
+    }
+    return {plant:'Plant',water:'Water',weed:'Weed'}[id]+' one '+(crop||'crop')+' plot';
+  }
+  if(rule.project){
+    const n=cottage??(site&&site.style+1);
+    const verb={repair:'Fully repair',rebuild:'Finish rebuilding',build:'Finish building'}[id];
+    return verb+(n?' cottage '+n:' one cottage');
+  }
+  switch(id){
+    case 'auto':return 'One passive break to read a book or stroll. No work.';
+    case 'pick_apples':return (site?.windfall&&!site.fruit?'Gather a fallen apple':'Pick apples')+' and deliver one basket';
+    case 'collect_eggs':return 'Deliver up to 3 eggs from one nest (1 food each)';
+    case 'chop_wood':return 'Fell one tree and deliver its timber';
+    case 'mine':{
+      const side=tunnelNames[target?.index];
+      if(!side)return 'Mine and deliver one load of iron';
+      if(target.phase==='return'||target.phase==='up')return 'Deliver one load of iron from the '+side+' tunnel';
+      return 'Mine the '+side+' tunnel and deliver one load of iron';
+    }
+    case 'fight_fire':{
+      const fire=selected(w.houses)||selected(w.trees);
+      return 'Extinguish '+(fire?'the fire at '+fireName(fire):'one cottage or tree fire')+', including refills';
+    }
+    case 'rescue':return 'Help '+(selected(w.actors)?.kind||'one wounded or collapsed villager')+' up';
+    case 'attend_funeral':{
+      const name=w.funeral?.name;
+      const service=name?'Attend '+name+'’s funeral':target?.label||'Attend one funeral';
+      return service+' to the end if you arrive in time';
+    }
+    case 'light_lantern':{
+      const lamp=selected(v.lanterns(w));
+      return lamp?'Light the '+lamp.name.toLowerCase():'Light one path or porch lantern';
+    }
+    case 'eat_supper':return 'Eat one pantry meal. Max '+mealSeconds+'s until starvation at 1×.';
+  }
+}
+
+// Guard and sleep have two possible endpoints, so keep the timer explicit.
+function listText(w,plan){
+  const {id,target,active,resting}=plan;
+  if(id==='sleep'){
+    const home=target&&w.houses.find(h=>h.x===target.x);
+    const where=home?' in cottage '+(home.style+1):'';
+    return {description:'Sleep'+where+' until reassigned. Full rest lasts '+awakeSeconds+'s awake at 1×.',
+      estimateFor:resting?'already rested':'time to full rest'};
+  }
+  if(id==='guard'){
+    if(target.monsterId!==undefined)return {description:'Intercept the selected monster',estimateFor:'until target dies or escapes'};
+    if(active)return assignmentText(plan);
+    return {description:'Patrol with crossbows to kill monsters. Optional monsterId targets one.',
+      estimateFor:catalog.guard.estimateFor};
+  }
+  return {description:cycleDescription(w,plan)};
+}
+
+// Individual assignments still report their action and estimate scope separately.
+function assignmentText({a,id,target,active,resting,showActivity}){
+  const {label,estimateFor,targetEstimateFor}=catalog[id];
+  const describeDuty=id==='auto'||id==='guard'&&!active&&target?.monsterId===undefined||id==='sleep'&&target&&target!==a.task;
+  let description=describeDuty?label:showActivity?a.action:target?.label||label;
+  if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
+  if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
+  return {description,estimateFor:target?.monsterId!==undefined?targetEstimateFor:
+    resting?'fully rested, sleeping until reassigned':estimateFor};
+}
+
 function duties(w,visitor,only){
   return plans(w,visitor,only).map(plan=>{
-    const {a,id,cottage,site,target,active,state,ticks,resting,showActivity}=plan;
-    const {label,estimateFor}=catalog[id];
+    const {a,id,cottage,site,target,active,state,ticks,resting}=plan;
     const monsterId=id==='guard'?target?.monsterId:undefined;
-    const describeDuty=id==='auto'||id==='guard'&&!active&&monsterId===undefined||id==='sleep'&&target&&target!==a.task;
-    let description=describeDuty?label:showActivity?a.action:target?.label||label;
-    if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
-    if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
+    const {description,estimateFor}=only?assignmentText(plan):listText(w,plan);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=resting?0:Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,cottage,monsterId,activity:id==='auto'?target.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,
       description,x:monsterId===undefined?site?.x??target?.x:Math.round(target.x),estimatedSeconds,
-      estimateFor:monsterId!==undefined?catalog[id].targetEstimateFor:
-        resting?'fully rested, sleeping until reassigned':estimateFor,
+      ...(estimateFor?{estimateFor}:{}),
       state,context:context(w,a,id,!!only)};
   });
 }

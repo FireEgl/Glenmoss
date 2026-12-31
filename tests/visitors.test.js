@@ -482,13 +482,20 @@ test('a visit can book the mine, safely return with iron and release it on depar
   assert.equal(duties(w,c,'mine')[0].state,'waiting');
   run(w,12);
   assert.ok(a.depth>0);
+  const listing=p=>duties(w,p).find(d=>d.id==='mine');
+  assert.equal(listing(a).description,'Mine the east tunnel and deliver one load of iron');
+  assert.equal(listing(b).description,'Mine the west tunnel and deliver one load of iron');
+  assert.equal(listing(c).description,'Mine and deliver one load of iron');
   const queued=duties(w,a,'sleep')[0];
   assert.equal(queued.state,'waiting');
   const remaining=duties(w,a,'mine')[0].estimatedSeconds;
   assert.ok(queued.estimatedSeconds>remaining);
   assert.ok(v.selectDuty(w,a,'auto'));
   assert.equal(a.task.job,'mine');
-  for(let i=0;i<remaining/v.step&&!a.delivered.ore;i++)v.tick(w);
+  const deadline=w.tick+remaining/v.step;
+  while(w.tick<deadline&&!a.cargo)v.tick(w);
+  assert.equal(listing(a).description,'Deliver one load of iron from the east tunnel');
+  while(w.tick<deadline&&!a.delivered.ore)v.tick(w);
   assert.equal(a.delivered.ore,3);
   assert.equal(c.order,undefined);
   assert.ok(v.selectDuty(w,c,'mine'));
@@ -542,6 +549,30 @@ test('turning 65 on guard leaves the resident ranger vacancy open and keeps visi
   assert.ok(!w.events.some(e=>e.msg.includes('Nova retired')));
   assert.ok(v.selectDuty(w,a,'guard'));
   assert.equal(a.order?.duty,'guard');
+});
+
+test('list descriptions keep the planned targets and delivery scope without changing estimates',()=>{
+  const {w,a}=workshop();
+  const porch=w.houses[0].lantern;
+  porch.lit=false;
+  for(const tree of w.trees)tree.fruit=0;
+  const apple=w.trees.find(t=>t.type==='Apple');
+  apple.windfall={slot:0,tick:w.tick};
+  const before=JSON.stringify(w),list=duties(w,a);
+  for(const job of list){
+    const [individual]=duties(w,a,job.id);
+    assert.equal(job.estimatedSeconds,individual.estimatedSeconds,job.id);
+    assert.equal(job.state,individual.state,job.id);
+    assert.ok(individual.estimateFor);
+  }
+  const goal=id=>list.find(d=>d.id===id).description;
+  assert.equal(goal('harvest'),'Harvest wheat and deliver one basket');
+  assert.equal(goal('pick_apples'),'Gather a fallen apple and deliver one basket');
+  assert.equal(list.find(d=>d.id==='pick_apples').x,v.appleX(apple,0));
+  assert.match(goal('collect_eggs'),/3 eggs from one nest.*1 food each/);
+  assert.equal(goal('build'),'Finish building cottage 2');
+  assert.ok(goal('light_lantern').includes(porch.name.toLowerCase()));
+  assert.equal(JSON.stringify(w),before);
 });
 
 test('all duties stay listed at night but only real work starts, even with a full pantry and storm',()=>{
@@ -983,6 +1014,7 @@ test('a funeral ends on the same tick with absent, present or late visitors',()=
     v.tick(w);
     assert.equal(w.funeral.spots.includes(a.id),duty==='attend_funeral');
     assert.equal(v.resources(w).funeral.name,'Sol');
+    assert.match(duties(w,a).find(d=>d.id==='attend_funeral').description,/Sol.*end/);
     if(duty==='attend_funeral')assert.equal(duties(w,a,duty)[0].state,'active');
     run(w,69);
     assert.equal(w.funeral.quiet,69);

@@ -91,6 +91,7 @@ Each reply stands on its own. Read these fields from the same response, even if 
 | Field | How to read it |
 | --- | --- |
 | `stores` in `list_duties` | All duties share `stores.food`, `stores.timber` and `stores.iron`. Individual assignments still include the relevant supplies in `assignment.context`. |
+| `estimateFor` in `list_duties` | Use `estimateFor ?? description` for the scope of `estimatedSeconds`. Only `guard` and `sleep` keep a separate `estimateFor` in the list. |
 | `assignment.description` | Use `assignment.description ?? villager.activity`. The server omits the description when the two strings match. Each entry in `list_duties` keeps its description. |
 | Duty outcomes | Read `completedDuty` on completion and `requestedDuty` for other outcomes. For an immediate `wait:false` acceptance, read `assignment.id`. |
 | Lifetime totals on a living `villager` | Missing `cottagesCompleted`, `repairs`, `rescues` or `monstersSlain` mean zero. Until the first delivery, `delivered` is absent. Afterward it includes all four goods, even those still at zero. |
@@ -450,19 +451,22 @@ The `light_lantern` context lists unlit lanterns, their positions, whether they 
 
 ### When to check back
 
-The duty list and individual assignments use the same estimate fields. This `list_duties` entry shows a visitor working at 10× speed.
+Every `list_duties` entry includes `description` and `estimatedSeconds`. The description covers one cycle, including delivery when needed. For example, this visitor working at 10× speed has seven seconds left in the estimate for harvesting and delivering a basket.
 
 ```json
 {
   "id": "harvest",
-  "description": "Harvesting wheat",
+  "description": "Harvest wheat and deliver one basket",
   "x": -98,
   "estimatedSeconds": 7,
-  "estimateFor": "one basket delivered",
   "state": "active",
   "context": {"matchingSites": 1, "occupied": [{"x": -98, "worker": "Aurora"}]}
 }
 ```
+
+Two list entries include a separate `estimateFor`. For `guard`, the estimate covers one patrol leg or the pursuit until the selected monster dies or escapes. For `sleep`, the timer ends at full rest. A visitor who stays asleep afterward shows `already rested` with zero seconds left.
+
+Read `villager.activity` for the current action. For example, the mine entry names the tunnel and includes the iron delivery while the visitor climbs down the ladder. A visitor without a safe cottage can be reading while the sleep entry shows `state: "waiting"` and `context.safeCottages: 0`. Individual assignments in `select_duty` and `get_status` still report a separate `estimateFor` for every assigned duty.
 
 - `estimatedSeconds` uses **real seconds at the current speed**. The planner follows the same route and movement rules as the worker, including their individual pace, acceleration, hills, turns, braking and birthdays along the way. It includes remaining work, the pause after a pickup, the return trip and unloading. It accounts for walkers immediately ahead, while later encounters can still change the arrival time. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - In `list_duties`, `state` is `ready`, `active` or `waiting`. Check the context of a `waiting` duty. A pause or an earlier delivery can delay valid work. Missing targets or busy sites cause an immediate failure. Estimates include a current mine trip or delivery that must finish first. Pauses and emergencies can extend the actual duration.
