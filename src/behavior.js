@@ -2,7 +2,7 @@
 const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
+  const {edge,dark,wet,extended,nearest,safeHome,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe,monsterById}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -16,7 +16,7 @@ const GlenmossBehavior = (() => {
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
-  const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
+  const {siteTasks,huntingTask,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
   // Readers keep their seat indoors. Outside, a leisure break or a tired
   // visitor without shelter seeks a quiet spot. Other idle readers stay put.
@@ -68,7 +68,10 @@ const GlenmossBehavior = (() => {
   function chooseVisitor(w,a){
     if(!a.order)return;
     if(a.order.duty==='guard'){
-      if(a.order.monsterId===undefined)planPatrol(w,a);
+      if(a.order.monsterId===undefined){
+        a.task=huntingTask(w,a);
+        if(!a.task)planPatrol(w,a);
+      }
       return;
     }
     // A missing target is checked at the end of this tick. Leave the
@@ -86,14 +89,8 @@ const GlenmossBehavior = (() => {
     }
     if(a.style===3){
       if(!needsFood(w))return planPatrol(w,a);
-      // On winter nights and extended nights, take a close shot for a low pantry.
-      const night=dark(w);
-      if(w.tick>=w.nextHunt&&(!night||w.food<=8&&(extended(w)||season(w)==='Winter'))){
-        const limit=huntingLimit(w);
-        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<=limit,
-          night?crossbowRange:380);
-        if(prey)return a.task={job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
-      }
+      const hunt=huntingTask(w,a);
+      if(hunt)return a.task=hunt;
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
         a.task={job:'fish',x:4,label:'Fishing for trout'};return;
       }

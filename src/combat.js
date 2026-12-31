@@ -119,8 +119,10 @@ const GlenmossCombat = (() => {
       if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
       else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
-    }else if(stray||(shot&&(attacker.down||attacker.dead))){
-      // An accidental kill must not turn into a hunt or interrupt the defense.
+    }else if(stray||shot&&(attacker.down||attacker.dead||attacker.agent&&
+        (attacker.task?.job!=='hunt'||attacker.task.id!==a.id))){
+      // Stray bolts and shots still in flight after reassignment can kill,
+      // but must never replace a new assignment with meat collection.
       w.stats.losses++;
       effect(w,a,'poof',5);
     }else if(attacker.group==='person'&&a.kind==='Fox'){
@@ -131,6 +133,7 @@ const GlenmossCombat = (() => {
       w.stats.hunts++;
       w.nextHunt=w.tick+400+Math.floor(rand(w)*170);
       attacker.task={job:'collect',x:a.x,amount,label:'Gathering meat'};
+      if(attacker.agent)attacker.task.duty='guard';
       attacker.wait=0;
       log(w,attacker.kind+' hunted a '+a.kind.toLowerCase()+' for meat.','paw',a);
     }else{

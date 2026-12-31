@@ -17,7 +17,8 @@ const GlenmossCatalog=(()=>{
       estimateFor:'one reading break or stroll, with no village work'
     },
     guard:{
-      job:'patrol',shortLabel:'Guard the village',label:'Guards patrol the village and use crossbows to kill monsters. Optional monsterId selects one target.',
+      job:'patrol',shortLabel:'Guard the village',
+      label:'Patrol with crossbows to kill monsters first and hunt adult rabbits (2 food), deer or boar (4) at 30 food or less. Set monsterId to pursue only that monster.',
       estimateFor:'one patrol leg',targetEstimateFor:'until the selected monster dies or escapes'
     },
     harvest:{

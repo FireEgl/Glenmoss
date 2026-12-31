@@ -100,7 +100,7 @@ function cycleDescription(w,{id,target,cottage}){
   }
 }
 
-// Guard and sleep have two possible endpoints, so keep the timer explicit.
+// Guard and sleep have variable endpoints, so keep the timer explicit.
 function listText(w,plan){
   const {id,target,active,resting}=plan;
   if(id==='sleep'){
@@ -111,9 +111,7 @@ function listText(w,plan){
   }
   if(id==='guard'){
     if(target.monsterId!==undefined)return {description:'Intercept the selected monster',estimateFor:'until target dies or escapes'};
-    if(active)return assignmentText(w,plan);
-    return {description:'Patrol with crossbows to kill monsters. Optional monsterId targets one.',
-      estimateFor:catalog.guard.estimateFor};
+    return assignmentText(w,plan);
   }
   return {description:cycleDescription(w,plan)};
 }
@@ -123,8 +121,10 @@ function assignmentText(w,plan){
   const {label,estimateFor,targetEstimateFor}=catalog[id];
   const task=showActivity?a.action:target?.label||label;
   if(id==='guard'){
-    const targeted=target?.monsterId!==undefined;
-    return {description:active||targeted?task:label,estimateFor:targeted?targetEstimateFor:estimateFor};
+    if(target?.monsterId!==undefined)return {description:task,estimateFor:targetEstimateFor};
+    const job=target?.job;
+    const endpoint=job==='hunt'?'hunt and deliver meat':job==='collect'||job==='deliver'?'deliver meat':estimateFor;
+    return {description:active?task:label,estimateFor:endpoint};
   }
   if(id==='sleep'){
     const description=target&&target!==a.task?label:task;

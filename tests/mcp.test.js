@@ -14,6 +14,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
+const {creature}=require('../src/core');
 const {visitorScore}=require('../src/frames');
 const {yearTicks,hungerAfter}=require('../src/work');
 const monster=require('./monster');
@@ -1246,6 +1247,33 @@ test('guard stays active from patrol through pursuit and shooting, then resumes 
   await check();
   w.paused=true;
   assert.equal((await call('get_resources')).assignment.state,'waiting');
+});
+
+test('MCP guard describes both roles and waits through a winter meat delivery',{timeout:8000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  w.visitorsOnly=true;w.realSeason='Winter';w.food=2;
+  const {a,call}=await join('Bramble');
+  a.ration=true;
+  const prey=creature(w,'Boar',a.x-110);
+  prey.wait=prey.cd=90;
+  const list=await call('list_duties');
+  assertDutyList(list);
+  const guard=list.duties.find(d=>d.id==='guard');
+  assert.match(guard.description,/kill monsters first and hunt.*monsterId/);
+  assert.equal(guard.estimateFor,'hunt and deliver meat');
+  const pending=call('select_duty',{duty:'guard'});
+  await until(()=>a.order?.clientWaiting);
+  for(let i=0;i<200&&!a.cargo;i++)run(1);
+  assert.equal(a.load,'meat');
+  assert.equal(w.food,2);
+  assert.equal((await call('get_resources')).assignment.estimateFor,'deliver meat');
+  assert.ok(a.order.clientWaiting);
+  for(let i=0;i<200&&a.order;i++)run(1);
+  const result=await pending;
+  assert.equal(result.completedDuty,'guard');
+  assert.equal(result.villager.delivered.food,4);
+  assert.equal(w.food,6);
+  assertNoOrder(result);
 });
 
 test('targeted guard follows the alert ID through retreat until the fatal bolt',{timeout:8000},async t=>{

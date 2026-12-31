@@ -4,6 +4,7 @@ const GlenmossDuties = (() => {
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
+    game,huntingLimit,crossbowRange,dark,extended,nearbyFoe,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,needsPass,startOrder,failDuty,unsafeDutyReason,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -175,22 +176,43 @@ const GlenmossDuties = (() => {
     }
     if(reason)unavailable(a,reason,'Out of supplies');
   }
+  // Both kinds of ranger share game, hunting grounds and the recovery
+  // interval. Only residents restrict night hunting to a close emergency shot.
+  function huntingTask(w,a){
+    if(!needsFood(w)||w.tick<w.nextHunt)return;
+    const nightWatch=!a.agent&&dark(w);
+    if(nightWatch&&(w.food>8||!extended(w)&&season(w)!=='Winter'))return;
+    const limit=huntingLimit(w);
+    const prey=nearest(w.actors,a.x,b=>b.group==='animal'&&!b.dead&&!b.born&&game.includes(b.kind)&&
+      Math.abs(b.x)<=limit&&siteOpen(w,a,b),nightWatch?crossbowRange:380);
+    if(prey)return {job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
+  }
+  function guardTask(w,a,preview){
+    const id=a.order?.monsterId;
+    if(id!==undefined){
+      const foe=monsterById(w,id);
+      if(foe)return {monsterId:id,x:foe.x,life:foe.life,kind:foe.kind,retreat:foe.retreat,label:'Intercepting '+foe.kind};
+    }else if(!nearbyFoe(w,a.style===3?a:{...a,style:3})){
+      const hunt=huntingTask(w,a);
+      if(hunt)return hunt;
+    }
+    const patrol={label:'Patrol and defend the village'};
+    if(preview){
+      // Predict the next leg without advancing the worker's patrol RNG.
+      const scout={id:a.id??w.next,x:clamp(a.x,-edge,edge),patrolSide:a.patrolSide,
+        route:a.route&&{...a.route}};
+      planPatrol(w,scout);
+      patrol.x=scout.route.x;
+      patrol.pace=scout.route.pace;
+    }
+    return patrol;
+  }
   // Listing targets never reserves a site or consumes random numbers.
   function dutyTasks(w,a,preview=false){
     if(!a.agent||a.dead||(!preview&&dutyHold(a)))return {};
     const {jobs}=siteTasks(w,a,true);
     jobs.auto=leisureTask(w,a);
-    const foe=a.order?.monsterId===undefined?null:monsterById(w,a.order.monsterId);
-    jobs.guard=foe?{monsterId:foe.id,x:foe.x,life:foe.life,kind:foe.kind,retreat:foe.retreat,
-      label:'Intercepting '+foe.kind}:{label:'Patrol and defend the village'};
-    if(preview&&!foe){
-      // Predict the next leg without advancing the worker's patrol RNG.
-      const scout={id:a.id??w.next,x:clamp(a.x,-edge,edge),patrolSide:a.patrolSide,
-        route:a.route&&{...a.route}};
-      planPatrol(w,scout);
-      jobs.guard.x=scout.route.x;
-      jobs.guard.pace=scout.route.pace;
-    }
+    jobs.guard=guardTask(w,a,preview);
     if(preview){
       // A preview can point to an incident without reserving a patient,
       // bucket or graveside before next tick's dispatch.
@@ -348,6 +370,6 @@ const GlenmossDuties = (() => {
     };
   }
 
-  return {matchingSites,siteTasks,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
+  return {matchingSites,siteTasks,huntingTask,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossDuties;

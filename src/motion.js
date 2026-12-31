@@ -4,7 +4,7 @@ const GlenmossMotion=(()=>{
   // Start beyond the widest camera with space for a monster and its glow.
   const step=.1,edge=610,valleyWidth=1284,entry=valleyWidth/2+38;
   const speed={
-    walk:19,guard:21,run:40,home:22,leisure:15,lantern:25,procession:28,
+    walk:19,guard:21,hunt:23,run:40,home:22,leisure:15,lantern:25,procession:28,
     toWater:37,bucket:34,toMine:20,tunnel:18,haul:16
   };
   const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];

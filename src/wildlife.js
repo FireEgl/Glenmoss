@@ -212,24 +212,54 @@ const GlenmossWildlife = (() => {
     log(w,'A hen laid an egg.','egg',nest);
     return true;
   }
+  function feed(w,a,item,cooldown){
+    a.feeding={item,start:w.tick};
+    a.goal=a.home;a.move=false;a.wait=2.4;a.cd=cooldown;
+    effect(w,a,item==='egg'?'straw':'leaf',6,'crunch');
+  }
+  function releaseCollectors(w,site,job,reason){
+    for(const p of w.actors){
+      if(p.task?.job===job&&p.task.id===site.id&&!p.task.cones)releaseTask(p,reason);
+    }
+  }
+  function forage(w,a,v){
+    const squirrel=a.kind==='Squirrel';
+    const tree=nearest(w.trees,a.x,suitableSite.pick_apples,squirrel?180:92);
+    const food=tree||nearest(w.crops,a.x,c=>c.growth>.54,54);
+    if(!food)return false;
+    a.action=tree?'Seeking apples':'Heading to the '+food.type.toLowerCase()+' patch';
+    const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
+    if(!walk(w,a,target,v,4))return true;
+    if(tree){
+      a.action=tree.windfall?'Eating a fallen apple':'Eating an apple';
+      if(tree.windfall)delete tree.windfall;
+      else tree.fruit--;
+      feed(w,a,'apple',(squirrel?9:14)+rand(w)*13);
+      if(!suitableSite.pick_apples(tree))
+        releaseCollectors(w,tree,'pick','A '+a.kind.toLowerCase()+' ate the last apple on this tree.');
+    }else{
+      a.action='Nibbling '+food.type.toLowerCase();
+      food.growth-=.28;
+      feed(w,a,'crop',22+rand(w)*24);
+      if(rand(w)<.42)log(w,'A '+a.kind.toLowerCase()+' nibbled the '+food.type.toLowerCase()+' patch.','paw',a);
+    }
+    return true;
+  }
   // Like laying, each animal gets one successful raid per village day.
   // Check the live nest on every step. A collector can still get there first.
   function stealEgg(w,a,v){
     if(a.stoleEggDay===day(w))return false;
-    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),54);
+    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),105);
     if(!nest)return false;
     a.action='Sneaking up to a nest';
     if(!walk(w,a,nest.x,v,0))return true;
     nest.eggs--;
     a.stoleEggDay=day(w);
     a.action='Stealing an egg';
-    a.goal=a.home;a.wait=1.8;a.cd=3.8;
-    effect(w,nest,'straw',6,'crunch');
+    feed(w,a,'egg',3.8);
     const thief='A '+a.kind.toLowerCase();
     log(w,thief+' stole an egg.','egg',nest);
-    if(!nest.eggs)for(const p of w.actors){
-      if(p.task?.job==='gather'&&p.task.id===nest.id)releaseTask(p,thief+' stole the last egg from the nest.');
-    }
+    if(!nest.eggs)releaseCollectors(w,nest,'gather',thief+' stole the last egg from the nest.');
     return true;
   }
   // Animals and monsters both abandon their usual pursuits until the funnel passes.
@@ -266,7 +296,7 @@ const GlenmossWildlife = (() => {
   function wildlife(w,a) {
     // A trout carried over land stays in the osprey's talons until release.
     if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
-    if(evadeTornado(w,a))return;
+    if(evadeTornado(w,a)){delete a.feeding;return}
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
@@ -295,6 +325,10 @@ const GlenmossWildlife = (() => {
     const hunter=k==='Fox';
     const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
+    if(a.feeding){
+      if(a.wait>0&&!foe&&!a.flight&&!shelter)return;
+      delete a.feeding;
+    }
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
       delete a.nesting;
@@ -346,24 +380,7 @@ const GlenmossWildlife = (() => {
       }
       // Each bird climbs and glides on its own rhythm between visits.
       if(k==='Bluebird')a.alt+=62*(.5+.5*Math.sin(w.tick*.026+a.id*2.4))**2;
-    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
-      const tree=nearest(w.trees,a.x,suitableSite.pick_apples,45);
-      const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);
-      const food=tree||crop;
-      if(food){
-        a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
-        const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
-        if(walk(w,a,target,v,4)){
-          if(tree?.windfall)delete tree.windfall;
-          else if(tree)tree.fruit--;
-          else crop.growth-=.28;
-          a.goal=a.home;
-          effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
-          if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
-        }
-        return;
-      }
-    }
+    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)&&forage(w,a,v))return;
     wander(w,a,v,range,fly?'Fluttering':hunter?'Prowling':k==='Frog'?'Hopping':'Foraging');
   }
   // Alternate breaks per visitor. Previews can predict the destination

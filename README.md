@@ -49,7 +49,7 @@ Idle visitors read a book where they are. If they are already in a safe cottage 
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_resources`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
-A visitor can take a `guard` order at any age. By default they patrol one stretch of the valley. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
+A visitor can take a `guard` order at any age. Without a target, they defend the village and look for game when stores are at 30 food or less. One order covers a patrol leg or a hunt through meat delivery. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
 
 In a regular valley, each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
@@ -263,11 +263,13 @@ The valley starts with three villagers. Pip harvests and replants wheat, Rowan b
 
 Each adult hen visits a straw nest to lay one egg per village day. Watch for them in the morning. A startled hen flees and can try again before nightfall. Villagers carry up to three eggs at a time and add one food per egg when they reach a cottage or the mill.
 
-Foxes, squirrels and boars can each steal one egg per village day. They have to reach the nest before a collector takes the eggs. Select the theft in **Journal → Events** to see which nest they visited. Locking the clock keeps the same daily limits for laying and stealing.
+Foxes, squirrels and boars look for nests from farther away and can each steal one egg per village day. They have to reach the nest before a collector takes the eggs. Select the theft in **Journal → Events** to see which nest they visited. Locking the clock keeps the same daily limits for laying and stealing.
+
+Watch for a squirrel carrying a red apple up to its mouth. Squirrels look almost twice as far for apples as rabbits, deer, boars, hens and sheep. These animals prefer apples to a bite of a growing crop. They can eat the last apple before a picker arrives. Danger can interrupt a meal.
 
 When food climbs above 30, villagers put harvesting, egg collecting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 
-Rangers hunt adult deer, rabbits and boar for food. Winter opens up hunting all the way to the edges of the valley while the fields are frozen. With eight portions or fewer left on a winter night, a ranger can also shoot nearby game on patrol. A rabbit provides two portions, a deer or boar four. The ranger gathers the meat and carries it home.
+Resident rangers and untargeted visitor guards hunt adult deer, rabbits and boar for food. Winter opens up hunting all the way to the edges of the valley while the fields are frozen. With eight portions or fewer left on a winter night, a resident ranger can also shoot nearby game on patrol. Visitor guards can hunt day or night. After a kill, the village waits 40–57 simulation seconds before starting another hunt. A rabbit provides two portions, a deer or boar four. The ranger gathers the meat and carries it home.
 
 Villagers stop watering and weeding as soon as a crop is ready to harvest at 94% growth. If the pantry is full, ripe crops wait in the field.
 
@@ -291,7 +293,7 @@ The chances of nighttime raids and roaming monsters depend on the cottages. Each
 
 Between jobs, the ranger covers both woods at a changing pace, sometimes doubling back to check a trail or stopping to watch the stream and tree line. An alarm can interrupt a stop immediately. The ranger remembers the next waypoint through interruptions and reloads.
 
-Resident rangers protect hens by shooting foxes within crossbow range, even when the pantry is full. They check the line of fire first and always give monsters priority. Shooting a fox earns no meat and leaves the next food hunt available. MCP visitors on guard duty still target monsters.
+Resident rangers protect hens by shooting foxes within crossbow range, even when the pantry is full. They check the line of fire first and always give monsters priority. Shooting a fox earns no meat and leaves the next food hunt available. Visitors leave fox control to the resident ranger.
 
 Resident rangers use quiet stretches to rest. They head home with about **120 seconds of stamina plus the walk home** left at 1×. A ranger carrying meat delivers it at the nearest safe cottage. Meat still on the ground can wait until after sleep. A nearby monster or an alarm can interrupt the trip or wake the ranger. MCP visitors on guard keep following their client's orders.
 

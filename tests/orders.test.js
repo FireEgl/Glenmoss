@@ -5,7 +5,8 @@ const sim=require('../src/world');
 const {sleepTask}=require('../src/survival');
 const {observeOrder,carry}=require('../src/orders');
 const {damage}=require('../src/combat');
-const {streamX,douseX}=require('../src/work');
+const {creature}=require('../src/core');
+const {yearTicks,streamX,douseX}=require('../src/work');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
 const {status,viewerActor}=require('../mcp/visitor');
@@ -259,6 +260,85 @@ test('a queued assignment survives the completion of a previous delivery',()=>{
   assert.equal(patrol(),undefined);
   assert.equal(a.order,guard);
   assert.deepEqual(a.completedCycles,{harvest:1});
+});
+
+test('untargeted guards track winter game, collect it and finish only on delivery at either age',()=>{
+  for(const age of [25,80])for(const kind of ['Rabbit','Deer','Boar']){
+    const {w,a}=village();
+    w.realSeason='Winter';w.timeLock.seconds=0;w.food=4;
+    a.ration=true;a.age=age;a.birthday=-age*yearTicks;a.lifespan=95;
+    const prey=creature(w,kind,a.x-250);
+    const next=()=>duties(w,a,'guard')[0],preview=next();
+    assert.equal(preview.estimateFor,'hunt and deliver meat');
+    assert.equal(preview.x,prey.x);
+    assert.ok(!a.task);
+    assert.ok(sim.selectDuty(w,a,'guard'));
+    const watch=observeOrder(w,a),estimates=[];
+    for(const job of ['hunt','collect','deliver']){
+      assert.equal(a.task.job,job);
+      assert.equal(next().state,'active');
+      assert.equal(w.food,4);
+      assert.equal(watch(),undefined);
+      estimates.push([w.tick,next().estimatedSeconds]);
+      for(let i=0;i<800&&a.task?.job===job;i++)sim.tick(w);
+    }
+    assert.deepEqual(watch(),{outcome:'completed'});
+    assert.equal(a.completedCycles.guard,1);
+    assert.equal(w.food,4+(kind==='Rabbit'?2:4));
+    assert.equal(a.delivered.food,w.food-4);
+    assert.equal(next().estimateFor,'one patrol leg');
+    assert.ok(w.tick*sim.step<=preview.estimatedSeconds);
+    for(const [start,seconds] of estimates)assert.ok((w.tick-start)*sim.step<=seconds);
+  }
+});
+
+test('guards share prey, skip young and domestic animals and patrol when stores are full',()=>{
+  const {w,a}=village(),peer=sim.joinVillage(w,'Pine');
+  peer.x=a.x;delete peer.travel;
+  creature(w,'Hen',a.x+40);
+  creature(w,'Rabbit',a.x+50).born=1;
+  const deer=creature(w,'Deer',a.x+90);
+  w.food=31;
+  assert.equal(duties(w,a,'guard')[0].estimateFor,'one patrol leg');
+  w.food=30;
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  assert.equal(a.task.id,deer.id);
+  assert.ok(sim.selectDuty(w,peer,'guard'));
+  sim.tick(w);
+  assert.equal(peer.task.job,'patrol');
+  const foe=Object.assign(monster(w),{x:a.x-95});
+  w.actors.push(foe);sim.tick(w);
+  assert.equal(a.activityCode,'defend');
+  assert.ok(w.arrows.some(s=>s.owner===a.id&&s.id===foe.id));
+});
+
+test('retargeting during a hunt never lets a late kill or meat delivery end a monster pursuit',()=>{
+  for(const phase of ['flight','collect','deliver']){
+    const {w,a}=village();
+    const prey=creature(w,'Rabbit',a.x-100);
+    prey.wait=prey.cd=90;
+    assert.ok(sim.selectDuty(w,a,'guard'));
+    for(let i=0;i<200&&(phase==='flight'?!w.arrows.length:a.task?.job!==phase);i++)sim.tick(w);
+    assert.ok(phase==='flight'?w.arrows.length:a.task.job===phase);
+    const foe=Object.assign(monster(w),{x:520});
+    w.actors.push(foe);
+    assert.ok(sim.selectDuty(w,a,'guard',undefined,{monsterId:foe.id}));
+    const order=a.order;
+    if(phase==='flight'){
+      for(let i=0;i<15&&!prey.dead;i++)sim.tick(w);
+      assert.ok(prey.dead);
+      assert.equal(w.stats.hunts,0);
+      assert.ok(!a.task);
+    }else assert.equal(duties(w,a,'guard')[0].monsterId,foe.id);
+    assert.equal(a.order,order);
+    assert.ok(!a.completedCycles.guard);
+    damage(w,foe,foe.life,a);
+    if(phase!=='flight'){
+      for(let i=0;i<300&&!a.delivered.food;i++)sim.tick(w);
+      assert.equal(a.delivered.food,2);
+    }
+    assert.equal(a.completedCycles.guard,1);
+  }
 });
 
 test('targeted guard estimates include a prior delivery and survive a reload at either age',()=>{

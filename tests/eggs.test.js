@@ -54,6 +54,62 @@ test('foxes, squirrels and boars walk to the nest and steal once per day, even a
   }
 });
 
+test('a fox spots a distant nest, stops to eat and still bolts from danger',()=>{
+  const {w,nest,a}=raid('Fox');
+  a.home=a.x=nest.x-90;
+  advance(w,1);
+  assert.equal(a.action,'Sneaking up to a nest');
+  assert.equal(nest.eggs,2);
+  for(let i=0;i<100&&!a.feeding;i++)advance(w,1);
+  assert.equal(a.feeding.item,'egg');
+  assert.equal(nest.eggs,1);
+  advance(w,8);
+  assert.equal(a.x,nest.x);
+  const visitor=v.joinVillage(w,'Fern');
+  visitor.x=a.x-10;delete visitor.travel;
+  advance(w,1);
+  assert.ok(a.flight);
+  assert.equal(a.feeding,undefined);
+});
+
+test('squirrels seek apples before nearby crops and eat one per visit, including across a save',()=>{
+  const {w,a,nest}=raid('Squirrel');
+  nest.eggs=0;
+  const tree=w.trees.find(t=>t.x===-229),crop=w.crops[0];
+  for(const t of w.trees)if(t!==tree)t.fruit=0;
+  a.home=a.x=crop.x;
+  advance(w,1);
+  assert.equal(a.action,'Seeking apples');
+  assert.ok(a.x<crop.x);
+  assert.equal(tree.fruit,4);
+  for(let i=0;i<140&&!a.feeding;i++)advance(w,1);
+  assert.equal(a.feeding.item,'apple');
+  assert.equal(tree.fruit,3);
+  assert.equal(crop.growth,1);
+  const copy=backup.read(backup.write(w,{}),v).world;
+  advance(copy,15);
+  assert.equal(copy.actors[0].x,a.x);
+  assert.deepEqual(copy.actors[0].feeding,a.feeding);
+  advance(copy,20);
+  assert.equal(copy.actors[0].feeding,undefined);
+  assert.equal(copy.trees.find(t=>t.id===tree.id).fruit,3);
+});
+
+test('losing the final apple to a squirrel releases the picker without crediting food',()=>{
+  const {w,a,nest}=raid('Squirrel'),p=v.joinVillage(w,'Finch');
+  nest.eggs=0;
+  const tree=w.trees.find(t=>t.x===-229);
+  for(const t of w.trees)t.fruit=t===tree?1:0;
+  a.home=a.x=tree.x;
+  p.x=tree.x+90;p.ration=true;delete p.travel;
+  assert.ok(v.selectDuty(w,p,'pick_apples'));
+  advance(w,1);
+  assert.equal(tree.fruit,0);
+  assert.equal(p.order,undefined);
+  assert.match(p.failedDuty.reason,/No apples/);
+  assert.equal(w.food,10);
+});
+
 test('two hungry animals reaching the same last egg cause only one theft',()=>{
   const {w,nest,a}=raid('Squirrel');
   const boar=v.create(1).actors.find(p=>p.kind==='Boar');

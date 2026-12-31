@@ -1,6 +1,6 @@
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {dutyHold,pendingLoad,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -59,7 +59,12 @@ const GlenmossOrders = (() => {
   function startOrder(a,duty,cottage,{monsterId,since,patient}){
     const order={duty};
     if(cottage!==undefined)order.cottage=cottage;
-    if(monsterId!==undefined)order.monsterId=monsterId;
+    if(monsterId!==undefined){
+      order.monsterId=monsterId;
+      // A previous hunt must not complete a newly targeted guard order.
+      const load=pendingLoad(a);
+      if(load?.duty==='guard')delete load.duty;
+    }
     if(since!==undefined)order.since=since;
     if(duty==='rescue'&&patient)order.rescueFor=patient;
     a.order=order;

@@ -516,6 +516,9 @@ const Paint=(()=>{
       const fall=Math.min(1,elapsed/.7),bounce=clamp((elapsed-.7)/.25,0,1);
       v+=(ground-v)*fall*fall-12*bounce*(1-bounce);
     }
+    drawApple(u,v);
+  }
+  function drawApple(u,v){
     oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
     dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
   }
@@ -1961,6 +1964,18 @@ const Paint=(()=>{
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
   };
+  const muzzle={Rabbit:[5,-3],Boar:[6,-3],Deer:[11,-18],Fox:[7,-4],Hen:[5,-5],Sheep:[6,-4],Squirrel:[4,-3]};
+  const eggBite=['..i..','.iwi.','.wwi.','.iis.','..b..'];
+  const greens=['.g..g','tgggt','.tgt.','..y..','..t..'];
+  function nibble(a,t){
+    const {item,start}=a.feeding,nose=muzzle[a.kind];
+    if(!nose||!Number.isFinite(start))return;
+    const bite=((t-start*Glenmoss.step)*2.5)%1;
+    const lift=R(.5+.5*C(bite*2*PI)),[x,y]=nose;
+    if(item==='apple')drawApple(x+2-lift,y-lift);
+    else if(item==='egg'||item==='crop')stamp('snack'+item,item==='egg'?eggBite:greens,pal,x-lift,y-2-lift);
+    if(bite>.1&&bite<.65)dot(x+4*bite,y+1+6*bite,pal.i);
+  }
   function animal(a,t,steps=0){
     const k=a.kind;
     if(k==='Hen'&&a.nesting?.work){
@@ -2119,6 +2134,7 @@ const Paint=(()=>{
       else{
         if(a.born)ctx.scale(.72,.72);
         animal(a,t,steps);
+        if(a.feeding)nibble(a,t);
       }
     }
     ctx.restore();

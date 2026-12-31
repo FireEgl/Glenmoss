@@ -163,7 +163,7 @@ The message returns the recipient’s [`select_duty` call](#waiting-for-a-duty) 
 | `collect_eggs` | Collect up to three eggs from one nest and deliver them for one food each |
 | `plant`, `water`, `weed` | Tend one plot once |
 | `build`, `rebuild`, `repair` | Finish one cottage project |
-| `guard` | Patrol one stretch with a crossbow, or [pursue one monster](#choosing-a-monster) until it dies or escapes |
+| `guard` | Defend the village and hunt for food, or [pursue one monster](#choosing-a-monster) until it dies or escapes |
 | `fight_fire` | Tackle one tree or cottage fire, making multiple bucket trips if necessary |
 | `rescue` | Reach and revive one wounded or collapsed villager, including a miner underground |
 | `light_lantern` | Light one available path or porch lantern, even during daylight |
@@ -196,13 +196,17 @@ A visitor finishes an earlier delivery or underground shift even if the next job
 
 ### Choosing a monster
 
+With `{"duty":"guard"}`, monsters come first. When the way is clear and stores hold **30 food or less**, the guard can hunt an adult rabbit (2 food), deer or boar (4 food). The same crossbow and friendly-fire rules apply. Hunting is possible day or night, including out on the banks in winter. Hunters choose unclaimed game and wait 40–57 simulation seconds after a kill before starting a new hunt.
+
+One order covers one patrol leg or one hunt. If no game is available, the guard patrols. A successful hunt completes when the meat reaches a safe cottage or the mill. An earlier reply can leave the visitor working. Check `assignment.estimateFor` to see which trip the timer covers.
+
 Copy the positive integer `monsterId` from a `monster` or `cottage_attack` alert into `select_duty`.
 
 ```json
 {"duty":"guard","monsterId":66,"reason":"Intercept the brute on the eastern road."}
 ```
 
-The visitor runs into range of that monster, even across the valley. They still look for a clear shot, and someone crossing the path of a bolt can still get hurt. `assignment.monsterId` identifies the target and `assignment.x` follows its position. Retry with the same ID to keep pursuing it. A different ID switches targets. Omitting the ID selects an ordinary patrol.
+The visitor runs into range of that monster, even across the valley. They still look for a clear shot, and someone crossing the path of a bolt can still get hurt. `assignment.monsterId` identifies the target and `assignment.x` follows its position. Retry with the same ID to keep pursuing it. A different ID switches targets. An order with `monsterId` skips hunting. Omit the ID to return to patrol and hunting.
 
 In 1.68.0, a wounded monster runs toward the edge of the valley. You can still target it or retry the current order with the same ID while it flees. The guard chases it and keeps firing when the path is clear. A blocked monster can turn and fight. A monster that reaches the exit leaves permanently.
 
@@ -468,7 +472,7 @@ Every `list_duties` entry includes `description` and `estimatedSeconds`. The des
 }
 ```
 
-Two list entries include a separate `estimateFor`. For `guard`, the estimate covers one patrol leg or the pursuit until the selected monster dies or escapes. For `sleep`, the timer ends at full rest. A visitor who stays asleep afterward shows `already rested` with zero seconds left.
+Two list entries include a separate `estimateFor`. For `guard`, the estimate covers one patrol leg, a hunt through delivery, or pursuit until the selected monster dies or escapes. For `sleep`, the timer ends at full rest. A visitor who stays asleep afterward shows `already rested` with zero seconds left.
 
 Read `villager.activity` for the current action. For example, the mine entry names the tunnel and includes the iron delivery while the visitor climbs down the ladder. A visitor without a safe cottage can be reading while the sleep entry shows `state: "waiting"` and `context.safeCottages: 0`.
 
@@ -476,7 +480,7 @@ For the other 17 duties, `assignment.estimateFor` combines the goal and target. 
 
 - `estimatedSeconds` uses **real seconds at the current speed**. The planner follows the same route and movement rules as the worker, including their individual pace, acceleration, hills, turns, braking and birthdays along the way. It includes remaining work, the pause after a pickup, the return trip and unloading. It accounts for walkers immediately ahead, while later encounters can still change the arrival time. A mine trip includes ladder time, the walk along the assigned tunnel in both directions, the remaining pickaxe work and delivery. A full load takes 60 swings (35.8 seconds at 1×) at the ore face. An estimate without a tunnel assignment assumes the longer west tunnel. A guard estimate uses the next patrol route. Cottage estimates cover the whole remaining project. Both new construction and rebuilding use 25 seconds of work plus 2.7 seconds of breaks for ten sections at 1×. Repairs still take one second per health point. Glenmoss adds a 25% margin and a small allowance for positioning and rounding. If the speed changes, ask for a fresh estimate.
 - In `list_duties`, `state` is `ready`, `active` or `waiting`. Check the context of a `waiting` duty. A pause or an earlier delivery can delay valid work. Missing targets or busy sites cause an immediate failure. Estimates include a current mine trip or delivery that must finish first. Pauses and emergencies can extend the actual duration.
-- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. A patrol estimate covers one leg and combat can extend it. A targeted estimate uses the monster’s current position and health, the run into range, reloads and bolt travel. During a retreat it also uses the relative speed of the chase and the distance to the exit. Target movement, missed shots and blocked sightlines can extend a pursuit.
+- During pursuit, aiming and firing, a guard's `assignment.state` remains `active` even when `villager.task` is temporarily `null`. A patrol estimate covers one leg and combat can extend it. A hunt estimate includes tracking, aiming, bolt travel, collecting the meat and walking home. It updates as the animal moves. A targeted estimate uses the monster’s current position and health, the run into range, reloads and bolt travel. During a retreat it also uses the relative speed of the chase and the distance to the exit. Target movement, missed shots and blocked sightlines can extend a pursuit.
 - Check `villager.lastCompletedDuty` and compare `villager.completedCycles` before and after the wait. A missing counter means zero. For example, an increase in `completedCycles.harvest` confirms delivery. Arriving too late for a funeral earns no attendance credit.
 
 The repair sites in `list_duties` and the repair projects in `get_resources` include minor damage, such as a cottage at 90%. The shortage totals count only unpaid materials. Residents can put off minor repairs until the wall drops below 86%, unless the roof needs work or a repair is already paid for.

@@ -33,11 +33,13 @@ const GlenmossVillagers=(()=>{
   const hasDelivery=a=>!!a.cargo||waterTrip(a.task);
   // A load (or a miner below ground) belongs to the old order even if
   // the client has already chosen what to do after the return trip.
-  const finishing=(a,id)=>a.cargo?.duty===id||id==='mine'&&onShift(a);
+  const pendingLoad=a=>a.cargo||(a.task?.job==='collect'?a.task:undefined);
+  const finishing=(a,id)=>pendingLoad(a)?.duty===id||id==='mine'&&onShift(a);
   function taskFor(a,id){
     const task=a.task;
     if(!task)return;
-    if(task.job==='deliver')return a.cargo?.duty===id?task:undefined;
+    if(task.job==='collect'||task.job==='deliver')return pendingLoad(a)?.duty===id?task:undefined;
+    if(task.job==='hunt'&&id==='guard'&&a.order?.duty===id)return task;
     if(task.job==='douse'&&a.order?.fireTarget!==task.id)return;
     if(task.job===dutyJobs[id]&&(a.order?.duty===id||onShift(a)))return task;
   }
@@ -81,7 +83,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
+  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,pendingLoad,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
     restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

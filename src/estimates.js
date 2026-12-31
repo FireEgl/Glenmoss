@@ -108,6 +108,16 @@ function duration(w,a,id,t,hauling,delay=0){
       const approach=walk(a.x,t.x,speed.run,{stop:crossbowRange});
       return interceptTicks(a,t,approach,delay);
     }
+    if(t.job==='hunt'||t.job==='collect'){
+      // Aim and fire from range, then walk the rest of the way for the meat.
+      const tracking=t.job==='hunt',x=tracking?stopAt(a.x,t.x,crossbowRange):a.x;
+      const approach=tracking?walk(a.x,t.x,speed.hunt,{stop:crossbowRange}):0;
+      const shot=tracking?Math.max(approach+Math.max(0,workTicks.hunt-done),Math.ceil((a.cd||0)/step)-delay)
+        +Math.ceil(crossbowRange/boltSpeed)+1:0;
+      const pickup=stopAt(x,t.x,3);
+      const trip=shot+walk(x,t.x,speed.guard,{stop:3,work:true},shot)+workTicks.collect-(tracking?0:done);
+      return trip+delivery(pickup,deliveryX(w,pickup),trip);
+    }
     return walk(a.x,t.x,t.pace??a.route.pace,{stop:1,work:true})+1;
   }
   if(id==='eat_supper'||id==='light_lantern'){
@@ -152,6 +162,11 @@ function afterTrip(w,a){
   if(waterTrip(t)){
     const {x,ticks}=fireTrip(w,a,t,0,true);
     return {a:{...afterTravel(a,x,ticks),task:null},delay:ticks};
+  }
+  if(t?.job==='collect'){
+    const pickup=stopAt(a.x,t.x,3),x=stopAt(pickup,deliveryX(w,pickup),3);
+    const delay=duration(w,a,'guard',t,false);
+    return {a:{...afterTravel(a,x,delay),task:null},delay};
   }
   const mining=onShift(a);
   if(!mining&&t?.job!=='deliver')return {a,delay:0};

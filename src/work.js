@@ -23,7 +23,7 @@ const GlenmossWork=(()=>{
   }
   const workTicks={
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
-    pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
+    pick:26,gather:14,sow:19,hunt:13,collect:13,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
   // Each timber spans ten health points. Keep fractional work in the old
   // repair units so a paid section from an older save can finish in place.

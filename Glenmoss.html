@@ -645,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.74.1</footer>
+    <footer id="version">Glenmoss v1.75.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -688,7 +688,8 @@ const GlenmossCatalog=(()=>{
       estimateFor:'one reading break or stroll, with no village work'
     },
     guard:{
-      job:'patrol',shortLabel:'Guard the village',label:'Guards patrol the village and use crossbows to kill monsters. Optional monsterId selects one target.',
+      job:'patrol',shortLabel:'Guard the village',
+      label:'Patrol with crossbows to kill monsters first and hunt adult rabbits (2 food), deer or boar (4) at 30 food or less. Set monsterId to pursue only that monster.',
       estimateFor:'one patrol leg',targetEstimateFor:'until the selected monster dies or escapes'
     },
     harvest:{
@@ -814,7 +815,7 @@ const GlenmossMotion=(()=>{
   // Start beyond the widest camera with space for a monster and its glow.
   const step=.1,edge=610,valleyWidth=1284,entry=valleyWidth/2+38;
   const speed={
-    walk:19,guard:21,run:40,home:22,leisure:15,lantern:25,procession:28,
+    walk:19,guard:21,hunt:23,run:40,home:22,leisure:15,lantern:25,procession:28,
     toWater:37,bucket:34,toMine:20,tunnel:18,haul:16
   };
   const hills=[[-680,-26],[-550,-26],[-526,-13],[-450,-13],[-427,0],[-354,0],[-292,0],[-269,-10],[-201,-10],[-185,-5],[-111,-5],[-94,0],[-26,0],[60,0],[69,-3],[155,-3],[190,-16],[279,-16],[304,-4],[384,-4],[400,5],[481,5],[511,-10],[562,-10],[585,-21],[680,-21]];
@@ -947,7 +948,7 @@ const GlenmossWork=(()=>{
   }
   const workTicks={
     leisure:120,build:25,fell:40,eat:14,relight:18,reap:28,water:24,tend:32,
-    pick:26,gather:14,sow:19,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
+    pick:26,gather:14,sow:19,hunt:13,collect:13,deliver:7,repair:1/step,fill:9,douse:11,aid:2.5/step
   };
   // Each timber spans ten health points. Keep fractional work in the old
   // repair units so a paid section from an older save can finish in place.
@@ -1247,11 +1248,13 @@ const GlenmossVillagers=(()=>{
   const hasDelivery=a=>!!a.cargo||waterTrip(a.task);
   // A load (or a miner below ground) belongs to the old order even if
   // the client has already chosen what to do after the return trip.
-  const finishing=(a,id)=>a.cargo?.duty===id||id==='mine'&&onShift(a);
+  const pendingLoad=a=>a.cargo||(a.task?.job==='collect'?a.task:undefined);
+  const finishing=(a,id)=>pendingLoad(a)?.duty===id||id==='mine'&&onShift(a);
   function taskFor(a,id){
     const task=a.task;
     if(!task)return;
-    if(task.job==='deliver')return a.cargo?.duty===id?task:undefined;
+    if(task.job==='collect'||task.job==='deliver')return pendingLoad(a)?.duty===id?task:undefined;
+    if(task.job==='hunt'&&id==='guard'&&a.order?.duty===id)return task;
     if(task.job==='douse'&&a.order?.fireTarget!==task.id)return;
     if(task.job===dutyJobs[id]&&(a.order?.duty===id||onShift(a)))return task;
   }
@@ -1295,7 +1298,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
+  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,pendingLoad,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
     restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
@@ -1418,7 +1421,7 @@ if(typeof module!=='undefined')module.exports=GlenmossChronicle;
 <script>
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {dutyHold,pendingLoad,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -1477,7 +1480,12 @@ const GlenmossOrders = (() => {
   function startOrder(a,duty,cottage,{monsterId,since,patient}){
     const order={duty};
     if(cottage!==undefined)order.cottage=cottage;
-    if(monsterId!==undefined)order.monsterId=monsterId;
+    if(monsterId!==undefined){
+      order.monsterId=monsterId;
+      // A previous hunt must not complete a newly targeted guard order.
+      const load=pendingLoad(a);
+      if(load?.duty==='guard')delete load.duty;
+    }
     if(since!==undefined)order.since=since;
     if(duty==='rescue'&&patient)order.rescueFor=patient;
     a.order=order;
@@ -3192,8 +3200,10 @@ const GlenmossCombat = (() => {
       if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
       else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
-    }else if(stray||(shot&&(attacker.down||attacker.dead))){
-      // An accidental kill must not turn into a hunt or interrupt the defense.
+    }else if(stray||shot&&(attacker.down||attacker.dead||attacker.agent&&
+        (attacker.task?.job!=='hunt'||attacker.task.id!==a.id))){
+      // Stray bolts and shots still in flight after reassignment can kill,
+      // but must never replace a new assignment with meat collection.
       w.stats.losses++;
       effect(w,a,'poof',5);
     }else if(attacker.group==='person'&&a.kind==='Fox'){
@@ -3204,6 +3214,7 @@ const GlenmossCombat = (() => {
       w.stats.hunts++;
       w.nextHunt=w.tick+400+Math.floor(rand(w)*170);
       attacker.task={job:'collect',x:a.x,amount,label:'Gathering meat'};
+      if(attacker.agent)attacker.task.duty='guard';
       attacker.wait=0;
       log(w,attacker.kind+' hunted a '+a.kind.toLowerCase()+' for meat.','paw',a);
     }else{
@@ -4200,24 +4211,54 @@ const GlenmossWildlife = (() => {
     log(w,'A hen laid an egg.','egg',nest);
     return true;
   }
+  function feed(w,a,item,cooldown){
+    a.feeding={item,start:w.tick};
+    a.goal=a.home;a.move=false;a.wait=2.4;a.cd=cooldown;
+    effect(w,a,item==='egg'?'straw':'leaf',6,'crunch');
+  }
+  function releaseCollectors(w,site,job,reason){
+    for(const p of w.actors){
+      if(p.task?.job===job&&p.task.id===site.id&&!p.task.cones)releaseTask(p,reason);
+    }
+  }
+  function forage(w,a,v){
+    const squirrel=a.kind==='Squirrel';
+    const tree=nearest(w.trees,a.x,suitableSite.pick_apples,squirrel?180:92);
+    const food=tree||nearest(w.crops,a.x,c=>c.growth>.54,54);
+    if(!food)return false;
+    a.action=tree?'Seeking apples':'Heading to the '+food.type.toLowerCase()+' patch';
+    const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
+    if(!walk(w,a,target,v,4))return true;
+    if(tree){
+      a.action=tree.windfall?'Eating a fallen apple':'Eating an apple';
+      if(tree.windfall)delete tree.windfall;
+      else tree.fruit--;
+      feed(w,a,'apple',(squirrel?9:14)+rand(w)*13);
+      if(!suitableSite.pick_apples(tree))
+        releaseCollectors(w,tree,'pick','A '+a.kind.toLowerCase()+' ate the last apple on this tree.');
+    }else{
+      a.action='Nibbling '+food.type.toLowerCase();
+      food.growth-=.28;
+      feed(w,a,'crop',22+rand(w)*24);
+      if(rand(w)<.42)log(w,'A '+a.kind.toLowerCase()+' nibbled the '+food.type.toLowerCase()+' patch.','paw',a);
+    }
+    return true;
+  }
   // Like laying, each animal gets one successful raid per village day.
   // Check the live nest on every step. A collector can still get there first.
   function stealEgg(w,a,v){
     if(a.stoleEggDay===day(w))return false;
-    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),54);
+    const nest=nearest(w.nests,a.x,n=>suitableSite.collect_eggs(n)&&!scorched(w,n.x),105);
     if(!nest)return false;
     a.action='Sneaking up to a nest';
     if(!walk(w,a,nest.x,v,0))return true;
     nest.eggs--;
     a.stoleEggDay=day(w);
     a.action='Stealing an egg';
-    a.goal=a.home;a.wait=1.8;a.cd=3.8;
-    effect(w,nest,'straw',6,'crunch');
+    feed(w,a,'egg',3.8);
     const thief='A '+a.kind.toLowerCase();
     log(w,thief+' stole an egg.','egg',nest);
-    if(!nest.eggs)for(const p of w.actors){
-      if(p.task?.job==='gather'&&p.task.id===nest.id)releaseTask(p,thief+' stole the last egg from the nest.');
-    }
+    if(!nest.eggs)releaseCollectors(w,nest,'gather',thief+' stole the last egg from the nest.');
     return true;
   }
   // Animals and monsters both abandon their usual pursuits until the funnel passes.
@@ -4254,7 +4295,7 @@ const GlenmossWildlife = (() => {
   function wildlife(w,a) {
     // A trout carried over land stays in the osprey's talons until release.
     if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
-    if(evadeTornado(w,a))return;
+    if(evadeTornado(w,a)){delete a.feeding;return}
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
@@ -4283,6 +4324,10 @@ const GlenmossWildlife = (() => {
     const hunter=k==='Fox';
     const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
+    if(a.feeding){
+      if(a.wait>0&&!foe&&!a.flight&&!shelter)return;
+      delete a.feeding;
+    }
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
       delete a.nesting;
@@ -4334,24 +4379,7 @@ const GlenmossWildlife = (() => {
       }
       // Each bird climbs and glides on its own rhythm between visits.
       if(k==='Bluebird')a.alt+=62*(.5+.5*Math.sin(w.tick*.026+a.id*2.4))**2;
-    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)){
-      const tree=nearest(w.trees,a.x,suitableSite.pick_apples,45);
-      const crop=nearest(w.crops,a.x,c=>c.growth>.54,54);
-      const food=tree||crop;
-      if(food){
-        a.action=tree?'Eating fallen apples':'Nibbling '+crop.type.toLowerCase();
-        const target=tree?.windfall?windfallX(tree):food.x+(a.id%5-2)*2;
-        if(walk(w,a,target,v,4)){
-          if(tree?.windfall)delete tree.windfall;
-          else if(tree)tree.fruit--;
-          else crop.growth-=.28;
-          a.goal=a.home;
-          effect(w,a,'leaf',6,'crunch'); a.cd=22+rand(w)*24;a.wait=1.8;
-          if(!tree&&rand(w)<.42)log(w,'A '+k.toLowerCase()+' nibbled the '+crop.type.toLowerCase()+' patch.','paw',a);
-        }
-        return;
-      }
-    }
+    }else if(a.cd<=0&&['Rabbit','Boar','Deer','Hen','Sheep','Squirrel'].includes(k)&&forage(w,a,v))return;
     wander(w,a,v,range,fly?'Fluttering':hunter?'Prowling':k==='Frog'?'Hopping':'Foraging');
   }
   // Alternate breaks per visitor. Previews can predict the destination
@@ -4407,7 +4435,8 @@ const GlenmossActions = (() => {
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
       if(!prey||Math.abs(prey.x)>huntingLimit(w,true)){a.task=null;return}
-      if(aimCrossbow(w,a,prey,23,t.work>=13))t.work=(t.work||0)+1;
+      t.x=prey.x;
+      if(aimCrossbow(w,a,prey,speed.hunt,t.work>=workTicks.hunt))t.work=(t.work||0)+1;
       return;
     }
     const rule=byJob[t.job];
@@ -4425,7 +4454,7 @@ const GlenmossActions = (() => {
       return;
     }
     if(t.job==='collect'){
-      if(t.work>=13)carry(w,a,'meat',t.amount);
+      if(t.work>=workTicks.collect)carry(w,a,'meat',t.amount,0,t.duty);
       return;
     }
     if(t.job==='deliver'){
@@ -4917,6 +4946,7 @@ const GlenmossDuties = (() => {
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
+    game,huntingLimit,crossbowRange,dark,extended,nearbyFoe,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,needsPass,startOrder,failDuty,unsafeDutyReason,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -5088,22 +5118,43 @@ const GlenmossDuties = (() => {
     }
     if(reason)unavailable(a,reason,'Out of supplies');
   }
+  // Both kinds of ranger share game, hunting grounds and the recovery
+  // interval. Only residents restrict night hunting to a close emergency shot.
+  function huntingTask(w,a){
+    if(!needsFood(w)||w.tick<w.nextHunt)return;
+    const nightWatch=!a.agent&&dark(w);
+    if(nightWatch&&(w.food>8||!extended(w)&&season(w)!=='Winter'))return;
+    const limit=huntingLimit(w);
+    const prey=nearest(w.actors,a.x,b=>b.group==='animal'&&!b.dead&&!b.born&&game.includes(b.kind)&&
+      Math.abs(b.x)<=limit&&siteOpen(w,a,b),nightWatch?crossbowRange:380);
+    if(prey)return {job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
+  }
+  function guardTask(w,a,preview){
+    const id=a.order?.monsterId;
+    if(id!==undefined){
+      const foe=monsterById(w,id);
+      if(foe)return {monsterId:id,x:foe.x,life:foe.life,kind:foe.kind,retreat:foe.retreat,label:'Intercepting '+foe.kind};
+    }else if(!nearbyFoe(w,a.style===3?a:{...a,style:3})){
+      const hunt=huntingTask(w,a);
+      if(hunt)return hunt;
+    }
+    const patrol={label:'Patrol and defend the village'};
+    if(preview){
+      // Predict the next leg without advancing the worker's patrol RNG.
+      const scout={id:a.id??w.next,x:clamp(a.x,-edge,edge),patrolSide:a.patrolSide,
+        route:a.route&&{...a.route}};
+      planPatrol(w,scout);
+      patrol.x=scout.route.x;
+      patrol.pace=scout.route.pace;
+    }
+    return patrol;
+  }
   // Listing targets never reserves a site or consumes random numbers.
   function dutyTasks(w,a,preview=false){
     if(!a.agent||a.dead||(!preview&&dutyHold(a)))return {};
     const {jobs}=siteTasks(w,a,true);
     jobs.auto=leisureTask(w,a);
-    const foe=a.order?.monsterId===undefined?null:monsterById(w,a.order.monsterId);
-    jobs.guard=foe?{monsterId:foe.id,x:foe.x,life:foe.life,kind:foe.kind,retreat:foe.retreat,
-      label:'Intercepting '+foe.kind}:{label:'Patrol and defend the village'};
-    if(preview&&!foe){
-      // Predict the next leg without advancing the worker's patrol RNG.
-      const scout={id:a.id??w.next,x:clamp(a.x,-edge,edge),patrolSide:a.patrolSide,
-        route:a.route&&{...a.route}};
-      planPatrol(w,scout);
-      jobs.guard.x=scout.route.x;
-      jobs.guard.pace=scout.route.pace;
-    }
+    jobs.guard=guardTask(w,a,preview);
     if(preview){
       // A preview can point to an incident without reserving a patient,
       // bucket or graveside before next tick's dispatch.
@@ -5261,7 +5312,7 @@ const GlenmossDuties = (() => {
     };
   }
 
-  return {matchingSites,siteTasks,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
+  return {matchingSites,siteTasks,huntingTask,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossDuties;
 
@@ -5271,7 +5322,7 @@ if(typeof module!=='undefined')module.exports=GlenmossDuties;
 const GlenmossBehavior = (() => {
   const {onShift,wantsBed}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {speed,workTicks,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
+  const {edge,dark,wet,extended,nearest,safeHome,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe,monsterById}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,interrupt,checkFieldwork,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -5285,7 +5336,7 @@ const GlenmossBehavior = (() => {
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
-  const {siteTasks,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
+  const {siteTasks,huntingTask,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
   // Readers keep their seat indoors. Outside, a leisure break or a tired
   // visitor without shelter seeks a quiet spot. Other idle readers stay put.
@@ -5337,7 +5388,10 @@ const GlenmossBehavior = (() => {
   function chooseVisitor(w,a){
     if(!a.order)return;
     if(a.order.duty==='guard'){
-      if(a.order.monsterId===undefined)planPatrol(w,a);
+      if(a.order.monsterId===undefined){
+        a.task=huntingTask(w,a);
+        if(!a.task)planPatrol(w,a);
+      }
       return;
     }
     // A missing target is checked at the end of this tick. Leave the
@@ -5355,14 +5409,8 @@ const GlenmossBehavior = (() => {
     }
     if(a.style===3){
       if(!needsFood(w))return planPatrol(w,a);
-      // On winter nights and extended nights, take a close shot for a low pantry.
-      const night=dark(w);
-      if(w.tick>=w.nextHunt&&(!night||w.food<=8&&(extended(w)||season(w)==='Winter'))){
-        const limit=huntingLimit(w);
-        const prey=nearest(w.actors,a.x,b=>!b.dead&&!b.born&&game.includes(b.kind)&&Math.abs(b.x)<=limit,
-          night?crossbowRange:380);
-        if(prey)return a.task={job:'hunt',x:prey.x,id:prey.id,claimedAt:w.tick,label:'Tracking a '+prey.kind.toLowerCase()};
-      }
+      const hunt=huntingTask(w,a);
+      if(hunt)return a.task=hunt;
       if(!dark(w)&&w.actors.filter(b=>b.kind==='Trout'&&b.travel===undefined).length>1&&w.tick>=(w.nextFish||0)){
         a.task={job:'fish',x:4,label:'Fishing for trout'};return;
       }
@@ -7053,6 +7101,9 @@ const Paint=(()=>{
       const fall=Math.min(1,elapsed/.7),bounce=clamp((elapsed-.7)/.25,0,1);
       v+=(ground-v)*fall*fall-12*bounce*(1-bounce);
     }
+    drawApple(u,v);
+  }
+  function drawApple(u,v){
     oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
     dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
   }
@@ -8498,6 +8549,18 @@ const Paint=(()=>{
     Butterfly:['.#..#..','#p##p#.','#pppp#.','.#pop#.','..#po##','...###.'],
     Bee:['..ww...','.wwww..','.#y#y#.','#yy#yy#','.####..']
   };
+  const muzzle={Rabbit:[5,-3],Boar:[6,-3],Deer:[11,-18],Fox:[7,-4],Hen:[5,-5],Sheep:[6,-4],Squirrel:[4,-3]};
+  const eggBite=['..i..','.iwi.','.wwi.','.iis.','..b..'];
+  const greens=['.g..g','tgggt','.tgt.','..y..','..t..'];
+  function nibble(a,t){
+    const {item,start}=a.feeding,nose=muzzle[a.kind];
+    if(!nose||!Number.isFinite(start))return;
+    const bite=((t-start*Glenmoss.step)*2.5)%1;
+    const lift=R(.5+.5*C(bite*2*PI)),[x,y]=nose;
+    if(item==='apple')drawApple(x+2-lift,y-lift);
+    else if(item==='egg'||item==='crop')stamp('snack'+item,item==='egg'?eggBite:greens,pal,x-lift,y-2-lift);
+    if(bite>.1&&bite<.65)dot(x+4*bite,y+1+6*bite,pal.i);
+  }
   function animal(a,t,steps=0){
     const k=a.kind;
     if(k==='Hen'&&a.nesting?.work){
@@ -8656,6 +8719,7 @@ const Paint=(()=>{
       else{
         if(a.born)ctx.scale(.72,.72);
         animal(a,t,steps);
+        if(a.feeding)nibble(a,t);
       }
     }
     ctx.restore();

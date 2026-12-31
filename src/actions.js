@@ -32,7 +32,8 @@ const GlenmossActions = (() => {
     if(t.job==='hunt'){
       const prey=w.actors.find(b=>b.id===t.id&&!b.dead);
       if(!prey||Math.abs(prey.x)>huntingLimit(w,true)){a.task=null;return}
-      if(aimCrossbow(w,a,prey,23,t.work>=13))t.work=(t.work||0)+1;
+      t.x=prey.x;
+      if(aimCrossbow(w,a,prey,speed.hunt,t.work>=workTicks.hunt))t.work=(t.work||0)+1;
       return;
     }
     const rule=byJob[t.job];
@@ -50,7 +51,7 @@ const GlenmossActions = (() => {
       return;
     }
     if(t.job==='collect'){
-      if(t.work>=13)carry(w,a,'meat',t.amount);
+      if(t.work>=workTicks.collect)carry(w,a,'meat',t.amount,0,t.duty);
       return;
     }
     if(t.job==='deliver'){
