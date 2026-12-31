@@ -56,7 +56,7 @@ function watchDuty(w,a,request,reply){
     const {secondsUntilExhaustion,secondsUntilStarvation}=needs(w,a);
     const message=[duty,state,a.action,seconds+'s elapsed',
       ...(active?['~'+job.estimatedSeconds+'s remaining']:[]),
-      secondsUntilExhaustion+'s until exhaustion while awake',secondsUntilStarvation+'s until starvation'].join(' · ');
+      secondsUntilExhaustion+'s until exhaustion while awake',secondsUntilStarvation?secondsUntilStarvation+'s until starvation':'starving'].join(' · ');
     try{
       await notify({progress:seconds,...(active?{total:seconds+job.estimatedSeconds}:{}),message});
     }catch{finish('disconnected')}

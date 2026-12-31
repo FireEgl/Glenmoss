@@ -49,6 +49,8 @@ const GlenmossVillagers=(()=>{
     const indoors=!duty||duty==='sleep'||duty==='eat_supper';
     return !a.inside||!indoors;
   }
+  // Reserve a visible zero for someone who has actually lost their last HP.
+  const displayedHealth=a=>a.life>0?Math.max(.1,Math.round(a.life*10)/10):0;
   function condition(a){
     if(a.dead)return 'dead';
     if(a.down)return a.downCause?'incapacitated':'wounded';
@@ -78,7 +80,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,condition,sleeping,cottageOccupants,
+  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
     canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

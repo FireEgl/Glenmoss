@@ -65,6 +65,7 @@ function watchAlerts(w,visitor,onAlert){
       if(data.type==='fire')reportedFire=w.tick;
       const old=active.get(key);
       const changed=!old||data.type!==old.type||data.cause!==old.cause||data.yourShelter&&!old.yourShelter||
+        data.type==='hunger'&&data.secondsUntilStarvation===0&&old.secondsUntilStarvation>0||
         data.nearby&&!old.approached||data.monsterId!==old.monsterId||old.helper&&!data.helper;
       const due=changed||!data.helper&&w.tick-old.tick>=reminderTicks;
       const alert={...data,tick:due?w.tick:old.tick};
@@ -227,6 +228,7 @@ function watchAlerts(w,visitor,onAlert){
       if(type==='ration_eaten')return 'Ate the emergency ration.';
       if(type==='hunger'){
         if(visitor.task?.job==='eat')continue;
+        if(alert.secondsUntilStarvation===0)return 'Starving. Healing stops and HP falls until fed.';
         return 'Hungry. '+needs(w,visitor).secondsUntilStarvation+'s until '+
           (visitor.ration?'the emergency ration is used.':'starvation.');
       }

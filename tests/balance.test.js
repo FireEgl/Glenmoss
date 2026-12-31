@@ -113,7 +113,7 @@ test('a winter pine is claimed, harvested once and credited only on delivery',()
 
 test('the last portion waits for a starving patient, even when a hungry neighbor is already home',()=>{
   const w=quiet(),[patient,helper,neighbor]=w.actors;
-  w.food=0;patient.hunger=100;patient.x=0;helper.x=14;
+  w.food=0;patient.hunger=100;patient.life=.1;patient.x=0;patient.wait=4;helper.x=14;
   neighbor.inside=true;neighbor.x=w.houses[0].x;neighbor.hunger=74;
   v.tick(w);run(w,30);
   assert.equal(patient.downCause,'hunger');
@@ -130,8 +130,8 @@ test('the last portion waits for a starving patient, even when a hungry neighbor
 
 test('visitor duty contexts distinguish food in stores from portions available for supper',()=>{
   const w=quiet(),[patient]=w.actors;
-  w.actors=[patient];patient.hunger=100;w.food=0;
-  v.tick(w);
+  w.actors=[patient];patient.hunger=100;patient.life=.1;w.food=0;
+  run(w,30);
   const helper=v.joinVillage(w,'Bea');
   delete helper.travel;helper.x=patient.x+8;helper.hunger=60;
   const context=id=>duties(w,helper,id)[0].context;

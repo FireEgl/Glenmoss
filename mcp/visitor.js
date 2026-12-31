@@ -1,6 +1,6 @@
 'use strict';
 const v=require('../src/world');
-const {condition,sleeping}=require('../src/villagers');
+const {condition,displayedHealth,sleeping}=require('../src/villagers');
 const {fullBucket}=require('../src/construction');
 const duties=require('./duties');
 const needs=require('./needs');
@@ -27,7 +27,7 @@ function status(a,w){
     idle:!a.order&&!v.dutyHold(a),
     sleeping:sleeping(w,a),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
-    health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,
+    health:displayedHealth(a),maxHealth:10,ration:!!a.ration,
     carrying:fullBucket(a.task)?{item:'water',amount:1}:a.cargo?{item:a.load,amount:a.cargo.amount}:null,
     delivered:food||grain||wood||ore?{food,wheat:grain,timber:wood,iron:ore}:undefined,
     cottagesCompleted:a.story.homes||undefined,repairs:a.story.repairs||undefined,

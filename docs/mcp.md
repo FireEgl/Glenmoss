@@ -28,7 +28,7 @@ After `npm ci`, choose one startup command.
 | `npm run mcp` | Permanent villagers and up to six MCP visitors | `valley.json` |
 | `npm run visitors` | Up to six MCP visitors | `valley-visitors.json` |
 
-`npm run visitors` runs `node server.js --visitors-only`. It enables the same local MCP endpoint, so existing clients can connect without reconfiguration. A new valley has cottages, fields, supplies and wildlife waiting for the first visitor. The journal shows the visitor count. Visitors handle all duties, including meals, rescues and repairs. A lone visitor can sleep off exhaustion. Starvation and combat wounds require another visitor to come to their aid.
+`npm run visitors` runs `node server.js --visitors-only`. It enables the same local MCP endpoint, so existing clients can connect without reconfiguration. A new valley has cottages, fields, supplies and wildlife waiting for the first visitor. The journal shows the visitor count. Visitors handle all duties, including meals, rescues and repairs. A lone visitor can sleep off exhaustion. At 0 HP, they need another visitor to help them up.
 
 An empty visitors-only world starts paused, including after a server restart. Opening the viewer, connecting a client or reading resources leaves it paused. When `clock.autoPaused` is true, a successful `login` resumes the simulation at its saved speed. The clock stops again when the last visitor logs out, dies or their session closes or expires. Sleeping and wounded visitors still count. No simulation ticks accumulate while the valley is empty.
 
@@ -108,7 +108,7 @@ Your primary goal is to stay alive as long as possible. Your secondary goal is t
 
 Check `get_status` for the current total. Death freezes the final value even if other villagers keep the clock running. `logout` returns that same field with `villager.state` set to `not_logged_in`. A new visit starts at zero, even if you reuse the name. Repeating `login` for a living visitor in the same session preserves their time, hunger and rest.
 
-`villager.health` shows HP rounded to one decimal place, up to 10. Visitors regain 0.07 HP per simulation second outside a cottage and 0.14 HP inside, whether awake or sleeping. Natural healing pauses at 95% hunger and while down.
+`villager.health` shows HP rounded to one decimal place, up to 10. Visitors regain 0.07 HP per simulation second outside a cottage and 0.14 HP inside, whether awake or sleeping. Natural healing pauses during starvation and while down. A positive amount below 0.1 HP displays as 0.1 so that zero always means the visitor has lost their last HP.
 
 ### Visitor scoreboard
 
@@ -291,7 +291,7 @@ Each incident has an independent timer. A guard covers the monster they are acti
 | `fire` | Lightning or embers can ignite a cottage or tree. Check `bucketsRemaining`, the location, `estimatedSecondsUntilCollapse` for a cottage and `justLeft` if the visitor had to leave on the ignition tick. |
 | `cottage_destroyed` | A cottage falls. This is a separate event from the initial attack or ignition. |
 | `villager_down` | A resident or visitor collapses, the cause changes, or their rescuer breaks off and nobody takes over. The alert names the person, cause and position, including depth underground. `secondsLeft` is the rescue deadline in real seconds at the current speed. `helper` names the assigned rescuer, even while traveling. A value of `null` means nobody is assigned. `wakeInSeconds` and `receivingAid` appear when applicable. |
-| `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. With a ration, the timer counts down to its automatic use. |
+| `hunger` | Your visitor has 60 simulation seconds left on the starvation timer, even while asleep. Check `secondsUntilStarvation` and `ration`. At zero, a carried ration is eaten automatically. Without one, the warning escalates once as starvation starts. |
 | `exhaustion` | Your visitor has 60 simulation seconds of awake time left. Check `secondsUntilExhaustion`. The warning clears when sleep begins. |
 | `ration_eaten` | Your visitor consumed their emergency portion. `secondsUntilStarvation` shows the replenished timer at that instant. Packing a portion and eating an ordinary supper do not trigger this alert. |
 
@@ -485,7 +485,7 @@ Visitors start fed and fully rested. In **v1.38.0**, these two timers replace `v
 | Visitor field | What it measures | Full at 1× | Full at 5× |
 | --- | --- | ---: | ---: |
 | `villager.secondsUntilExhaustion` | How much longer the visitor can stay awake. Sleep replenishes it in up to 72 seconds at 1×. | 480 | 96 |
-| `villager.secondsUntilStarvation` | How long the visitor can go without another meal. This decreases at the same rate anywhere, even asleep. | 300 | 60 |
+| `villager.secondsUntilStarvation` | Time until starvation starts or a ration is eaten. This decreases at the same rate anywhere, even asleep. | 300 | 60 |
 
 Compare both with `estimatedSeconds` directly. All three already use real seconds at the selected speed. A pause freezes the visitor's timers. Locking daylight or syncing the sky to local time keeps them running. Use fresh readings if the speed changes.
 
@@ -497,9 +497,11 @@ Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper
 
 When `villager.ration` is true, reaching zero on the starvation timer automatically consumes that portion, even while fleeing, underground or carrying a load. Hunger drops from 100% to 50%, giving the visitor **150 seconds at 1×** or **15 seconds at 10×**. The timer excludes the spare portion until it is eaten. Eating a ration appears in `get_events` and sends a [personal alert](#danger-alerts). If supper was already ordered, the ration completes it once without drawing a second portion. Other duties and cargo stay in place.
 
+**Starvation.** When `secondsUntilStarvation` reaches zero without a ration, healing stops. The visitor loses **0.1 HP every three simulation seconds** until fed. The timer stays at zero during this period. At full health, starvation alone takes 300 more simulation seconds to cause collapse. A visitor can still finish a job or eat supper before reaching 0 HP. Eating restarts healing and clears the partial damage interval.
+
 A visitor hiding from a monster can eat inside a safe cottage. Supper takes 1.4 simulation seconds at the table and consumes one available portion on completion. If the shelter catches fire or fails, the visitor has to escape.
 
-Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. If the hunger timer reaches zero on the walk without a ration, the visitor collapses at the door or when interrupted. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
+Starting with **1.44.0**, a visitor already walking to bed can reach a safe cottage even when `secondsUntilExhaustion` reaches zero. The timer reports only the energy available for work. A new job or an interruption can cause an immediate collapse at zero. A queued sleep order offers no protection during a delivery. While walking, `sleeping` stays false. The visitor can still take damage. Starvation damage continues on the walk and during sleep. Resident rangers take their own breaks, while visitors on guard still depend on the client to choose sleep.
 
 When a visitor falls, `villager.state` becomes `incapacitated` for exhaustion or hunger and `wounded` for combat wounds. The `cause` field is `exhaustion`, `hunger` or `wounds`. All three start with **99 simulation seconds** to receive help. The `secondsLeft` countdown pauses during hands-on aid. The visitor dies if it expires.
 
@@ -507,7 +509,7 @@ When a visitor falls, `villager.state` becomes `incapacitated` for exhaustion or
 
 If every patient has a helper, the extra order returns `outcome: "failed"` with a reason such as `"Fern is already helping Bram."` The visitor earns no rescue credit and resumes idle behavior after any prior delivery. For a background order, check the `glenmoss.duty` message or `get_status.lastFailure`. If a patient recovered between the last warning and the rescue request, the reply explains that the incident ended. Until someone needs help again, every rescue request fails immediately.
 
-An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Starvation or reaching zero HP starts a new 99-second deadline and requires another villager's help.
+An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Reaching 0 HP from starvation or an attack starts a new 99-second deadline and requires another villager’s help.
 
 Starting with **1.43.0**, a hunger rescue needs one portion of food. In `list_duties`, compare `stores.food` with `reservedForAid` in the supper context or each patient's `foodRequired` in the rescue context. Single assignments report that pantry total in `context.food` for supper and `context.foodInStores` for rescue. Supper requires more food than the amount reserved for aid. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
 

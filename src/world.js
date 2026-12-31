@@ -13,7 +13,7 @@ const Glenmoss = (() => {
   const {lanternReduction,monsterPressure,lanterns,lampReport,lastLantern,initLanterns,burnDuration,
     burnWicks,lampTime,reachableLamp}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {packRation,endBedWalk,woundTicks,aidTicks,rescueTimers,woundStatus,recoverFromExhaustion,
-    canReachPatient,assignRescues,collapseFromNeeds,updateNeeds}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
+    canReachPatient,assignRescues,collapseIfExhausted,advanceHunger,updateNeeds}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {isProject,cottageByNumber,cottageIssue,projectSites,nextSection,projectCost,firePoint}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {initLife,initFamilies,memorial,discoverBodies,funeralQuiet,funeralGather,clearProcession,
     pauseFuneral,funeral}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
@@ -301,7 +301,7 @@ const Glenmoss = (() => {
       if(a.group==='person'){
         if(exhausted(a)){recoverFromExhaustion(w,a);finishMove(a,startX,startDepth);continue}
         if(a.bedWalk&&!w.houses.some(safeHome))endBedWalk(a);
-        if(!a.down&&!collapseFromNeeds(w,a))a.hunger=Work.hungerAfter(a.hunger);
+        if(!a.down&&!collapseIfExhausted(w,a))advanceHunger(a);
         // The worker renews the walking allowance only for another step
         // toward an intact cottage, including after a mid-trip reload.
         endBedWalk(a);

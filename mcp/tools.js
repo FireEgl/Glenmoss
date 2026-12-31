@@ -7,6 +7,7 @@ const {catalog}=require('../src/catalog');
 const {matchingSites,targetIssue}=require('../src/duties');
 const {currentAssignment,status}=require('./visitor');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
+const {starvationDamage,starvationInterval}=require('../src/survival');
 const duties=require('./duties');
 const needs=require('./needs');
 const watchDuty=require('./watch');
@@ -30,9 +31,9 @@ When villager.duty is idle, no order is active, even if you’re asleep. Check c
 
 Check outcome, reason, assignment and completedDuty. Failed orders stop. Interrupted orders may resume. New or escalating dangers and visitor messages can return in_progress early. Work continues. After in_progress or wait:false, check glenmoss.duty notifications or completedCycles before repeating.
 
-Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero time to starvation, a carried ration restores half the timer automatically. Sleep orders require under ${catalog.sleep.restBelow*100}% rest. Below ${catalog.sleep.idleBelow*100}%, idle readers seek a safe cottage to sleep. Wounds and starvation require rescue. Exhausted sleepers can wake unaided but are vulnerable to monsters.
+Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero, a carried ration automatically restores half the food timer. Otherwise healing stops and you lose ${starvationDamage} HP every ${starvationInterval} simulation seconds until fed. At 0 HP you need rescue. Sleep orders require under ${catalog.sleep.restBelow*100}% rest. Below ${catalog.sleep.idleBelow*100}%, idle readers seek a safe cottage to sleep. Exhausted sleepers can wake unaided but are vulnerable to monsters.
 
-Alerts warn ${warningSeconds} simulation seconds before collapse from hunger or exhaustion and report ration use. glenmoss.alert repeats unattended warnings every ${reminderSeconds} simulation seconds. Reminders pause while someone responds. Check recentAlerts for resolved incidents.
+Alerts warn ${warningSeconds} simulation seconds before starvation or exhaustion and report ration use. glenmoss.alert repeats unattended warnings every ${reminderSeconds} simulation seconds. Reminders pause while someone responds. Check recentAlerts for resolved incidents.
 
 Use light_lantern for one lamp or attend_funeral for a daytime service. lanterns.lit is village-wide. Check lastLantern and get_events for changes.
 

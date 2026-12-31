@@ -32,17 +32,62 @@ for(const agent of [false,true]){
   });
 }
 
-test('a hungry visitor stops healing at 95% even in shelter and resumes after supper',()=>{
+test('healing continues past 95% hunger, stops at starvation and resumes with supper',()=>{
   const w=quiet(),p=v.joinVillage(w,'Linden');
   w.actors=[p];delete p.travel;
   Object.assign(p,{x:w.houses[0].x,life:4,hunger:95,rest:500});
   run(w,10);
   assert.ok(p.inside);
-  assert.equal(p.life,4);
-  v.selectDuty(w,p,'eat_supper');
+  assert.ok(Math.abs(p.life-4.14)<1e-9);
+  p.hunger=99.99;
+  const before=p.life;
   run(w,30);
-  assert.ok(p.hunger<1&&p.life>4);
+  assert.equal(p.life,before);
+  v.tick(w);
+  assert.ok(Math.abs(p.life-(before-.1))<1e-9);
+  run(w,16);
+  v.selectDuty(w,p,'eat_supper');
+  run(w,14); // Supper finishes just as the next hit would be due.
+  assert.equal(p.hunger,0);
+  assert.ok(Math.abs(p.life-(before-.1+.014))<1e-9);
+  assert.equal(p.starvationTicks,0);
+  p.hunger=100;
+  const after=p.life;
+  run(w,29);
+  assert.equal(p.life,after);
+  v.tick(w);
+  assert.ok(Math.abs(p.life-(after-.1))<1e-9);
 });
+
+for(const agent of [false,true]){
+  test((agent?'a visitor':'a resident')+' loses 0.1 HP per three seconds of starvation and collapses only at zero',()=>{
+    const w=quiet(),p=agent?v.joinVillage(w,'Rowan'):w.actors[0];
+    w.actors=[p];w.food=0;delete p.travel;
+    Object.assign(p,{x:100,hunger:100,wait:400,life:10});
+    delete p.starvationTicks; // Older save at the threshold.
+    v.restore(w);
+    run(w,29);
+    assert.equal(p.life,10);
+    const copy=v.restore(JSON.parse(JSON.stringify(w)));
+    for(const world of [w,copy]){
+      const a=world.actors[0];
+      v.tick(world);
+      assert.equal(a.life,9.9);
+      run(world,2969);
+      assert.equal(a.life,.1);
+      assert.ok(!a.down);
+      assert.equal(world.stats.injuries,0);
+      v.tick(world);
+      assert.equal(a.life,0);
+      assert.equal(a.downCause,'hunger');
+      assert.equal(a.down,v.woundTicks);
+      assert.equal(world.stats.injuries,1);
+      assert.equal(v.dailySummary(world).villagers.find(r=>r.id===a.id).healthLost,10);
+      v.tick(world);
+      assert.equal(a.down,v.woundTicks-1);
+    }
+  });
+}
 
 test('residents eat and nap independently in locked daylight, including retirement and childhood',()=>{
   for(const age of [8,29,73]){
@@ -240,7 +285,7 @@ for(const visitor of [false,true]){
     assert.deepEqual(copy,w);
   });
 
-  test(who+' can reach the door hungry but still needs food',()=>{
+  test(who+' takes starvation damage on the way to bed and can reach the door alive',()=>{
     const {w,p}=journey();
     p.hunger=99.99;
     run(w,20);
@@ -248,11 +293,12 @@ for(const visitor of [false,true]){
     assert.ok(!p.down&&p.move);
     for(let i=0;i<100&&!p.down&&!p.inside;i++)v.tick(w);
     assert.ok(Math.abs(p.x-w.houses[0].x)<=3);
+    assert.ok(p.inside&&!p.down&&p.life<10);
     if(visitor){
-      assert.equal(p.downCause,'hunger');
+      assert.equal(p.hunger,100);
       assert.equal(w.food,10);
     }else{
-      assert.ok(p.inside&&!p.down);
+      assert.equal(p.hunger,0);
       assert.equal(w.food,9);
     }
   });
@@ -325,9 +371,9 @@ for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
     // A patrol or arrival at a cottage is not a trip to bed.
     if(agent)v.selectDuty(w,p,'guard');
     else p.travel=w.houses[0].x;
-    if(cause==='hunger'){w.food=0;p.hunger=99.99}
+    if(cause==='hunger'){w.food=0;p.hunger=100;p.life=.1}
     else p.rest=v.restLoss;
-    v.tick(w);
+    run(w,cause==='hunger'?30:1);
     assert.equal(p.downCause,cause);
     assert.equal(p.down,v.woundTicks);
     assert.ok(!p.move&&!p.inside&&!p.task);
@@ -407,19 +453,30 @@ for(const agent of [false,true]){
   });
 }
 
-test('a recovery nap can use a ration or turn into a starvation collapse with a 99-second deadline',()=>{
-  for(const ration of [false,true]){
+test('an exhausted sleeper can use a ration, wake up starving or run out of HP during the nap',()=>{
+  for(const [ration,life] of [[true,10],[false,10],[false,.2]]){
     const w=quiet(),p=w.actors[0];
-    w.actors=[p];Object.assign(p,{rest:0,hunger:99,ration});
+    w.actors=[p];Object.assign(p,{rest:0,hunger:99,ration,life});
     run(w,31);
+    assert.equal(p.downCause,'exhaustion');
+    assert.equal(p.life,life);
     if(ration){
-      assert.equal(p.downCause,'exhaustion');
       assert.equal(p.ration,false);
       assert.equal(p.hunger,50);
       run(w,150);
       assert.equal(p.down,0);
+      assert.equal(p.life,10);
+    }else if(life===10){
+      run(w,150);
+      assert.equal(p.down,0);
+      assert.equal(p.life,9.5);
     }else{
+      run(w,59);
+      assert.equal(p.downCause,'exhaustion');
+      assert.equal(p.life,.1);
+      v.tick(w);
       assert.equal(p.downCause,'hunger');
+      assert.equal(p.life,0);
       assert.equal(p.down,990);
       run(w,989);
       assert.equal(p.down,1);
@@ -450,7 +507,9 @@ test('an idle visitor needs supper even indoors and cannot revive themselves by 
   delete a.travel;a.x=w.houses[0].x;a.hunger=99;a.rest=500;
   run(w,5);
   assert.ok(a.inside&&a.hunger>99&&w.food===10);
-  run(w,50);
+  run(w,25);
+  assert.ok(a.inside&&!a.down&&a.hunger===100);
+  run(w,3000);
   assert.equal(a.downCause,'hunger');
   assert.ok(!a.inside);
   v.selectDuty(w,a,'eat_supper');
@@ -535,7 +594,12 @@ test('a full meal lasts exactly 300 seconds outdoors or asleep in a cottage',()=
     assert.ok(!a.down&&a.hunger<100);
     v.tick(w);
     assert.equal(a.hunger,100);
-    assert.equal(a.downCause,'hunger');
+    assert.ok(!a.down);
+    run(w,29);
+    assert.equal(a.life,10);
+    v.tick(w);
+    assert.equal(a.life,9.9);
+    assert.equal(!!a.inside,inside);
   }
 });
 

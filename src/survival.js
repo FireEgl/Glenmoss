@@ -48,10 +48,10 @@ const GlenmossSurvival = (() => {
   function enterCottage(w,a,home,pace,toSleep){
     const reach=3;
     if(!walk(w,a,home.x,pace,reach)){
-      if(toSleep&&(a.rest<=tripReserve(a,home.x,pace)||a.hunger>=100)){
+      if(toSleep&&a.rest<=tripReserve(a,home.x,pace)){
         // Count this step and the tick to enter, plus future walking ticks.
         const needed=(2+Work.travelTicks(w,a,a.x,home.x,pace,{stop:reach}))*restLoss;
-        if(a.rest<needed||a.hunger>=100){
+        if(a.rest<needed){
           a.bedWalk={unassisted:Work.afterAwake(a.rest)};
           a.rest=Math.max(a.rest,needed);
         }
@@ -187,13 +187,16 @@ const GlenmossSurvival = (() => {
     const condition=exhausted(p)?'Exhausted · wakes in '+wakeInSeconds+'s':p.downCause?'Collapsed from '+p.downCause:'Wounded';
     return condition+' · '+secondsLeft+'s to help';
   }
+  // Keep fractional healing between hits, but never leave a floating-point
+  // sliver of life after, for example, a hundred 0.1 HP hits.
+  function loseHealth(w,a,hit){
+    const before=a.life;
+    a.life=Math.max(0,Math.round((before-hit)*1e9)/1e9);
+    tally(w,a).hpLost+=before-a.life;
+  }
   function knockDown(w,a,cause){
     endBedWalk(a);
     if(a.depth&&a.task?.job==='mine')a.mineIndex=a.task.index;
-    if(cause!=='exhaustion'){
-      if(a.life>0)tally(w,a).hpLost+=a.life;
-      a.life=0;
-    }
     delete a.downCause;delete a.tendedAt;
     delete a.activityCode;
     a.down=woundTicks;a.task=null;a.move=false;a.load='';a.cargo=null;
@@ -212,11 +215,9 @@ const GlenmossSurvival = (() => {
   }
   function recoverFromExhaustion(w,p){
     if(p.tendedAt!==undefined)return;
-    p.hunger=Work.hungerAfter(p.hunger);
-    if(p.hunger>=100){
-      if(!p.ration)return knockDown(w,p,'hunger');
-      eatRation(w,p);
-    }
+    advanceHunger(p);
+    updateHealth(w,p);
+    if(!exhausted(p))return;
     p.rest=Math.min(recoveryRest,p.rest+Work.restGain);
     if(p.rest<recoveryRest){p.action=woundStatus(p);return}
     p.down=0;delete p.downCause;
@@ -296,7 +297,7 @@ const GlenmossSurvival = (() => {
     delete p.struckBy;
     const cause=p.downCause||'wounds';
     delete p.downCause;
-    p.down=0;p.life=Math.max(p.life,4);p.hunger=Math.min(p.hunger,88);
+    p.down=0;p.life=Math.max(p.life,4);p.hunger=Math.min(p.hunger,88);p.starvationTicks=0;
     if(w.food&&(cause==='hunger'||mealAvailable(w))){
       w.food--;p.hunger=Math.min(p.hunger,50);
       if(mealAvailable(w)){w.food--;p.life=Math.max(p.life,8);p.hunger=Math.min(p.hunger,30)}
@@ -349,35 +350,54 @@ const GlenmossSurvival = (() => {
     }
     return true;
   }
-  function collapseFromNeeds(w,a){
-    if(a.hunger>=100&&a.ration)eatRation(w,a);
-    // Walking to bed supplies stamina only. Check unmet hunger at the
-    // door or as soon as the walk stops.
-    if(a.rest>0&&(a.hunger<100||a.bedWalk))return false;
-    knockDown(w,a,a.hunger>=100?'hunger':'exhaustion');
+  function collapseIfExhausted(w,a){
+    if(a.rest>0)return false;
+    knockDown(w,a,'exhaustion');
     return true;
   }
+  // Only a full tick at 100% counts. The tick that empties the food
+  // timer starts the first interval, and a meal can still finish in time.
+  function advanceHunger(a){
+    if(a.hunger>=100)a.starvationTicks++;
+    else a.hunger=Work.hungerAfter(a.hunger);
+  }
   const healingPerSecond=.07,indoorMultiplier=2;
-  function updateNeeds(w,a){
-    if(a.down||a.dead)return;
+  const starvationInterval=3,starvationDamage=.1;
+  function updateHealth(w,a){
+    if(a.hunger>=100&&a.ration)eatRation(w,a);
+    if(a.hunger>=100){
+      if(a.starvationTicks>=starvationInterval/step){
+        a.starvationTicks=0;
+        loseHealth(w,a,starvationDamage);
+        if(!a.life)knockDown(w,a,'hunger');
+      }
+      return;
+    }
+    a.starvationTicks=0;
     // Apply one rate after movement so the bonus starts at the cottage door.
-    if(a.life<10&&a.hunger<95){
+    if(!a.down&&a.life<10){
       const rate=healingPerSecond*(a.inside?indoorMultiplier:1);
       a.life=Math.min(10,a.life+rate*step);
     }
+  }
+  function updateNeeds(w,a){
+    if(a.down||a.dead)return;
+    updateHealth(w,a);
+    if(a.down)return;
     // A visitor's shelter nap ends with the interruption, leaving the
     // selected duty and its completion count untouched.
     if(a.agent&&a.napping&&!a.fear)delete a.napping;
     const sleeping=a.camping||a.inside&&sleepingIndoors(w,a);
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
-    if(collapseFromNeeds(w,a))return;
+    if(collapseIfExhausted(w,a))return;
     if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.stayAsleep&&a.rest===restMax)
       completed(w,a,'sleep');
   }
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
-    canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseFromNeeds,updateNeeds};
+    canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseIfExhausted,advanceHunger,updateNeeds,
+    loseHealth,starvationInterval,starvationDamage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;

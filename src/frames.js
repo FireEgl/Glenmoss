@@ -2,6 +2,7 @@
 const GlenmossFrames=(()=>{
   const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {step,restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {displayedHealth}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
     if(limit===0)return ()=>true;
@@ -78,7 +79,7 @@ const GlenmossFrames=(()=>{
     // an uncredited one lowers it, even if the rounded score stays put.
     const changing=!w.paused&&a.dutyTicks>0&&a.dutyTicks<elapsed;
     return {
-      health:Math.round(a.life*10)/10,hunger:Math.floor(a.hunger),
+      health:displayedHealth(a),hunger:Math.floor(a.hunger),
       exhaustion:100-restPercent(a),
       minutes:Math.round(elapsed*step/60),
       efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0,

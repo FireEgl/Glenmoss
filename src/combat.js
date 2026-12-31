@@ -4,9 +4,9 @@ const GlenmossCombat = (() => {
   const {step,restMax}=Work;
   const {edge,entry,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
-  const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
+  const {log,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
-  const {woundStatus,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
+  const {woundStatus,loseHealth,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {collapse}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
 
   function scheduleRaid(w){
@@ -48,8 +48,9 @@ const GlenmossCombat = (() => {
         log(w,'Friendly fire · '+bolt+verb+victim+'.',a.group==='animal'?'paw':'shield',a);
       }
     }
-    if(a.group==='person')tally(w,a).hpLost+=Math.min(hit,a.life);
-    a.life-=hit;a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
+    if(a.group==='person')loseHealth(w,a,hit);
+    else a.life-=hit;
+    a.hurt=w.tick;effect(w,a,'hit',a.group==='animal'?5:12,a.group==='person'?'hurt':a.kind);
     // A monster can strike after the visitor's turn, before the escape
     // routine has had a chance to see it.
     if(attacker.group==='monster'&&a.order?.duty==='eat_supper'){

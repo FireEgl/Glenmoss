@@ -102,6 +102,10 @@ test('visitor scores use time since login and ordinary rest, independent of the 
   sim.setPaused(w,true);
   sim.tick(w);
   assert.deepEqual(visitorScore(w,a),{...score,trend:''});
+  a.life=.014;
+  assert.equal(visitorScore(w,a).health,.1);
+  a.life=0;
+  assert.equal(visitorScore(w,a).health,0);
   sim.leaveVillage(w,a);
   const next=sim.joinVillage(w,'Mara');
   assert.equal(visitorScore(w,next).minutes,0);

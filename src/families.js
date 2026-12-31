@@ -24,6 +24,7 @@ const GlenmossFamilies = (() => {
     a.age=age;a.birthday=w.tick-age*yearTicks;
     a.rest=restMax;
     a.ration=false;
+    a.starvationTicks=0;
     a.lifespan=72+((Math.imul(a.id,13)+w.seed%17)%17);
     a.joined=w.tick;a.generation=1;
     a.parents=[];a.kin=[];a.children=[];
@@ -40,6 +41,7 @@ const GlenmossFamilies = (() => {
       else if(oldYear!==yearTicks)oldLives.push(p);
       p.rest??=restMax;
       p.ration??=false;
+      p.starvationTicks??=0;
       // Older exhaustion collapses zeroed HP. Give those sleepers the
       // minimum health from first aid without restarting their deadline.
       if(exhausted(p)&&p.life<=0){

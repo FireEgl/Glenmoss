@@ -46,7 +46,12 @@ for(const visitor of [false,true])test((visitor?'a visitor':'a resident')+' pack
   }
   a.hunger=99.99;
   v.tick(w);
-  assert.equal(a.downCause,'hunger');
+  assert.equal(a.hunger,100);
+  assert.ok(!a.down);
+  assert.equal(a.life,10);
+  w.actors=[a];
+  run(w,30);
+  assert.equal(a.life,9.9);
 });
 
 test('the last shared meal and reserved aid cannot be taken as a ration',()=>{
