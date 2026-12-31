@@ -82,12 +82,10 @@ const tools={
     readOnly:true
   },
   get_status:{
-    description:'villager.survivedSeconds counts simulation seconds in this life, excluding pauses and stopping at death. Check age, assignment, estimatedSeconds, idle, sleeping, lastCompletedDuty, completedCycles, health, cargo and clock. '+
-      'Check alerts for tornadoes, monsters, cottage attacks, fires, downed villagers and personal hunger, exhaustion and ration_eaten warnings. recentAlerts includes ended incidents and public say and duty_reason messages from other visitors. '+
-      'secondsUntilExhaustion is awake time left. secondsUntilStarvation is time left without eating. Both use real seconds at current speed. '+
-      'villager.ration is true when carrying one emergency portion. At zero starvation time it is eaten automatically and restores half the timer ('+mealSeconds/2+' seconds at 1×). '+
-      'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
-      'lastFailure gives the stopped order and reason until the next selection. When down, secondsLeft is the rescue deadline. Exhausted sleepers can wake in wakeInSeconds. Monsters can interrupt their sleep. Wounds and starvation require rescue. Death ends the run.',
+    description:'Set waitForAlertSeconds above 0 only during an active duty. When idle, choose your next duty with select_duty. '+
+      'Check health, assignment, alerts and messages. villager.survivedSeconds counts simulation seconds in this life. '+
+      'secondsUntilExhaustion and secondsUntilStarvation use real seconds at current speed. '+
+      'At 1×, full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds, including sleep.',
     input:{waitForAlertSeconds:z.number().int().min(0).max(45).optional()
       .describe('Only during an active duty, wait up to this many real seconds for an alert, outcome, visitor message or the end of the order. Default 0 returns immediately. A positive wait while idle is an error, including after sleep reaches full rest.'),
       afterTick:z.number().int().nonnegative().optional()

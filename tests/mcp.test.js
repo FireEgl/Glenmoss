@@ -95,8 +95,9 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     assert.match(client.getInstructions(),/secondary goal is to leave Glenmoss better than you found it/);
     assert.match(client.getInstructions(),/logout ends your run/);
     assert.doesNotMatch(client.getInstructions(),/get_daily_summary/);
-    const status=tools.find(o=>o.name==='get_status').inputSchema;
-    assert.match(status.properties.waitForAlertSeconds.description,/active duty/);
+    const status=tools.find(o=>o.name==='get_status');
+    assert.match(status.description,/^[^.]*waitForAlertSeconds[^.]*only during an active duty/);
+    assert.match(status.inputSchema.properties.waitForAlertSeconds.description,/active duty/);
     assert.deepEqual(tools.filter(o=>o.inputSchema.properties.waitForAlertSeconds).map(o=>o.name),['get_status']);
     assert.doesNotMatch(client.getInstructions(),/\bguard\b|fight back|crossbow/i);
     for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
