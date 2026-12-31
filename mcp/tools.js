@@ -194,7 +194,7 @@ function createVisit(server,getWorld){
     if(!visitor||visitor.dead)return snapshot('No active duty.');
     const order=visitor.order;
     // A rejected wait must not consume unread alerts or visitor messages.
-    if(!order)return reply({error:'No active duty. Omit waitForAlertSeconds until a duty starts.'});
+    if(!order)return reply({error:'No active duty. Omit waitForAlertSeconds or use select_duty to have one to wait on.'});
     if(alerts.hasAlerts(afterTick)||request.signal?.aborted)return snapshot();
     return new Promise(resolve=>{
       function check(){

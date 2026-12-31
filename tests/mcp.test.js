@@ -911,7 +911,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' status waits requi
     assert.equal(r.isError,true);
     assert.equal(r.structuredContent,undefined);
     assert.equal(r.content.length,1);
-    assert.deepEqual(JSON.parse(r.content[0].text),{error:'No active duty. Omit waitForAlertSeconds until a duty starts.'});
+    assert.deepEqual(JSON.parse(r.content[0].text),{error:'No active duty. Omit waitForAlertSeconds or use select_duty to have one to wait on.'});
   }
   assert.equal((await wait()).waitSkipped,'No active duty.');
   await call('login',{name:'Pine'});
