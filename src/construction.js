@@ -3,7 +3,7 @@ const GlenmossConstruction = (() => {
   const {isProject}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
-  const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {wet,clearApples,rand,nearest,ground,treeHeight,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {releaseTask,suitableSite,responds,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
@@ -141,8 +141,9 @@ const GlenmossConstruction = (() => {
   const isTree=b=>b.size!==undefined;
   const fireName=b=>isTree(b)?'the '+b.type.toLowerCase()+' tree':'cottage '+(b.style+1);
   function firePoint(b){
-    const tree=isTree(b);
-    return {x:b.x+(tree?0:b.style%2?7:-14),y:ground(b.x)-(tree?Math.round(b.size*54):62)};
+    // Water and flying embers meet the flames among the lower branches.
+    if(isTree(b))return {x:b.x,y:ground(b.x)-Math.round(treeHeight(b)*b.size*.68)};
+    return {x:b.x+(b.style%2?7:-14),y:ground(b.x)-62};
   }
   function flammable(w,b){
     return !b.fire&&!(b.soakedUntil>w.tick)&&(isTree(b)?b.size>=.55:b.build===10);

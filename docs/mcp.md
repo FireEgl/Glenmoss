@@ -232,7 +232,9 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 
 At 1× in clear weather this cottage loses 4 points every two seconds. The first bucket reduces the loss to 2 points per hit. A numbered firefighting order reports destruction if the building falls. An automatic order can switch to another active fire. If the last burning cottage falls while the visitor is fetching water for it, the failure identifies the destroyed cottage.
 
-A visitor still carrying water when a fire ends can redirect the bucket to another fire within 270 world pixels, preferring cottages over trees. A numbered order still reports the original cottage’s outcome immediately. If the order has ended, the visitor can deliver that one bucket without starting another order or returning to the stream. During the trip, `villager.idle` is false, `villager.activity` names the destination and `villager.carrying` shows one unit of water until the throw. A new `fight_fire` order for that destination can take over the trip.
+A visitor still carrying water when a fire ends can redirect the bucket to another fire within 270 world pixels, preferring cottages over trees. A numbered order still reports the original cottage’s outcome immediately. If the order has ended, the visitor can deliver that one bucket without starting another order or returning to the stream. During the trip, `villager.idle` is false, `villager.activity` names the destination and `villager.carrying` shows one unit of water until the throw.
+
+A new `fight_fire` order for the same destination can take over the trip. Switching to a different duty drops the water immediately.
 
 **Severe weather.** A `tornado_warning` arrives 10 simulation seconds before a tornado appears. During the countdown `clock.weather` still reads `Hailstorm`. The warning’s `direction` is the direction of travel, so `east` means the funnel will enter from the west. The live `secondsUntilTornado` gives real seconds remaining at the current speed, rounded up. At 2× it starts at 5. Pausing freezes the countdown.
 

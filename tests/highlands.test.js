@@ -476,6 +476,38 @@ test('a bad rocket cannot hide the people beneath the fireworks, with flashes on
   assert.ok(signs(w,t).hurt);
 });
 
+test('tree fires reach from the trunk into the crown, with a narrower spread on pines',()=>{
+  const w=Glenmoss.create(11);
+  w.actors=[];
+  function flames(site,t=1){
+    const screen=canvas(),ctx=screen.getContext(),points=[];
+    site.fire=site.type?30:60;
+    ctx.fillRect=(x,y,width)=>{
+      if(ctx.fillStyle==='#de3920')points.push([x+width/2-site.x,Glenmoss.ground(site.x)-y]);
+    };
+    paint.render(screen,w,t,site.x);
+    delete site.fire;
+    return points;
+  }
+  const spread=points=>Math.max(...points.map(([x])=>Math.abs(x)));
+  const tree=x=>w.trees.find(b=>b.x===x);
+  assert.ok(flames(w.houses[0]).every(([,height])=>height>40));
+  for(const size of [1,.55]){
+    const oak=tree(-274),pine=tree(389);
+    oak.size=pine.size=size;
+    const broad=flames(oak),narrow=flames(pine);
+    assert.ok(spread(broad)>spread(narrow));
+    for(const [site,points] of [[oak,broad],[pine,narrow]]){
+      const height=Glenmoss.treeHeight(site)*size;
+      assert.ok(points.some(([,y])=>y<6));
+      assert.ok(points.some(([,y])=>y>height*.9));
+      const target=Glenmoss.ground(site.x)-Glenmoss.firePoint(site).y;
+      assert.ok(target>height*.6&&target<height*.8);
+      assert.notDeepEqual(points,flames(site,1.25));
+    }
+  }
+});
+
 test('the pennant ripples from a fixed mast and turns with the same breeze as chimney smoke',()=>{
   const w=Glenmoss.create(15);
   w.actors=[];w.weather='Wind';w.windDir=1;

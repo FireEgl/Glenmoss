@@ -359,7 +359,7 @@ When several cottages lie in ruins, residents and visitors without a specific ta
 
 If every cottage is unsafe, working adults look for the quickest way to open a door. They compare the walk, materials and work left on damaged cottages, unfinished frames and ruins. Another worker can bring timber or take over an abandoned project. The ranger keeps watch.
 
-Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
+Cottage fires follow the slope of the roof. Tree fires climb the trunk and flicker along the branches, spreading wide on leafy trees and in narrow tiers on pines. Select the fire alert to center the camera on a blaze. Open **Journal → Village** to locate burning trees and cottages, check for ruins and follow rebuilding progress.
 
 Each path and porch lantern burns for **16–20 in-world hours** each time it is lit. In the normal cycle at 1×, that’s 144–180 seconds. The timer runs through sunrise and midnight and resumes when you load your save. Hover over a lit lantern to see how long it has been burning. A puff of smoke marks the moment it goes out, and **Journal → Events** records the burn time.
 

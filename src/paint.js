@@ -2206,9 +2206,42 @@ const Paint=(()=>{
       if(u<.54&&r>1)rect(mid-r/2,y-j,r,1,u>.28?'#ffe343':'#fffbd0');
     }
   }
+  // Each tuft sits on a branch. Offsets are fractions of the crown's
+  // half-width and the tree's height, followed by flame height in pixels.
+  const leafyFire=[[-.9,.54,13],[.71,.51,16],[-.45,.64,21],[.93,.69,13],
+    [.36,.7,19],[-.76,.81,15],[-.22,.77,12],[.13,.95,18]];
+  const pineFire=[[-.87,.26,14],[.62,.35,18],[-.46,.47,16],[.68,.56,11],
+    [-.48,.69,18],[.24,.77,12],[0,.93,16]];
+  function treeFire(tree,t,wind){
+    const {x,size}=tree,y=G(x),pine=tree.type==='Pine';
+    const matureHeight=treeHeight(tree),height=matureHeight*size;
+    // Keep the outer flames on the tree, clear of neighboring roofs.
+    const span=(pine?17:Math.min(32,matureHeight*.41))*size*(x%2?-1:1);
+    const scale=clamp(matureHeight/74,.76,1.22)*size;
+    const char='#491f29',lean=-6*wind*size;
+    glow(x,y-height*.23,32*size,'#ff690aa3');
+    line(x-2,y-2,x,y-height*.39,char,4*size);
+    line(x,y-height*.39,x-2,y-height*.76,char,3*size);
+    for(let i=0;i<3;i++){
+      const side=i%2?-1:1;
+      flame(x+side*4*size,y-3-i*height*.13,t*1.22+i*4,14*scale,lean*.5);
+    }
+    for(const [dx,rise,h] of pine?pineFire:leafyFire){
+      const tipX=x+dx*span,tipY=y-rise*height,side=Math.sign(dx*span)||1;
+      const bendX=x+dx*span*.48,bendY=tipY+height*.09;
+      const phase=t+dx*7+rise*3,spark=(phase-F(phase))*8*size;
+      line(x,bendY+height*.15,bendX,bendY,char,2*size);
+      flame(tipX-side*2*scale,tipY+scale,phase,h*scale,lean);
+      flame(tipX+side*3*scale,tipY-scale,phase+3,h*.66*scale,lean*.7);
+      line(bendX,bendY,tipX+side*5*scale,tipY-1,char,2*size);
+      line((bendX+tipX)/2,(bendY+tipY)/2-1,tipX+side*2*scale,tipY,'#ff651d');
+      dot(bendX+spark*wind*.5,bendY-1-spark,'#ffb51c');
+    }
+  }
   function fire(h,t,wind){
     const {x,y}=Glenmoss.firePoint(h),tree=h.size!==undefined;
-    const size=tree?.95*h.size:.45+.55*h.fire/60,drift=-33*wind;
+    const size=tree?h.size:.45+.55*h.fire/60,drift=-33*wind;
+    if(tree)t+=Math.abs(x)*.13;
     ctx.save();
     for(let j=0;j<15;j++){
       const u=(t*.27+j/15)%1;
@@ -2216,21 +2249,15 @@ const Paint=(()=>{
       oval(x-u*drift+S(j*3+u*4)*u*11,y-7-u*85,5+13*u,5+9*u,j%2?'#403342':'#655565');
     }
     ctx.globalAlpha=1;
-    glow(x,y-7,66*size,'#ff731dd9');
-    glow(x,y+17,53*size,'#ff421581');
-    for(let i=-3;i<=3;i++){
-      const k=Math.abs(i);
-      flame(x+i*5*size,y+k*6*size,t+i*2.4,(30-k*4)*size,-8*wind);
-    }
-    if(tree){
-      for(let j=-1;j<=1;j++){
-        const u=x+j*14*size,v=y-(j===0?17:6)*size;
-        flame(u,v,t+j*4,24*size,-7*wind);
-        flame(x+j*5,G(x)-6,t*1.33+j,17*size,-3*wind);
+    glow(x,y-7,66*size,tree?'#ff631cad':'#ff731dd9');
+    glow(x,y+17,53*size,tree?'#ff411255':'#ff421581');
+    if(tree)treeFire(h,t,wind);
+    else{
+      for(let i=-3;i<=3;i++){
+        const k=Math.abs(i);
+        flame(x+i*5*size,y+k*6*size,t+i*2.4,(30-k*4)*size,-8*wind);
       }
-      glow(x,G(x)-9,30*size,'#ff690aa3');
-    }else if(h.health<50){
-      for(let j of [-1,1])flame(h.x+j*22,G(h.x)-14,t+j*3,21*size,-5*wind);
+      if(h.health<50)for(const j of [-1,1])flame(h.x+j*22,G(h.x)-14,t+j*3,21*size,-5*wind);
     }
     for(let i=0;i<14;i++){
       const u=(i*.37+t*.65)%1;
