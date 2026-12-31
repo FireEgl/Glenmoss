@@ -645,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.74.0</footer>
+    <footer id="version">Glenmoss v1.74.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -754,7 +754,7 @@ const GlenmossCatalog=(()=>{
     },
     sleep:{
       job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
-      restBelow:.75,idleBelow:.5,
+      idleBelow:.5,
       shortLabel:'Sleep',label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
@@ -1218,11 +1218,12 @@ if(typeof module!=='undefined')module.exports=GlenmossCore;
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {guardRecovery,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {guardRecovery,safeHome,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
   const defending=a=>a.activityCode==='defend';
   const aiming=a=>defending(a)||a.activityCode==='reposition';
-  const canOrderSleep=a=>a.order?.duty==='sleep'||unassistedRest(a)<restMax*catalog.sleep.restBelow;
+  const restedInBed=(w,a)=>a.stayAsleep&&a.inside&&a.task?.job==='sleep'&&a.rest===restMax&&
+    w.houses.some(h=>h.x===a.task.x&&safeHome(h));
   // The idle threshold starts a nap. Finish it even after crossing back
   // above half rest. Only an explicit order keeps the visitor in bed at full.
   function wantsBed(a){
@@ -1260,6 +1261,7 @@ const GlenmossVillagers=(()=>{
     if(a.fear.friendly)return true;
     // A healthy guard can confront a monster. Everyone shelters from a funnel.
     if(duty==='guard')return a.fear.kind==='tornado'||a.life<guardRecovery;
+    if(duty==='sleep'&&a.fear.mode==='shelter')return false;
     const indoors=!duty||duty==='sleep'||duty==='eat_supper';
     return !a.inside||!indoors;
   }
@@ -1289,13 +1291,12 @@ const GlenmossVillagers=(()=>{
     const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
-    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||
-      id==='guard'&&a.guardRest||id==='sleep'&&!canOrderSleep(a);
+    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||id==='guard'&&a.guardRest;
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
   return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
-    canOrderSleep,wantsBed,assignmentState};
+    restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
 
@@ -1846,9 +1847,6 @@ const GlenmossSurvival = (() => {
       a.fear=null;
       return false;
     }
-    // Reaching shelter can transition directly to an indoor meal.
-    if(a.task?.job==='sleep')releaseTask(a,danger(a));
-    else if(a.task?.job!=='collect')a.task=null;
     if(a.bed)leaveBed(a);
     a.wait=0;
     // In a side view every monster between a villager and a door blocks that route.
@@ -1864,6 +1862,12 @@ const GlenmossSurvival = (() => {
     const refuge=nearest(w.houses,a.x,h=>safeHome(h)&&
       (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin&&
         (!funnel||beatsFunnel(w,a,h,threat)))));
+    // Running to shelter is still progress toward an ordered nap. Follow
+    // the escape route even when the nearest cottage is out of reach.
+    if(a.task?.job==='sleep'){
+      if(!refuge||a.order?.duty!=='sleep')releaseTask(a,danger(a));
+      else if(a.task.x!==refuge.x)a.task=sleepTask(refuge);
+    }else if(a.task?.job!=='collect')a.task=null;
     if(refuge){
       a.fear.mode='shelter';
       if(!enterCottage(w,a,refuge,villagerRunSpeed,a.rest<=sleepReserve(a)))
@@ -4911,7 +4915,7 @@ if(typeof module!=='undefined')module.exports=GlenmossEnvironment;
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {canOrderSleep,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -5112,7 +5116,7 @@ const GlenmossDuties = (() => {
         jobs.attend_funeral={x:grave.x,label:'Mourn '+(w.funeral?.name||grave.name)};
     }
     const home=nearestHome(w,a.x);
-    if(home&&(preview||canOrderSleep(a)))jobs.sleep=sleepTask(home);
+    if(home)jobs.sleep=sleepTask(home);
     if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
@@ -5185,15 +5189,11 @@ const GlenmossDuties = (() => {
   function selectDuty(w,a,duty,cottage,options={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||targetIssue(w,duty,cottage,options.monsterId))return false;
     delete a.failedDuty;
+    // An explicit nap lasts until reassignment. Repeating it at full rest
+    // in the same safe bed needs no new order or second cycle of credit.
+    if(duty==='sleep'&&restedInBed(w,a))return true;
     const same=a.order?.duty===duty&&a.order.cottage===cottage&&a.order.monsterId===options.monsterId;
     const danger=unsafeDutyReason(w,a,duty);
-    const sleepIssue=duty==='sleep'&&!canOrderSleep(a)&&w.houses.some(safeHome)
-      ?'Not tired enough to sleep.':undefined;
-    // Refusing a fresh request never wakes an idle sleeper or moves a reader.
-    if(sleepIssue&&!a.order){
-      a.failedDuty={requestedDuty:duty,reason:danger||sleepIssue};
-      return false;
-    }
     // A matching order can take over an automatic nap or a spare bucket
     // already on its way. Preserve the destination and progress.
     const adopt=!a.order&&duty==='sleep'&&a.task?.job==='sleep'||
@@ -5210,11 +5210,6 @@ const GlenmossDuties = (() => {
       if(duty==='auto')a.style=5;
     }
     if(danger){failDuty(a,danger);return false}
-    if(sleepIssue){
-      if(!dutyHold(a))a.task=null;
-      unavailable(a,sleepIssue);
-      return false;
-    }
     if(same||adopt||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;

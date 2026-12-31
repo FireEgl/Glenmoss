@@ -170,7 +170,7 @@ The message returns the recipient’s [`select_duty` call](#waiting-for-a-duty) 
 | `eat_supper` | Eat one portion from village stores at a safe cottage or the mill and reset the starvation timer to 300 seconds at 1× |
 | `attend_funeral` | Attend one daytime service. Residents proceed without waiting for visitors, even those on their way |
 | `auto` | Take one passive break to read a book or go for a stroll. The visitor returns to idle afterward |
-| `sleep` | Start below 75% rest, refill the rest bar and keep sleeping until reassigned |
+| `sleep` | Seek a safe cottage at any rest level, rest fully and keep sleeping until reassigned |
 
 All 19 duties stay visible day and night. A direct order lets a visitor work through darkness or storms and gather supplies past the village's usual targets. Choose work, meals, firefighting, rescue and funeral attendance explicitly. Monsters and injuries can interrupt any activity.
 
@@ -257,7 +257,7 @@ A new `fight_fire` order for the same destination can take over the trip. A diff
 
 When the funnel appears, `clock.weather` changes to `Tornado` and a fresh `tornado` alert gives its current `x` and `direction`. At 1× the funnel moves 50 world pixels per second and reaches the outermost cottage site about 13–14 seconds after the warning. If the weather changes to a `Blizzard` before the funnel forms, visitors receive `tornado_warning_cancelled`.
 
-Visitors in its path automatically seek shelter as soon as the warning arrives, including during `guard`. A duty wait interrupted by taking cover returns `interrupted` with a reason. The assignment stays in place and resumes once the funnel passes if the work is still available. A visitor can sleep or eat inside and mine underground. If work continues, the alert can still wake a wait with `in_progress`. A miner about to surface waits below the entrance. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts` and wakes a pending status wait.
+Visitors in its path automatically seek shelter as soon as the warning arrives, including during `guard`. A duty wait interrupted by taking cover returns `interrupted` with a reason. The assignment stays in place and resumes once the funnel passes if the work is still available. A visitor can order `sleep` during the run to shelter at any rest level, eat inside or mine underground. If work continues, the alert can still wake a wait with `in_progress`. A miner about to surface waits below the entrance. A destroyed roof triggers `cottage_destroyed`. When the funnel lifts, `tornado_lifted` appears once in `recentAlerts`.
 
 Unattended dangers refresh every **10 simulation seconds** with current readings. While a blocking `select_duty` is waiting, unchanged reminders stay in tool results. Outside that duty wait they also arrive as `glenmoss.alert` notifications. That is 10 real seconds at 1× and one real second at 10×. Reading the warning leaves its schedule unchanged. A pause stops reminders. When the danger clears, reminders stop. The one-time events `cottage_destroyed` and `ration_eaten` never repeat.
 
@@ -520,11 +520,11 @@ When visitors become idle with at least **50% rest**, they read a book where the
 
 After an automatic nap, supper or the end of an alarm, a visitor already in a safe cottage can read there. In `get_resources`, an indoor reader has `state: "indoors"`, `activity: "Reading a book"` and `sleeping: false`. A new order or danger can interrupt this routine. Standing outside the door alone does not move a reader indoors.
 
-A new `{"duty":"sleep"}` order requires **less than 75% rest**. At 1× that means fewer than 360 seconds until exhaustion. At 10× it means fewer than 36 real seconds. An early order fails immediately with `Not tired enough to sleep.` An idle visitor already reading or sleeping continues uninterrupted. The `sleep` entry in `list_duties` can say `waiting` while the visitor is asleep.
+Choose `{"duty":"sleep"}` at **any rest level** to shelter in a safe cottage. A fully rested visitor outdoors still has to reach a bed. During a tornado warning, a visitor already running toward a safe door keeps sprinting. If the nearest route becomes unsafe, the visitor can take another safe route. If no safe cottage remains, the order fails.
 
-Once accepted, the order runs to full rest even after the visitor passes 75%. Use `continueOrder` during the nap to resume the wait for that same order. The order completes on the tick the scoreboard reaches 0% exhaustion, even if the visitor just changed beds. At full rest, `estimatedSeconds` is zero and the visitor stays asleep until reassigned.
+Use `continueOrder` to resume the wait for the same nap. The order completes once the visitor is in bed at 0% exhaustion. The visitor stays asleep until reassigned. A repeat request while already fully rested in that bed returns `completedDuty: "sleep"` immediately, without starting another order or earning extra credit.
 
-During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. A visitor below 75% rest can also start an explicit sleep order in that cottage.
+During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. The client can also choose `sleep` to stay in that cottage.
 
 If `assignment.context.safeCottages` is zero when the visitor needs a bed, they keep reading outside. They can seek a safe spot under a tree or in the grass. A tired visitor heads inside as soon as a safe cottage becomes available.
 

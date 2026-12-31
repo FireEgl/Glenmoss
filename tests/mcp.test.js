@@ -116,6 +116,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     assert.match(instructions,/secondary goal is to leave Glenmoss better than you found it/);
     assert.match(instructions,/logout ends your run/);
     assert.match(instructions,/villager\.duty is idle, no order is active/);
+    assert.match(instructions,/sleep to shelter in a safe cottage at any rest level/i);
     assert.match(instructions,/select_duty.*continueOrder.*orderId/);
     assert.doesNotMatch(instructions+JSON.stringify(tools),/get_status|waitForAlertSeconds|afterTick/);
     assert.match(instructions,/healing stops and you lose 0\.1 HP every 3 simulation seconds/);
@@ -190,8 +191,8 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     assert.equal(rejected.recentAlerts[0].message,'How is the cottage coming along?');
     assert.equal((await visitor.call('get_resources')).assignment.id,'build');
   }
-  const nap=failedDuty(await b.client.callTool({name:'select_duty',arguments:{wait:false,duty:'sleep'}}),'sleep');
-  assert.match(nap.reason,/not tired enough/i);
+  const nap=await b.call('select_duty',{wait:false,duty:'sleep'});
+  assert.equal(nap.assignment.id,'sleep');
   assert.equal(nap.villager.resumeDuty,undefined);
   assert.equal(nap.villager.secondsUntilExhaustion,480);
   assert.ok(!('sleepRecommended' in nap.villager));
@@ -647,42 +648,35 @@ test('background miners earn duty time and rejected requests earn none',async t=
 });
 
 for(const [stdio,speed] of [[false,1],[true,10]]){
-  test('sleep orders require less than 75% rest and leave idle reading intact at '+speed+'×',{timeout:7000},async t=>{
+  test('sleep orders seek shelter even at full rest and leave idle reading intact at '+speed+'×',{timeout:7000},async t=>{
     const {w,join,run}=await manualValley(t);
     w.speed=speed;
-    const {a,client,call}=await join('Heather',stdio);
+    const {a,call}=await join('Heather',stdio);
     const sleep=async()=>(await call('list_duties')).duties.find(d=>d.id==='sleep');
-    const reject=async wait=>{
-      const result=failedDuty(await client.callTool({name:'select_duty',arguments:{duty:'sleep',wait}},
-        undefined,{timeout:1800}),'sleep');
-      assert.match(result.reason,/not tired enough/i);
-      assert.equal(result.elapsedSeconds,0);
-      assert.equal(result.clock.tick,w.tick);
-      assert.equal(a.order,undefined);
-      return result.villager;
-    };
     const first=await sleep();
-    assert.equal(first.state,'waiting');
+    assert.equal(first.state,'ready');
     assert.match(first.description,/until reassigned.*480s awake at 1×/);
     assert.equal(first.estimateFor,'time to full rest');
-    await reject(false);
-    a.x=w.houses[0].x;
+    assert.ok(first.estimatedSeconds>0);
+    const x=a.x;
     run(4);
-    assert.ok(!a.inside&&a.rest<v.restMax);
-    assert.equal((await sleep()).state,'waiting');
-    const idle=await reject(true);
-    assert.equal(idle.sleeping,false);
-    assert.equal(idle.activity,'Reading a book');
-    assertNoOrder(await call('get_resources'));
-    assert.equal(idle.idle,true);
-    assert.equal(idle.task,null);
+    const idle=await call('get_resources');
+    assertNoOrder(idle);
+    assert.equal(idle.villager.activity,'Reading a book');
+    assert.equal(a.x,x);
+    assert.ok(!a.inside);
     assert.equal(a.dutyTicks,0);
+    a.rest=v.restMax;
+    const shelter=call('select_duty',{duty:'sleep'});
+    await until(()=>a.order?.clientWaiting);
+    run(1);
+    assert.ok(a.move&&!a.inside&&a.order?.clientWaiting);
+    for(let i=1;i<first.estimatedSeconds*speed/v.step&&a.order;i++)run(1);
+    assert.ok(a.inside&&!a.order);
+    assert.equal((await shelter).completedDuty,'sleep');
+    assert.equal(a.completedCycles.sleep,1);
     await call('select_duty',{duty:'guard',wait:false});
     a.rest=v.restMax*.75;
-    assert.equal((await sleep()).state,'waiting');
-    assert.equal((await reject(false)).secondsUntilExhaustion,360/speed);
-    await call('select_duty',{duty:'guard',wait:false});
-    run(1);
     assert.equal((await sleep()).state,'ready');
     const beforeSleep=a.dutyTicks;
     const accepted=await call('select_duty',{duty:'sleep',wait:false});
@@ -704,16 +698,19 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     assertNoOrder(done);
     assert.equal(done.villager.secondsUntilExhaustion,480/speed);
     const rested=await sleep();
-    assert.equal(rested.state,'waiting');
+    assert.equal(rested.state,'ready');
     assert.equal(rested.estimatedSeconds,0);
     assert.equal(rested.estimateFor,'already rested');
     assert.match(rested.description,/cottage 1 until reassigned/);
-    assert.equal((await reject(true)).sleeping,true);
     const ticks=a.dutyTicks;
+    const repeat=await call('select_duty',{duty:'sleep',wait:false});
+    assert.equal(repeat.completedDuty,'sleep');
+    assert.equal(repeat.villager.sleeping,true);
+    assertNoOrder(repeat);
     run(120);
     assert.ok(a.inside&&a.rest===v.restMax);
     assert.equal(a.dutyTicks,ticks);
-    assert.equal(a.completedCycles.sleep,1);
+    assert.equal(a.completedCycles.sleep,2);
   });
 }
 
@@ -1751,9 +1748,11 @@ test('select_duty waits for delivery, keeps status available and observes full r
   assert.equal(result.completedDuty,'sleep');
   assert.equal(result.villager.secondsUntilExhaustion,480);
   assert.equal(result.villager.sleeping,true);
-  await call('select_duty',{duty:'sleep'},true);
-  const again=await call('get_resources');
-  assert.match(again.lastFailure.reason,/not tired enough/i);
+  const again=await call('select_duty',{duty:'sleep'});
+  assert.equal(again.completedDuty,'sleep');
+  assert.equal(again.elapsedSeconds,0);
+  assertNoOrder(again);
+  assert.equal((await call('get_resources')).lastFailure,undefined);
   assert.equal(again.villager.sleeping,true);
   assert.equal(again.villager.completedCycles.sleep,1);
 });
@@ -2614,7 +2613,8 @@ test('switching to a blocking result and cancelling a nap leave no duplicate not
   run(500);advance(100);
   assert.equal((await meal).completedDuty,'eat_supper');
   assert.equal(a.completedCycles.sleep,1);
-  await call('select_duty',{duty:'sleep',wait:false},true);
+  const nap=await call('select_duty',{duty:'sleep',wait:false});
+  assert.equal(nap.assignment.id,'sleep');
   advance(200);
   // A later notice serves as a barrier on the same notification stream.
   await call('select_duty',{duty:'guard',wait:false});
@@ -3258,7 +3258,17 @@ test('a warning interrupts outdoor work ten seconds early and even a late visito
   assert.equal(result.clock.weather,'Hailstorm');
   assert.deepEqual(result.alerts,[{type:'tornado_warning',direction:'east',tick:10,secondsUntilTornado:10}]);
   assert.ok(a.sprinting);
-  run(40);
+  assert.ok(a.rest>v.restMax*.75);
+  const sleep=(await call('list_duties')).duties.find(d=>d.id==='sleep');
+  assert.equal(sleep.state,'ready');
+  const shelter=call('select_duty',{duty:'sleep'});
+  await until(()=>a.order?.duty==='sleep');
+  run(1);
+  assert.ok(a.sprinting&&a.order.clientWaiting);
+  run(39);
+  const done=await shelter;
+  assert.equal(done.completedDuty,'sleep');
+  assert.equal(done.villager.sleeping,true);
   assert.ok(a.inside&&!w.tornado);
   assert.equal((await call('get_resources')).alerts[0].secondsUntilTornado,6);
   w.speed=2;

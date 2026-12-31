@@ -24,7 +24,7 @@ When villager.duty is idle, no order is active, even if you’re asleep. Check c
 
 Check outcome, reason, assignment and completedDuty. Failed orders stop. Interrupted orders may resume. New or escalating dangers and visitor messages can return in_progress early. Work continues. After in_progress or wait:false, call select_duty with only continueOrder set to the returned orderId. It waits for that cycle or returns its outcome. Sending duty again can start another cycle.
 
-Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero, a carried ration automatically restores half the food timer. Otherwise healing stops and you lose ${starvationDamage} HP every ${starvationInterval} simulation seconds until fed. At 0 HP you need rescue. Sleep orders require under ${catalog.sleep.restBelow*100}% rest. Below ${catalog.sleep.idleBelow*100}%, idle readers seek a safe cottage to sleep. Exhausted sleepers can wake unaided but are vulnerable to monsters.
+Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero, a carried ration automatically restores half the food timer. Otherwise healing stops and you lose ${starvationDamage} HP every ${starvationInterval} simulation seconds until fed. At 0 HP you need rescue. Use sleep to shelter in a safe cottage at any rest level. Idle readers seek sleep below ${catalog.sleep.idleBelow*100}% rest. Exhausted sleepers can wake unaided but are vulnerable to monsters.
 
 Alerts warn ${warningSeconds} simulation seconds before starvation or exhaustion and report ration use. glenmoss.alert repeats unattended warnings every ${reminderSeconds} simulation seconds. Reminders pause while someone responds. Check recentAlerts for resolved incidents.
 
@@ -56,7 +56,7 @@ const tools={
       'Send continueOrder alone with the returned orderId to keep waiting or get the finished result. Sending duty again can start another cycle. '+
       'Missing or fully claimed targets, cowering, blocked supper or insufficient supplies fail immediately, even with wait:false. Failed orders stop. '+
       'Interrupted orders may resume. Check reason and assignment. Success includes completedDuty and both survival timers. Auto is a passive break. '+
-      'Sleep completes at full rest and continues until reassigned.',
+      'Sleep is allowed at any rest level. It completes at full rest inside a safe cottage and continues until reassigned.',
     input:{duty:z.string().min(1).max(32).optional().describe('Choose a duty from list_duties. Omit for continueOrder.'),
       continueOrder:z.number().int().positive().optional().describe('Use only this field. Wait for your existing orderId or return its outcome without starting work.'),
       wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
@@ -286,6 +286,7 @@ function createVisit(server,getWorld){
     }
     const selected=assignment();
     if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
+    if(!order)return result({outcome:'completed',completedDuty:args.duty,elapsedSeconds:0,assignment:selected});
     order.estimate??=selected.estimatedSeconds;
     order.elapsedMs??=0;
     if(args.wait===false)return result({orderId:orders.orderId,assignment:selected});

@@ -4,11 +4,12 @@
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {guardRecovery,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {guardRecovery,safeHome,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
   const defending=a=>a.activityCode==='defend';
   const aiming=a=>defending(a)||a.activityCode==='reposition';
-  const canOrderSleep=a=>a.order?.duty==='sleep'||unassistedRest(a)<restMax*catalog.sleep.restBelow;
+  const restedInBed=(w,a)=>a.stayAsleep&&a.inside&&a.task?.job==='sleep'&&a.rest===restMax&&
+    w.houses.some(h=>h.x===a.task.x&&safeHome(h));
   // The idle threshold starts a nap. Finish it even after crossing back
   // above half rest. Only an explicit order keeps the visitor in bed at full.
   function wantsBed(a){
@@ -46,6 +47,7 @@ const GlenmossVillagers=(()=>{
     if(a.fear.friendly)return true;
     // A healthy guard can confront a monster. Everyone shelters from a funnel.
     if(duty==='guard')return a.fear.kind==='tornado'||a.life<guardRecovery;
+    if(duty==='sleep'&&a.fear.mode==='shelter')return false;
     const indoors=!duty||duty==='sleep'||duty==='eat_supper';
     return !a.inside||!indoors;
   }
@@ -75,12 +77,11 @@ const GlenmossVillagers=(()=>{
     const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
-    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||
-      id==='guard'&&a.guardRest||id==='sleep'&&!canOrderSleep(a);
+    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||id==='guard'&&a.guardRest;
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
   return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
-    canOrderSleep,wantsBed,assignmentState};
+    restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

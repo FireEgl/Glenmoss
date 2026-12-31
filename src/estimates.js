@@ -8,7 +8,7 @@ const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
 const {boltDamage,guardReload,retreatSpeed}=require('./combat');
 const {deliveryX}=require('./orders');
-const {onShift,waterTrip,assignmentState}=require('./villagers');
+const {onShift,waterTrip,restedInBed,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
 const {funeralGather,funeralQuiet}=require('./families');
 const {cottageByNumber}=require('./construction');
@@ -178,7 +178,7 @@ function plans(w,visitor,only){
     // even when the task cannot be assigned yet.
     const site=cottage===undefined?undefined:cottageByNumber(w,cottage);
     const inBed=nap&&a.inside;
-    const resting=inBed&&a.stayAsleep&&a.rest===restMax;
+    const resting=id==='sleep'&&restedInBed(w,a);
     const outdoorBreak=id==='sleep'&&!a.order&&!target&&!hold&&a.travel===undefined;
     const showActivity=combat||outdoorBreak||inBed||active&&a.vigil;
     const ticks=active||bucket?duration(w,a,id,target,task?.job==='deliver'):

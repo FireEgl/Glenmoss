@@ -103,9 +103,6 @@ const GlenmossSurvival = (() => {
       a.fear=null;
       return false;
     }
-    // Reaching shelter can transition directly to an indoor meal.
-    if(a.task?.job==='sleep')releaseTask(a,danger(a));
-    else if(a.task?.job!=='collect')a.task=null;
     if(a.bed)leaveBed(a);
     a.wait=0;
     // In a side view every monster between a villager and a door blocks that route.
@@ -121,6 +118,12 @@ const GlenmossSurvival = (() => {
     const refuge=nearest(w.houses,a.x,h=>safeHome(h)&&
       (Math.abs(h.x-a.x)<=3||(h.x>=left+margin&&h.x<=right-margin&&
         (!funnel||beatsFunnel(w,a,h,threat)))));
+    // Running to shelter is still progress toward an ordered nap. Follow
+    // the escape route even when the nearest cottage is out of reach.
+    if(a.task?.job==='sleep'){
+      if(!refuge||a.order?.duty!=='sleep')releaseTask(a,danger(a));
+      else if(a.task.x!==refuge.x)a.task=sleepTask(refuge);
+    }else if(a.task?.job!=='collect')a.task=null;
     if(refuge){
       a.fear.mode='shelter';
       if(!enterCottage(w,a,refuge,villagerRunSpeed,a.rest<=sleepReserve(a)))

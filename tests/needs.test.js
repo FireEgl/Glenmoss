@@ -342,12 +342,11 @@ test('a visitor cannot bank extra stamina by changing duties or lose existing en
   for(const initial of [v.restMax,30]){
     const before=a.x;
     a.rest=initial;
-    assert.equal(v.selectDuty(w,a,'sleep'),initial!==v.restMax);
+    assert.ok(v.selectDuty(w,a,'sleep'));
     v.tick(w);
-    if(initial===v.restMax){
-      assert.equal(a.x,before);
-      assert.equal(a.rest,initial-v.restLoss);
-    }else assert.ok(a.x<before&&a.rest>initial);
+    assert.ok(a.x<before);
+    if(initial===v.restMax)assert.equal(a.rest,initial-v.restLoss);
+    else assert.ok(a.rest>initial);
     v.selectDuty(w,a,'guard');
     assert.equal(a.rest,initial-v.restLoss);
   }

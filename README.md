@@ -45,7 +45,7 @@ If your client parses [MCP replies](docs/mcp.md#compact-replies), read shared su
 
 Between orders, MCP reports `villager.duty` as `idle`. Only a client order can set the duty to `sleep`. Check `villager.sleeping` to see whether the visitor is actually asleep.
 
-Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). The order ends when the scoreboard reaches **0% exhaustion**. Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
+Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` at **any rest level** to take shelter. During a tornado warning, visitors keep sprinting to a reachable cottage. The order completes once the visitor is safely in bed at **0% exhaustion**. Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_resources`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 

@@ -809,8 +809,8 @@ test('idle readers stay put through half rest, then nap and read inside the same
   assert.equal(a.action,'Reading a book');
   assert.equal(a.x,x);
   assert.equal(a.task,null);
-  assert.equal(v.dutyTasks(w,a).sleep,undefined);
-  assert.equal(v.selectDuty(w,a,'sleep'),false);
+  assert.equal(v.dutyTasks(w,a).sleep.job,'sleep');
+  assert.equal(a.order,undefined);
   assert.equal(a.action,'Reading a book');
   a.rest=v.restMax/2;
   v.tick(w);
@@ -824,7 +824,7 @@ test('idle readers stay put through half rest, then nap and read inside the same
   assert.equal(a.task,walk);
   run(w,190);
   assert.ok(a.inside&&a.rest>v.restMax*.75);
-  assert.equal(v.selectDuty(w,a,'sleep'),false);
+  assert.equal(duties(w,a,'sleep')[0].state,'ready');
   assert.ok(a.inside&&a.task===walk);
   const door=a.x;
   run(w,200);
@@ -844,7 +844,7 @@ test('idle readers stay put through half rest, then nap and read inside the same
 });
 
 test('visitors can order sleep while reading above half rest or partway through an idle nap',()=>{
-  for(const start of [.6,.45]){
+  for(const start of [1,.75,.6,.45]){
     const {w,a}=workshop();
     a.x=w.houses[0].x+40;
     a.rest=v.restMax*start;
@@ -860,7 +860,7 @@ test('visitors can order sleep while reading above half rest or partway through 
     run(w,500);
     assert.equal(a.completedCycles.sleep,1);
     assert.ok(a.inside&&a.stayAsleep);
-    assert.equal(duties(w,a,'sleep')[0].state,'waiting');
+    assert.equal(duties(w,a,'sleep')[0].state,'ready');
   }
 });
 

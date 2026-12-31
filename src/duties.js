@@ -2,7 +2,7 @@
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {canOrderSleep,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -203,7 +203,7 @@ const GlenmossDuties = (() => {
         jobs.attend_funeral={x:grave.x,label:'Mourn '+(w.funeral?.name||grave.name)};
     }
     const home=nearestHome(w,a.x);
-    if(home&&(preview||canOrderSleep(a)))jobs.sleep=sleepTask(home);
+    if(home)jobs.sleep=sleepTask(home);
     if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
@@ -276,15 +276,11 @@ const GlenmossDuties = (() => {
   function selectDuty(w,a,duty,cottage,options={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||targetIssue(w,duty,cottage,options.monsterId))return false;
     delete a.failedDuty;
+    // An explicit nap lasts until reassignment. Repeating it at full rest
+    // in the same safe bed needs no new order or second cycle of credit.
+    if(duty==='sleep'&&restedInBed(w,a))return true;
     const same=a.order?.duty===duty&&a.order.cottage===cottage&&a.order.monsterId===options.monsterId;
     const danger=unsafeDutyReason(w,a,duty);
-    const sleepIssue=duty==='sleep'&&!canOrderSleep(a)&&w.houses.some(safeHome)
-      ?'Not tired enough to sleep.':undefined;
-    // Refusing a fresh request never wakes an idle sleeper or moves a reader.
-    if(sleepIssue&&!a.order){
-      a.failedDuty={requestedDuty:duty,reason:danger||sleepIssue};
-      return false;
-    }
     // A matching order can take over an automatic nap or a spare bucket
     // already on its way. Preserve the destination and progress.
     const adopt=!a.order&&duty==='sleep'&&a.task?.job==='sleep'||
@@ -301,11 +297,6 @@ const GlenmossDuties = (() => {
       if(duty==='auto')a.style=5;
     }
     if(danger){failDuty(a,danger);return false}
-    if(sleepIssue){
-      if(!dutyHold(a))a.task=null;
-      unavailable(a,sleepIssue);
-      return false;
-    }
     if(same||adopt||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;

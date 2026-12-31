@@ -207,12 +207,37 @@ test('a nap can start before its order and continue after the order ends',()=>{
   assert.equal(status(a,w).idle,true);
   const worked=a.dutyTicks;
   assert.ok(worked>0);
+  assert.ok(sim.selectDuty(w,a,'sleep'));
+  assert.equal(a.order,undefined);
+  assert.equal(a.task,nap);
   sim.tick(w);
   assert.equal(a.dutyTicks,worked);
   assert.deepEqual(a.completedCycles,{sleep:1});
   assert.ok(sim.selectDuty(w,a,'guard'));
   assert.equal(a.order.duty,'guard');
   assert.ok(!a.stayAsleep);
+});
+
+test('a sleep order follows a safe detour and stops when both routes are blocked',()=>{
+  const {w,a}=village(),[near,far]=w.houses;
+  far.build=10;
+  a.x=near.x+45;
+  assert.equal(a.rest,sim.restMax);
+  assert.ok(sim.selectDuty(w,a,'sleep'));
+  const watch=observeOrder(w,a);
+  assert.equal(a.task.x,near.x);
+  w.actors.push(Object.assign(monster(w),{x:near.x+13}));
+  sim.tick(w);
+  assert.equal(a.fear.mode,'shelter');
+  assert.equal(a.task.x,far.x);
+  assert.equal(duties(w,a,'sleep')[0].x,far.x);
+  assert.equal(watch(),undefined);
+  w.actors.push(Object.assign(monster(w),{x:a.x+38}));
+  sim.tick(w);
+  assert.equal(watch().outcome,'failed');
+  assert.match(watch().reason,/Cowering/);
+  assert.equal(a.order,undefined);
+  assert.equal(a.completedCycles.sleep,undefined);
 });
 
 test('a queued assignment survives the completion of a previous delivery',()=>{
