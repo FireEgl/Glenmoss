@@ -1032,7 +1032,7 @@ test('the catalog still reports material costs and reservations after a failed o
   assert.equal(JSON.stringify(w),before);
   assert.equal(job.state,'waiting');
   assert.deepEqual(job.context.stores,{timber:0,iron:0});
-  assert.deepEqual(job.context.sites[0],{x:125,cottage:2,worker:null,
+  assert.deepEqual(job.context.sites[0],{x:125,cottage:2,worker:undefined,
     nextStep:{timber:1,iron:1},remaining:{timber:5,iron:1}});
   assert.equal(job.waitingFor,undefined);
   w.wood=5;w.mine.ore=1;

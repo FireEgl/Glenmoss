@@ -9,16 +9,17 @@ const plans=require('../src/estimates');
 
 // Report observations alongside the assignment so clients can weigh their
 // choices even when no target is immediately available.
-function context(w,a,id){
-  const owner=b=>w.actors.find(p=>p.task?.id===b.id)?.kind??null;
+// A single assignment includes its own supplies. The list shares one set of stores.
+function context(w,a,id,single){
+  const owner=b=>w.actors.find(p=>p.task?.id===b.id)?.kind;
   if(v.isProject(id)){
-    return {stores:{timber:w.wood,iron:w.mine.ore},sites:matchingSites(w,id).map(h=>({
+    return {stores:single?{timber:w.wood,iron:w.mine.ore}:undefined,sites:matchingSites(w,id).map(h=>({
       cottage:h.style+1,x:h.x,worker:owner(h),remaining:v.projectCost(h,id),nextStep:v.nextSection(h)
     }))};
   }
   if(id==='mine')return {tunnels:v.mineTunnels(w)};
   if(id==='sleep')return {safeCottages:matchingSites(w,id).length};
-  if(id==='eat_supper')return {food:w.food,portionsPerMeal:1,reservedForAid:v.reservedMeals(w)};
+  if(id==='eat_supper')return {food:single?w.food:undefined,portionsPerMeal:1,reservedForAid:v.reservedMeals(w)};
   if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
   if(id==='light_lantern'){
     const lamps=v.lanterns(w);
@@ -30,7 +31,7 @@ function context(w,a,id){
     estimatedSecondsUntilCollapse:estimatedSecondsUntilCollapse(w,b),
     responders:w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).map(p=>p.kind)
   }))};
-  if(id==='rescue')return {foodInStores:w.food,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
+  if(id==='rescue')return {foodInStores:single?w.food:undefined,patients:w.actors.filter(p=>p.down&&!p.dead).map(p=>({
     name:p.kind,x:Math.round(p.x),depth:p.depth||0,cause:p.downCause||'wounds',helper:rescueHelper(w,p)?.kind??null,reachable:v.canReachPatient(w,a,p),
     foodRequired:p.downCause==='hunger'?1:0,...v.rescueTimers(p,w.speed),receivingAid:p.tendedAt===w.tick
   }))};
@@ -40,7 +41,8 @@ function context(w,a,id){
   if(id==='guard'||id==='auto')return;
   const sites=matchingSites(w,id,a);
   const occupied=sites.map(b=>({x:b.x,worker:owner(b)})).filter(b=>b.worker);
-  return {matchingSites:sites.length,occupied,...(catalog[id].sites==='crops'&&v.season(w)==='Winter'?{frozen:true}:{})};
+  return {matchingSites:sites.length,occupied:occupied.length?occupied:undefined,
+    ...(catalog[id].sites==='crops'&&v.season(w)==='Winter'?{frozen:true}:{})};
 }
 
 function duties(w,visitor,only){
@@ -59,7 +61,7 @@ function duties(w,visitor,only){
       description,x:monsterId===undefined?site?.x??target?.x:Math.round(target.x),estimatedSeconds,
       estimateFor:monsterId!==undefined?catalog[id].targetEstimateFor:
         resting?'fully rested, sleeping until reassigned':estimateFor,
-      state,context:context(w,a,id)};
+      state,context:context(w,a,id,!!only)};
   });
 }
 module.exports=duties;

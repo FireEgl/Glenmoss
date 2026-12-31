@@ -69,8 +69,10 @@ async function connect(t,url,stdio=false){
 
 function assertNoOrder({villager,assignment}){
   assert.equal(villager.duty,'idle');
+  assert.equal(typeof villager.activity,'string');
   assert.equal(assignment.id,'idle');
   assert.equal(assignment.state,'idle');
+  assert.equal(assignment.description,undefined);
   assert.equal(assignment.estimatedSeconds,0);
   assert.equal(assignment.estimateFor,undefined);
   assert.equal(assignment.x,undefined);
@@ -165,7 +167,21 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.deepEqual(second.assignment.context.sites[0].remaining,{timber:5,iron:1});
   assert.equal(second.assignment.waitingFor,undefined);
   assert.deepEqual((await b.call('get_status')).assignment,second.assignment);
-  await b.call('select_duty',{duty:'constructor'},true);
+  for(const [visitor,peer,duty] of [[a,b,'farm'],[b,a,'constructor']]){
+    await peer.call('say',{message:'How is the cottage coming along?'});
+    const response=await visitor.client.callTool({name:'select_duty',arguments:{duty}});
+    assert.equal(response.isError,true);
+    assert.equal(response.content.length,1);
+    assert.equal(response.structuredContent,undefined);
+    const rejected=JSON.parse(response.content[0].text);
+    assert.match(rejected.error,/Unknown duty.*list_duties/);
+    assert.deepEqual(rejected.validDutyIds,available.duties.map(d=>d.id));
+    assert.equal(rejected.duties,undefined);
+    assert.equal(rejected.villager.duty,'build');
+    assert.equal(rejected.clock.paused,true);
+    assert.equal(rejected.recentAlerts[0].message,'How is the cottage coming along?');
+    assert.equal((await visitor.call('get_status')).assignment.id,'build');
+  }
   const nap=failedDuty(await b.client.callTool({name:'select_duty',arguments:{wait:false,duty:'sleep'}}),'sleep');
   assert.match(nap.reason,/not tired enough/i);
   assert.equal(nap.villager.resumeDuty,undefined);
@@ -351,7 +367,7 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.equal(asleep.villager.idle,true);
   assert.equal(asleep.villager.secondsUntilExhaustion,480);
   assert.deepEqual(asleep.villager.completedCycles,{sleep:1});
-  assert.equal(asleep.villager.delivered.food,0);
+  assert.equal(asleep.villager.delivered,undefined);
   const awake=await call('select_duty',{wait:false,duty:'harvest'});
   for(let i=0;i<awake.assignment.estimatedSeconds/v.step&&!p.cargo;i++)v.tick(w);
   assert.equal(p.task.job,'deliver');
@@ -428,13 +444,13 @@ test('a sleep order without shelter reports the outdoor activity even while paus
   const order=failedDuty(await client.callTool({name:'select_duty',arguments:{wait:false,duty:'sleep'}}),'sleep');
   assert.match(order.reason,/safe cottage/);
   assert.equal(order.villager.activity,'Looking for a reading spot');
-  assert.equal(order.assignment.description,order.villager.activity);
+  assertNoOrder(order);
   w.paused=false;
   for(let i=0;i<90;i++)v.tick(w);
   const reading=await call('get_status');
   assert.equal(reading.villager.activity,'Reading under a tree');
   assert.ok(reading.villager.idle&&!reading.villager.sleeping);
-  assert.equal(reading.assignment.description,reading.villager.activity);
+  assertNoOrder(reading);
   assert.equal(reading.assignment.context.safeCottages,0);
   assert.equal(reading.villager.task,null);
   home.build=10;
@@ -550,6 +566,30 @@ async function until(condition){
   assert.ok(condition(),'MCP request did not reach expected state');
 }
 
+test('duty lists show empty stores and omit zero lifetime totals and unassigned workers',async t=>{
+  const {w,join}=await manualValley(t);
+  const {a,call}=await join('Alder');
+  w.food=w.wood=w.mine.ore=0;
+  const {villager,stores,duties}=await call('list_duties');
+  for(const key of ['delivered','cottagesCompleted','repairs','rescues','monstersSlain'])
+    assert.ok(!(key in villager));
+  assert.deepEqual(stores,{food:0,timber:0,iron:0});
+  assert.ok(duties.every(d=>d.description&&d.estimateFor));
+  const context=id=>duties.find(d=>d.id===id).context;
+  for(const id of ['build','repair','rebuild'])assert.equal(context(id).stores,undefined);
+  assert.equal(context('build').sites[0].worker,undefined);
+  assert.equal(context('eat_supper').food,undefined);
+  assert.equal(context('eat_supper').reservedForAid,0);
+  assert.equal(context('rescue').foodInStores,undefined);
+  assert.deepEqual(context('rescue').patients,[]);
+  assert.deepEqual(context('harvest'),{matchingSites:1});
+  assert.equal(context('collect_eggs').nests[0].worker,undefined);
+  assert.equal(context('collect_eggs').nests[0].eggs,0);
+  Object.assign(a.story,{homes:1,repairs:2,rescues:3,kills:4});
+  const totals=(await call('get_status')).villager;
+  assert.deepEqual([totals.cottagesCompleted,totals.repairs,totals.rescues,totals.monstersSlain],[1,2,3,4]);
+});
+
 test('invalid optional tool arguments leave the current order intact',{timeout:5000},async t=>{
   const {join}=await manualValley(t);
   const {a,call}=await join('Cedar');
@@ -610,7 +650,7 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     const idle=await reject(true);
     assert.equal(idle.sleeping,false);
     assert.equal(idle.activity,'Reading a book');
-    assert.equal((await call('get_status')).assignment.description,idle.activity);
+    assertNoOrder(await call('get_status'));
     assert.equal(idle.idle,true);
     assert.equal(idle.task,null);
     assert.equal(a.dutyTicks,0);
@@ -1077,11 +1117,12 @@ test('guard stays active from patrol through pursuit and shooting, then resumes 
   a.x=0;
   await call('select_duty',{duty:'guard',wait:false});
   const check=async()=>{
-    const {assignment}=await call('get_status');
+    const {assignment,villager}=await call('get_status');
     assert.equal(assignment.id,'guard');
     assert.equal(assignment.state,'active');
     assert.ok(Number.isFinite(assignment.estimatedSeconds)&&assignment.estimatedSeconds>0);
-    assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),assignment);
+    const guard=(await call('list_duties')).duties.find(d=>d.id==='guard');
+    assert.deepEqual(guard,{description:villager.activity,...assignment});
   };
   run(1);
   assert.equal(a.task.job,'patrol');
@@ -1121,7 +1162,8 @@ test('targeted guard follows the alert ID through retreat until the fatal bolt',
   assert.equal(assignment.monsterId,monsterId);
   assert.equal(assignment.x,Math.round(foe.x));
   assert.match(assignment.estimateFor,/dies or escapes/);
-  assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),assignment);
+  assert.equal(assignment.description,undefined);
+  assert.deepEqual((await call('list_duties')).duties.find(d=>d.id==='guard'),{...assignment,description:a.action});
   for(let i=0;i<450&&!foe.retreat;i++)run(1);
   assert.equal(foe.retreat,1);
   assert.ok(a.order.clientWaiting);
@@ -1147,7 +1189,8 @@ test('a tornado can kill the selected monster without giving a guard the kill',a
   run(5);
   const result=await call('get_status');
   assert.ok(foe.dead);
-  assert.equal(result.villager.monstersSlain,0);
+  assert.equal(a.story.kills,0);
+  assert.equal(result.villager.monstersSlain,undefined);
   assert.equal(result.villager.completedCycles.guard,1);
   assert.equal(a.order,undefined);
   assert.deepEqual(result.recentAlerts.filter(e=>e.type==='monster_killed'),[
@@ -1417,13 +1460,15 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     assert.equal(a.completedCycles.eat_supper,undefined);
     const order=await call('select_duty',{duty,wait:false});
     assert.equal(order.assignment.state,'active');
+    assert.equal(order.assignment.context.food,food);
+    assert.match(order.assignment.description,/300 seconds at 1×/);
     run(Math.ceil(order.assignment.estimatedSeconds*speed/v.step));
     assert.equal(a.completedCycles.eat_supper,1);
     const {villager,assignment}=await call('get_status');
     assert.equal(villager.state,'indoors');
     assert.ok(villager.idle&&!villager.sleeping);
     assert.equal(villager.activity,'Reading a book');
-    assert.equal(assignment.description,villager.activity);
+    assertNoOrder({villager,assignment});
     assert.equal((await supper()).state,'waiting');
     await tooEarly(false);
     assert.equal(w.food,food-1);
@@ -1553,14 +1598,14 @@ test('select_duty waits for delivery, keeps status available and observes full r
   run(28);
   const mid=await call('get_status');
   assert.equal(mid.villager.task,'deliver');
-  assert.equal(mid.villager.delivered.food,0);
+  assert.equal(mid.villager.delivered,undefined);
   run(60);
   const done=await order;
   assert.equal(done.clock.tick,w.tick);
   assert.equal(done.outcome,'completed');
-  assert.equal(done.requestedDuty,'harvest');
+  assert.equal(done.requestedDuty,undefined);
   assert.equal(done.completedDuty,'harvest');
-  assert.equal(done.villager.delivered.food,1);
+  assert.deepEqual(done.villager.delivered,{food:1,wheat:1,timber:0,iron:0});
   assert.equal(done.villager.completedCycles.harvest,1);
   assertNoOrder(done);
   await call('select_duty',{duty:'guard',wait:false});
@@ -1603,7 +1648,7 @@ test('auto describes passive leisure and waits through an earlier delivery for i
   for(let i=0;i<1000&&a.order?.duty==='auto';i++)run(1);
   assert.equal(a.order,undefined);
   const done=await auto;
-  assert.equal(done.requestedDuty,'auto');
+  assert.equal(done.requestedDuty,undefined);
   assert.equal(done.outcome,'completed');
   assert.equal(done.completedDuty,'auto');
   assert.deepEqual(done.villager.completedCycles,{harvest:1,auto:1});
@@ -2556,7 +2601,8 @@ test('busy tunnels fail immediately, name both owners and require a fresh select
   const resources=await first.call('get_resources');
   assert.equal(resources.claims.filter(c=>c.duty==='mine').length,2);
   assert.deepEqual(resources.mine.tunnels,tunnels);
-  assert.deepEqual(resources.mine.queue,[]);
+  assert.equal(resources.mine.occupied,true);
+  assert.equal(resources.mine.queue,undefined);
   const {events}=await last.call('get_events',{after:start,category:'claims'});
   assert.equal(events.length,2);
   assert.match(events[0].text,/Nova.*mine.*Thyme 8.*Hazel/);
@@ -2855,7 +2901,7 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' selects a numbered
   const plan=(await call('list_duties')).duties.find(d=>d.id==='repair');
   assert.equal(plan.cottage,2);
   assert.equal(plan.estimatedSeconds,eta);
-  assert.equal(plan.context.sites[0].worker,null);
+  assert.equal(plan.context.sites[0].worker,undefined);
   assert.equal(plan.context.sites[1].worker,'Wren');
   run(eta/v.step);
   const done=await repeat;

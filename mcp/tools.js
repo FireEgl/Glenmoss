@@ -267,8 +267,12 @@ function createVisit(server,getWorld){
           if(matchingSites(w,id).length)offered.set(id,w.tick);
         }
       }
-      if(resources)return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
-      return result({duties:duties(w,visitor)});
+      if(resources){
+        // The shared simulation still exposes an empty queue for older callers.
+        delete resources.mine.queue;
+        return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
+      }
+      return result({duties:duties(w,visitor),stores:{food:w.food,timber:w.wood,iron:w.mine.ore}});
     }
     const assignment=()=>currentAssignment(w,visitor);
     if(name==='get_status')return waitForAlert(w,args,request,waitSkipped=>
@@ -308,7 +312,7 @@ function createVisit(server,getWorld){
       return reply({sent:true,recipients,tick:w.tick});
     }
     if(!Object.hasOwn(v.dutyJobs,args.duty))
-      return result({error:'Unknown duty. Choose an id from the list.',duties:duties(w,visitor)});
+      return result({error:'Unknown duty. Call list_duties for details.',validDutyIds:Object.keys(v.dutyJobs)});
     // Reject an incompatible target before replacing a valid pending order.
     const issue=targetIssue(w,args.duty,args.cottage,args.monsterId);
     if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,monsterId:args.monsterId,

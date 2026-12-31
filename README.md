@@ -41,6 +41,8 @@ Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Re
 
 Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation.
 
+If your client parses [MCP replies](docs/mcp.md#compact-replies), read shared supplies from the top-level `stores` in `list_duties` and completed orders from `completedDuty`. A misspelled duty returns `validDutyIds` and leaves the current order in place.
+
 Between orders, MCP reports `villager.duty` as `idle`. Only a client order can set the duty to `sleep`. Check `villager.sleeping` to see whether the visitor is actually asleep.
 
 Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). The order ends when the scoreboard reaches **0% exhaustion**. Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.

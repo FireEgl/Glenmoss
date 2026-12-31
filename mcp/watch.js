@@ -22,9 +22,9 @@ function watchDuty(w,a,request,reply){
     clearInterval(checkTimer);
     clearInterval(progressTimer);
     signal?.removeEventListener('abort',cancel);
-    const completedDuty=outcome==='completed'?requestedDuty:undefined;
+    const duty=outcome==='completed'?{completedDuty:requestedDuty}:{requestedDuty};
     const conflict=outcome==='failed'?a.failedDuty?.conflict:undefined;
-    reply({outcome,requestedDuty,completedDuty,reason,conflict,monsterId:order.monsterId,
+    reply({outcome,...duty,reason,conflict,monsterId:order.monsterId,
       targetOutcome:order.targetOutcome,elapsedSeconds:Math.round(elapsed()/1000)});
   }
   const cancel=()=>finish('cancelled');

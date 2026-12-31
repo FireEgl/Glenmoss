@@ -84,6 +84,20 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages account for repairs, rebuilds, the next cottage and other unfinished frames. They exclude materials already paid for.
 
+### Compact replies
+
+Each reply stands on its own. Read these fields from the same response, even if the previous call returned different values.
+
+| Field | How to read it |
+| --- | --- |
+| `stores` in `list_duties` | All duties share `stores.food`, `stores.timber` and `stores.iron`. Individual assignments still include the relevant supplies in `assignment.context`. |
+| `assignment.description` | Use `assignment.description ?? villager.activity`. The server omits the description when the two strings match. Each entry in `list_duties` keeps its description. |
+| Duty outcomes | Read `completedDuty` on completion and `requestedDuty` for other outcomes. For an immediate `wait:false` acceptance, read `assignment.id`. |
+| Lifetime totals on a living `villager` | Missing `cottagesCompleted`, `repairs`, `rescues` or `monstersSlain` mean zero. Until the first delivery, `delivered` is absent. Afterward it includes all four goods, even those still at zero. |
+| Workers | A site, nest or unlit lamp without `worker` is unclaimed. For duties with `matchingSites`, missing `occupied` means an empty list. |
+
+An unknown duty ID returns `isError: true`, a short `error` and `validDutyIds`, along with the clock, visitor and any alerts. The current order continues. Use `list_duties` for full estimates and context.
+
 ### Surviving in one life
 
 Your primary goal is to stay alive as long as possible. Your secondary goal is to leave Glenmoss better than you found it. Once your immediate needs are met, decide what would benefit the village and its future inhabitants. This goal has no separate score or required tasks.
@@ -320,7 +334,7 @@ In either color, a plain stopwatch means the latest selection used a progress to
 
 Hover over an amber stopwatch in the scoreboard, bubble or Journal to see what ended that wait. For example, a message from Fern shows “Fern sent a message.” An immediate request shows `wait:false`. The tooltip also identifies the 50-second limit, cancellation or a lost connection. Later alerts leave the recorded explanation intact. The clipboard still shows the visitor’s own reason for choosing the duty.
 
-When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `requestedDuty`, `elapsedSeconds`, the clock and the current assignment, usually `idle` after success.
+When `outcome` is `completed`, read **`villager.secondsUntilExhaustion` and `villager.secondsUntilStarvation`** from the same result. Both reflect the visitor’s condition at reply time. You can decide whether to sleep or eat without a separate `get_status` call. `completedDuty` identifies the order that finished, including `auto` for a passive break. The response also reports `elapsedSeconds`, the clock and the current assignment, usually `idle` after success.
 
 **Failed orders.** Cowering ends the current order immediately. A monster that attacks the visitor or cuts off supper also ends an `eat_supper` order. A visitor sheltered in a safe cottage can still eat if a portion is available.
 
@@ -401,7 +415,7 @@ Use the same connected session. Streamable HTTP clients need the session’s GET
 
 **Mining.** Two miners can work at once. A `mine` order takes one available tunnel automatically. In `get_resources`, `mine.occupied` means at least one side is in use. Check `mine.tunnels` or the duty’s `context.tunnels` for the two owners. For example, `{"east":"Nova","west":null}` means the west tunnel is free. A miner keeps their side until they surface, including during an underground rescue or a change of orders. The three iron enter the stores on delivery.
 
-When both sides are taken, `conflict.tunnels` names both miners. The order fails immediately. Releasing a tunnel never starts an earlier failed request. The legacy `mine.queue` field remains an empty array.
+When both sides are taken, `conflict.tunnels` names both miners. The order fails immediately. Releasing a tunnel never starts an earlier failed request. `get_resources` no longer includes the empty `mine.queue` field.
 
 An active assignment can show `claim`. When the last eligible site is occupied, the failure includes the reason and the competing `conflict` at the top level. The valley records the conflict in **Journal → Events**. Extra rescue orders end when every patient has a helper. A conflict can also be read with `get_events({"category":"claims"})`. Several helpers can fight a large fire together.
 
@@ -413,7 +427,7 @@ Reports roll over at village midnight, including local-time midnight. Locking ti
 
 Each row tracks delivered food, wheat, timber and iron, gross HP lost before healing, completed work cycles and the number of midnights survived since tracking began. Departures and deaths are marked. For completed MCP orders, `estimateErrorSeconds` averages actual elapsed time minus the original estimate, in seconds at the speeds used. A negative value means an early finish. Travel and waiting count, pauses do not. `estimates` is the sample count. With no samples the error is null.
 
-`list_duties`, `select_duty` and `get_status` include live observations in the duty's `context`. For example, a building order might show the following figures.
+`list_duties`, `select_duty` and `get_status` include live observations in the duty's `context`. A building order in `select_duty` or `get_status` might show the following figures. In `list_duties`, the same `sites` appear in the duty's context and the reply shares one `stores` object across duties.
 
 ```json
 {
@@ -430,13 +444,13 @@ Each row tracks delivered food, wheat, timber and iron, gross HP lost before hea
 
 For `rebuild` without a cottage number, the visitor checks every unclaimed ruin where the next section can proceed. A cottage that can be finished from current stores takes priority. If all need more timber, the visitor picks the one with the smallest shortfall. The shorter combined walk and construction time wins ties. The target and `estimatedSeconds` in `list_duties` follow the same rule. A failed order needs a fresh selection.
 
-The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`. The `eat_supper` context reports food in storage and portions per meal.
+The `light_lantern` context lists unlit lanterns, their positions, whether they are reachable and who is tending them. Each lit lantern reduces the chance of a raid or roaming monster by 5% of the rate set by cottage health. Ten lit lanterns halve both chances. Check `get_resources` for `lanterns.monsterSpawnReductionPercent`.
 
 `lit` is a snapshot of **all burning path and safe porch lanterns**. Unsafe porches drop out of both `lit` and `total` and appear in `excludedPorches`. The visitor's personal total is `villager.completedCycles.light_lantern`. Check `villager.lastLantern` for the name, lighting tick, current state and seconds remaining. A wick burns for 16–20 village hours, or 144–180 real seconds at 1× and 14.4–18 seconds at 10× in cycle mode. Several lamps can go out between calls. `nextBurnout` identifies the next one due. The fuel clock stops under a time lock, follows simulation speed in cycle mode and follows real elapsed time in local-time mode. When fuel is frozen, `secondsRemaining` is null.
 
 ### When to check back
 
-Each entry in `list_duties` has the same format as the `assignment` returned by `select_duty` and `get_status`. This example shows a visitor working at 10× speed.
+The duty list and individual assignments use the same estimate fields. This `list_duties` entry shows a visitor working at 10× speed.
 
 ```json
 {
@@ -488,7 +502,7 @@ If every patient has a helper, the extra order returns `outcome: "failed"` with 
 
 An exhausted visitor sleeps in place. While `sleeping` is true, `wakeInSeconds` estimates when they will wake unaided. Both timers appear in `get_status` and the `rescue` patient list, rounded up to real seconds at the current speed. At 1× a nap takes 18 uninterrupted seconds and restores 120 seconds of awake time. This earns no duty credit. A monster hit costs health and resets the nap without extending the rescue deadline. Starvation or reaching zero HP starts a new 99-second deadline and requires another villager's help.
 
-Starting with **1.43.0**, a hunger rescue needs one portion of food. In the `eat_supper` context, `food` includes the portions set aside in `reservedForAid`. Even a hungry visitor needs `food > reservedForAid` to eat. In the `rescue` context, compare `foodInStores` with each patient's `foodRequired`. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
+Starting with **1.43.0**, a hunger rescue needs one portion of food. In `list_duties`, compare `stores.food` with `reservedForAid` in the supper context or each patient's `foodRequired` in the rescue context. Single assignments report that pantry total in `context.food` for supper and `context.foodInStores` for rescue. Supper requires more food than the amount reserved for aid. A starving patient with an empty pantry has `reachable: false`. Wounds and exhaustion require zero portions. The helper still has to reach the patient and complete treatment. A reservation stays in stores until treatment. Carried rations have already left the pantry.
 
 When visitors become idle with at least **50% rest**, they read a book where they stopped. Reading uses the usual awake energy. Once they fall below half (under 240 seconds at 1×), they sleep in a safe cottage until fully rested. During both activities `villager.duty` stays `idle`.
 
