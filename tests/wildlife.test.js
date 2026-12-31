@@ -79,14 +79,16 @@ test('a bluebird can soar above the canopy and descends before reaching a crop',
   assert.ok(bird.cd>0&&bird.alt<32);
 });
 
-test('eleven species rest through a quiet night while the frog keeps hopping and calling',()=>{
+test('nine species rest through a quiet night while the frog keeps hopping and calling',()=>{
   const w=dusk();
+  const sleepers=w.actors.filter(a=>!['Frog','Deer','Boar'].includes(a.kind));
+  assert.equal(new Set(sleepers.map(a=>a.kind)).size,9);
   assert.ok(!v.dark(w));
   const before=locations(w);
   quiet(w,1);
   assert.ok(v.dark(w));
   for(const [i,p] of w.actors.entries()){
-    assert.equal(!!p.bed,p.kind!=='Frog');
+    assert.equal(!!p.bed,sleepers.includes(p));
     assert.ok(Math.abs(p.x-before[i][1])<=2);
     assert.ok(Math.abs(p.alt-before[i][2])<=2);
   }
@@ -94,8 +96,7 @@ test('eleven species rest through a quiet night while the frog keeps hopping and
   assert.equal(w.actors.length,20);
   assert.equal(new Set(w.actors.map(a=>a.kind)).size,12);
   assert.equal(new Set(w.actors.map(a=>a.x+','+a.alt)).size,20);
-  for(const a of w.actors){
-    if(a.kind==='Frog'){assert.ok(!a.resting&&!a.bed);continue}
+  for(const a of sleepers){
     assert.ok(a.resting&&!a.move&&!a.hidden,a.kind);
     assert.equal(a.x,a.bed.x);
     if(a.kind==='Bluebird'){
@@ -113,8 +114,7 @@ test('eleven species rest through a quiet night while the frog keeps hopping and
     }
   }
   const frog=w.actors.find(a=>a.kind==='Frog');
-  const sleepers=()=>locations(w).filter(([id])=>id!==frog.id);
-  const beds=sleepers(),copy=v.restore(JSON.parse(JSON.stringify(w)));
+  const beds=locations({actors:sleepers}),copy=v.restore(JSON.parse(JSON.stringify(w)));
   let calls=0,hops=0;
   for(let i=0;i<855;i++){
     quiet(w,1);
@@ -125,7 +125,7 @@ test('eleven species rest through a quiet night while the frog keeps hopping and
   assert.ok(hops>300&&calls>5);
   quiet(copy,855);
   assert.ok(v.dark(w));
-  assert.deepEqual(sleepers(),beds);
+  assert.deepEqual(locations({actors:sleepers}),beds);
   assert.deepEqual(locations(copy),locations(w));
   quiet(w,1);
   assert.ok(!v.dark(w));
@@ -165,15 +165,15 @@ test('a bird relocates after fire or logging, even when saved mid-flight',()=>{
 test('nearby monsters wake a sleeper, which finds cover again after danger passes',()=>{
   const w=dusk();
   quiet(w,120);
-  const deer=w.actors.find(a=>a.kind==='Deer'),monster=makeMonster(w);
-  assert.ok(deer.resting);
-  monster.x=deer.x+24;
+  const sheep=w.actors.find(a=>a.kind==='Sheep'),monster=makeMonster(w);
+  assert.ok(sheep.resting);
+  monster.x=sheep.x+24;
   w.actors.push(monster);
   v.tick(w);
-  assert.ok(!deer.resting&&!deer.bed);
-  assert.match(deer.action,/Fleeing|Startled/);
+  assert.ok(!sheep.resting&&!sheep.bed);
+  assert.match(sheep.action,/Fleeing|Startled/);
   quiet(w,200);
-  assert.ok(deer.resting);
+  assert.ok(sheep.resting);
 });
 
 test('migrants pause overnight, then resume their journey at dawn',()=>{
@@ -276,7 +276,7 @@ test('wildlife can leave voluntarily, including after a save, while livestock an
   }
 });
 
-test('deer and boar first walk in after dark, bed down inside the valley and stay past sunrise',()=>{
+test('deer and boar first walk in after dark, forage on arrival and can stay past sunrise',()=>{
   const w=v.create(17);
   const game=()=>w.actors.filter(a=>a.kind==='Deer'||a.kind==='Boar');
   assert.equal(game().length,0);
@@ -287,21 +287,63 @@ test('deer and boar first walk in after dark, bed down inside the valley and sta
     assert.equal(game().length,0);
   }
   w.timeLock.seconds=21*3600;
-  const seen=new Set();
-  for(let i=0;i<5000&&!(game().length===3&&game().every(a=>a.resting));i++){
+  const seen=new Set(),fed=new Set();
+  for(let i=0;i<5000&&!(game().length===3&&game().every(a=>fed.has(a.id)));i++){
     quiet(w,1);
     for(const a of game()){
       if(!seen.has(a.id))assert.equal(Math.abs(a.x),v.entry);
       seen.add(a.id);
-      if(a.resting)assert.equal(a.travel,undefined);
+      if(a.feeding)fed.add(a.id);
+      if(a.resting)assert.ok(fed.has(a.id)&&a.travel===undefined);
     }
   }
   const visitors=game();
   assert.deepEqual(visitors.map(a=>a.kind).sort(),['Boar','Deer','Deer']);
-  assert.ok(visitors.every(a=>a.resting&&Math.abs(a.x)<350));
+  assert.ok(visitors.every(a=>fed.has(a.id)&&Math.abs(a.x)<v.edge));
   w.timeLock.seconds=8*3600;
   quiet(w,1);
-  assert.ok(visitors.every(a=>!a.resting&&game().includes(a)));
+  assert.ok(visitors.every(a=>!a.resting&&a.travel===undefined&&game().includes(a)));
+});
+
+test('a deer or boar can nap after a meal and forage again on the same locked night',()=>{
+  for(const kind of ['Deer','Boar'])for(const seed of [17,18]){
+    const w=v.create(seed),boar=kind==='Boar',apple=w.trees.find(t=>t.x===-229);
+    const a=creature(w,kind,boar?w.nests[1].x:apple.x);
+    w.actors=[a];a.cd=a.wait=0;w.nests[1].eggs=2;
+    w.forecast=w.nextAttack=1e6;
+    v.setTimeLock(w,true);w.timeLock.seconds=21*3600;
+    quiet(w,1);
+    assert.equal(a.feeding.item,boar?'egg':'apple');
+    assert.equal(boar?w.nests[1].eggs:apple.fruit,boar?1:3);
+    quiet(w,35);
+    assert.equal(!!a.resting,seed===17);
+    const copy=v.restore(structuredClone(w));
+    for(const valley of [w,copy]){
+      const [grazer]=valley.actors;
+      for(let i=0;i<400&&!grazer.feeding;i++)quiet(valley,1);
+      assert.equal(grazer.feeding?.item,'apple');
+      assert.ok(!grazer.resting&&v.dark(valley));
+    }
+    assert.deepEqual(copy.actors,w.actors);
+  }
+});
+
+test('in winter deer and boar can browse at night or choose the usual route out',()=>{
+  for(const kind of ['Deer','Boar']){
+    const w=dusk(),a=creature(w,kind,470);
+    w.actors=[a];a.wait=a.cd=0;
+    v.setSeasonMode(w,'north',new Date('2030-01-10T12:00:00Z'));
+    quiet(w,1);
+    assert.equal(a.feeding?.item,'browse');
+    assert.ok(v.dark(w));
+    a.wait=0;a.cd=12;delete a.feeding;
+    a.goal=a.x;w.seed=8;
+    quiet(w,1);
+    assert.equal(a.travel,v.entry);
+    quiet(w,160);
+    assert.ok(a.escaped&&!w.actors.includes(a));
+    assert.equal(w.meat.length,0);
+  }
 });
 
 test('switching to daylight turns back late arrivals still beyond the valley',()=>{
@@ -340,6 +382,7 @@ test('all eight monster species can kill wildlife and pause between hunts',()=>{
     v.tick(w);
     assert.equal(w.stats.losses,1,kind);
     assert.ok(!w.actors.includes(prey));
+    assert.deepEqual(w.meat,[{id:prey.id,x:prey.x,t:w.tick,amount:1}]);
     assert.ok(monster.sated>w.tick);
     assert.ok(w.events[0].msg.includes('killed a sheep'));
     const other=v.create(26).actors.find(a=>a.kind==='Fox');

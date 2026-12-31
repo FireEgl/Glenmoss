@@ -14,7 +14,7 @@ const GlenmossDuties = (() => {
   const {isProject,cottageIssue,projectSites,siteOpen,siteOwner,projectTasks,projectShortage,
     projectCost,cottageByNumber,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {funeralIssue}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
-  const {planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+  const {planPatrol,meatTask}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
 
   function matchingSites(w,id,a){
@@ -179,7 +179,10 @@ const GlenmossDuties = (() => {
   // Both kinds of ranger share game, hunting grounds and the recovery
   // interval. Only residents restrict night hunting to a close emergency shot.
   function huntingTask(w,a){
-    if(!needsFood(w)||w.tick<w.nextHunt)return;
+    if(!needsFood(w))return;
+    const drop=nearest(w.meat,a.x,b=>siteOpen(w,a,b),380);
+    if(drop)return meatTask(a,drop);
+    if(w.tick<w.nextHunt)return;
     const nightWatch=!a.agent&&dark(w);
     if(nightWatch&&(w.food>8||!extended(w)&&season(w)!=='Winter'))return;
     const limit=huntingLimit(w);

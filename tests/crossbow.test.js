@@ -233,6 +233,7 @@ test('hunting uses the same extended range and preserves a bolt in flight throug
   for(let i=0;i<6;i++){v.tick(w);v.tick(copy)}
   assert.equal(w.stats.hunts,1);
   assert.equal(guard.task.job,'collect');
+  assert.deepEqual(w.meat,[{id:target.id,x:target.x,amount:4,t:target.hurt}]);
   assert.deepEqual(copy,w);
 });
 
@@ -393,6 +394,23 @@ test('rangers protect hens even with a full pantry without consuming a food hunt
   assert.ok(w.events.some(e=>e.msg.includes('shot a fox')));
 });
 
+test('three defensive kills leave three pickups even with a full pantry and no collection task',()=>{
+  const {w,guard,target}=scene('Fox',100);
+  w.food=38;w.forecast=w.nextAttack=1e6;
+  const drops=[];
+  for(const fox of [target,creature(w,'Fox',-85),creature(w,'Fox',75)])fox.wait=fox.cd=20;
+  for(let i=0;i<60&&w.meat.length<3;i++){
+    const alive=w.actors.filter(a=>a.kind==='Fox');
+    v.tick(w);
+    for(const fox of alive)if(fox.dead)drops.push({id:fox.id,x:fox.x,amount:1,t:w.tick});
+    assert.notEqual(guard.task?.job,'collect');
+  }
+  assert.equal(drops.length,3);
+  assert.deepEqual(w.meat,drops);
+  assert.equal(w.stats.hunts,0);
+  assert.deepEqual(v.restore(structuredClone(w)).meat,drops);
+});
+
 test('a visitor guarding against monsters leaves foxes alone',()=>{
   const {w,target}=scene('Fox',100);
   const visitor=v.joinVillage(w,'Alder');
@@ -453,6 +471,7 @@ test('a low flying bird can intercept a bolt without becoming a hunt',()=>{
   bird.alt=9;
   v.tick(w);
   assert.ok(bird.dead);
+  assert.deepEqual(w.meat,[{id:bird.id,x:bird.x,amount:1,t:w.tick}]);
   assert.equal(w.stats.losses,1);
   assert.equal(w.stats.hunts,0);
   assert.notEqual(guard.task?.job,'collect');

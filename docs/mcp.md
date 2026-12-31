@@ -196,9 +196,11 @@ A visitor finishes an earlier delivery or underground shift even if the next job
 
 ### Choosing a monster
 
-With `{"duty":"guard"}`, monsters come first. When the way is clear and stores hold **30 food or less**, the guard can hunt an adult rabbit (2 food), deer or boar (4 food). The same crossbow and friendly-fire rules apply. Hunting is possible day or night, including out on the banks in winter. Hunters choose unclaimed game and wait 40–57 simulation seconds after a kill before starting a new hunt.
+With `{"duty":"guard"}`, monsters come first. When the way is clear and stores hold **30 food or less**, the guard looks for unclaimed meat nearby before hunting an adult rabbit (2 food), deer or boar (4 food). The same crossbow and friendly-fire rules apply. Hunting is possible day or night, including out on the banks in winter. Hunters choose unclaimed game and wait 40–57 simulation seconds after a successful hunt before starting a new one.
 
-One order covers one patrol leg or one hunt. If no game is available, the guard patrols. A successful hunt completes when the meat reaches a safe cottage or the mill. An earlier reply can leave the visitor working. Check `assignment.estimateFor` to see which trip the timer covers.
+A guard can collect meat during the hunting cooldown. Other animal kills, including foxes and stray hits, also leave meat. Smaller animals yield one portion. Unclaimed meat spoils after 216 simulation seconds. A pickup stays reserved while a guard is on the way.
+
+One order covers one patrol leg or one meat delivery. If no pickup or game is available, the guard patrols. The delivery completes when the meat reaches a safe cottage or the mill. An earlier reply can leave the visitor working. Check `assignment.estimateFor` to see which trip the timer covers.
 
 Copy the positive integer `monsterId` from a `monster` or `cottage_attack` alert into `select_duty`.
 

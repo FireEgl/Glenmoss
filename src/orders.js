@@ -155,7 +155,7 @@ const GlenmossOrders = (() => {
       log(w,a.kind+' brought home '+amount+' iron ore.','mine',a);
     }else if(a.load==='wood')w.wood+=amount;
     else {w.food+=amount;w.grain+=grain}
-    if(a.load==='meat')log(w,a.kind+' delivered '+amount+' portions of meat.','paw',a);
+    if(a.load==='meat')log(w,a.kind+' delivered '+amount+(amount===1?' portion':' portions')+' of meat.','paw',a);
     if(a.load==='eggs')log(w,a.kind+' brought home '+amount+(amount===1?' egg.':' eggs.'),'egg',a);
     a.cargo=null;a.load='';
   }

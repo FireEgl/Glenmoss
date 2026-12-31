@@ -1973,7 +1973,8 @@ const Paint=(()=>{
     const bite=((t-start*Glenmoss.step)*2.5)%1;
     const lift=R(.5+.5*C(bite*2*PI)),[x,y]=nose;
     if(item==='apple')drawApple(x+2-lift,y-lift);
-    else if(item==='egg'||item==='crop')stamp('snack'+item,item==='egg'?eggBite:greens,pal,x-lift,y-2-lift);
+    else if(item==='egg')stamp('snackegg',eggBite,pal,x-lift,y-2-lift);
+    else if(item==='crop'||item==='browse')stamp('snackcrop',greens,pal,x-lift,y-2-lift);
     if(bite>.1&&bite<.65)dot(x+4*bite,y+1+6*bite,pal.i);
   }
   function animal(a,t,steps=0){
@@ -2031,7 +2032,7 @@ const Paint=(()=>{
   }
   const pose=Glenmoss.actorY;
   function haunch(x,y){
-    sprite(['..####......','.#pprr#.....','#pprrrr#.#w#','#prrrbr##ww#','#rrrbbwww##.','.#brbb##ww#.','..####..##..'],{'#':ink,p:'#ffb275',r:'#e34834',b:'#9c2b35',w:'#fff2c1'},x,y);
+    stamp('haunch',['..####......','.#pprr#.....','#pprrrr#.#w#','#prrrbr##ww#','#rrrbbwww##.','.#brbb##ww#.','..####..##..'],{'#':ink,p:'#ffb275',r:'#e34834',b:'#9c2b35',w:'#fff2c1'},x,y);
   }
   function missiles(w,t){
     for(const s of w.arrows){
@@ -2039,9 +2040,7 @@ const Paint=(()=>{
       if(!p)continue;
       ctx.save();ctx.translate(R(p.x),R(p.y));ctx.rotate(p.angle);bolt();ctx.restore();
     }
-    for(const a of w.actors){
-      if(a.task?.job==='collect')haunch(a.task.x-5,G(a.task.x)-7);
-    }
+    for(const drop of w.meat??[])haunch(drop.x-5,G(drop.x)-7);
   }
   const monsters=drawMonsters({sprite,rect,dot,line,glow,oval});
   function monster(a,t,portrait=false,steps=0){

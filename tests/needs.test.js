@@ -202,8 +202,12 @@ test('a tired ranger puts the hunt on hold, wakes for danger and returns to the 
   const w=quiet(),r=w.actors[2],home=w.houses[0];
   w.actors=[r];w.food=7;w.timeLock.seconds=0;
   v.setSeasonMode(w,'north',new Date('2030-01-01T00:00:00Z'));
+  // Before ground pickups the only record of this kill was the task.
+  delete w.meat;
   const meat={job:'collect',x:405,label:'Gathering meat',amount:2,work:4};
   Object.assign(r,{x:home.x+20,hunger:0,rest:v.restMax/4,task:meat});
+  v.restore(w);
+  assert.deepEqual(w.meat,[{id:meat.id,x:meat.x,amount:2,t:w.tick}]);
   v.tick(w);
   assert.equal(r.action,'Heading home to sleep');
   assert.equal(r.goal,home.x);
@@ -226,6 +230,7 @@ test('a tired ranger puts the hunt on hold, wakes for danger and returns to the 
     const guard=world.actors[0];
     for(let i=0;i<1600&&!guard.load;i++)v.tick(world);
     assert.equal(guard.load,'meat');
+    assert.ok(!world.meat.some(drop=>drop.id===meat.id));
     assert.ok(Math.abs(guard.x-meat.x)<=3);
     assert.ok(guard.ration);
     assert.equal(world.food,6);

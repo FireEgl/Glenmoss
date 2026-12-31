@@ -27,8 +27,13 @@ const GlenmossWildlife = (() => {
         a.travel=(Math.sign(a.x)||a.dir)*entry;
         return;
       }
+      // A quiet stop is still a chance to eat when the fields are bare.
+      // Nearby fruit, crops and nests have already had first priority.
+      if(nightArrival(a.kind)&&dark(w)&&a.cd<=0){
+        a.action=a.kind==='Boar'?'Rooting for food':'Browsing shoots';
+        feed(w,a,'browse',14+rand(w)*10);
+      }else a.wait=rand(w)*2;
       a.goal=clamp(goal,-edge,edge);
-      a.wait=rand(w)*2;
       if(a.kind==='Frog')a.goal=frogBank(a,a.goal);
       if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
     }
@@ -313,17 +318,26 @@ const GlenmossWildlife = (() => {
     }
     return true;
   }
+  function nightRest(w,a){
+    if(!nightArrival(a.kind))return a.kind!=='Frog';
+    // Deer and boar sometimes sleep between meals. The feeding cooldown
+    // also wakes them on a locked night. Never stop an arrival or exit.
+    if(a.travel!==undefined)return false;
+    if(a.bed)return a.cd>0;
+    if(!a.feeding||a.wait>0||rand(w)>=.5)return false;
+    a.cd=Math.max(12,a.cd);
+    return true;
+  }
   function wildlife(w,a) {
     // A trout carried over land stays in the osprey's talons until release.
     if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
     if(evadeTornado(w,a)){delete a.feeding;return}
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
-    const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+    const shelter=(night&&nightRest(w,a))||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
-    // Other arrivals can camp overnight. Deer and boar finish walking in
-    // before bedding down, and departing animals keep going after dark.
-    const restHere=shelter&&(a.travel===undefined||night&&!nightArrival(k)&&!leaving(a)&&Math.abs(a.x)<=edge);
+    // Other arrivals can camp overnight. Departing animals keep going.
+    const restHere=shelter&&(a.travel===undefined||night&&!leaving(a)&&Math.abs(a.x)<=edge);
     if(a.bed&&!restHere)leaveBed(a);
     if(k==='Frog'&&!night&&a.nextCall!==undefined){
       delete a.nextCall;delete a.croak;

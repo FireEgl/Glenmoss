@@ -645,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.76.0</footer>
+    <footer id="version">Glenmoss v1.77.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -689,7 +689,7 @@ const GlenmossCatalog=(()=>{
     },
     guard:{
       job:'patrol',shortLabel:'Guard the village',
-      label:'Patrol with crossbows to kill monsters first and hunt adult rabbits (2 food), deer or boar (4) at 30 food or less. Set monsterId to pursue only that monster.',
+      label:'Patrol with crossbows to kill monsters first and hunt at 30 food or less. Collect nearby meat before hunting adult rabbits (2 food), deer or boar (4). Set monsterId to pursue only that monster.',
       estimateFor:'one patrol leg',targetEstimateFor:'until the selected monster dies or escapes'
     },
     harvest:{
@@ -1577,7 +1577,7 @@ const GlenmossOrders = (() => {
       log(w,a.kind+' brought home '+amount+' iron ore.','mine',a);
     }else if(a.load==='wood')w.wood+=amount;
     else {w.food+=amount;w.grain+=grain}
-    if(a.load==='meat')log(w,a.kind+' delivered '+amount+' portions of meat.','paw',a);
+    if(a.load==='meat')log(w,a.kind+' delivered '+amount+(amount===1?' portion':' portions')+' of meat.','paw',a);
     if(a.load==='eggs')log(w,a.kind+' brought home '+amount+(amount===1?' egg.':' eggs.'),'egg',a);
     a.cargo=null;a.load='';
   }
@@ -3119,7 +3119,13 @@ const GlenmossCombat = (() => {
     effect(w,a,'heart',monsterHeights[a.kind]+4);
     if(a.retreat&&a.life>boltDamage)endRetreat(a);
   }
+  function meatTask(a,drop){
+    const task={job:'collect',id:drop.id,x:clamp(drop.x,-edge,edge),amount:drop.amount,label:'Gathering meat'};
+    if(a.agent)task.duty='guard';
+    return task;
+  }
   function damage(w,a,hit,attacker,shot){
+    if(a.dead)return;
     const stray=shot&&shot.id!==a.id;
     if(stray){
       const bolt=attacker.kind+'’s bolt';
@@ -3191,6 +3197,7 @@ const GlenmossCombat = (() => {
     }
     a.dead=true;
     feedMonster(w,attacker);
+    if(a.group==='animal')return animalKill(w,a,attacker,stray);
     if(a.group==='monster'){
       finishIntercept(w,a,'killed',attacker);
       if(attacker.story){
@@ -3201,27 +3208,28 @@ const GlenmossCombat = (() => {
       if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
       else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
-    }else if(stray||shot&&(attacker.down||attacker.dead||attacker.agent&&
-        (attacker.task?.job!=='hunt'||attacker.task.id!==a.id))){
-      // Stray bolts and shots still in flight after reassignment can kill,
-      // but must never replace a new assignment with meat collection.
-      w.stats.losses++;
-      effect(w,a,'poof',5);
-    }else if(attacker.group==='person'&&a.kind==='Fox'){
+    }
+  }
+  function animalKill(w,a,attacker,stray){
+    // A kill leaves one physical pickup even if nobody is free to claim it.
+    const amount=a.kind==='Deer'||a.kind==='Boar'?4:a.kind==='Rabbit'?2:1;
+    const drop={id:a.id,x:a.x,amount,t:w.tick};
+    w.meat.push(drop);
+    // A stray bolt or an old shot must never replace a new assignment.
+    const aimed=attacker.group==='person'&&!stray&&!attacker.down&&!attacker.dead;
+    if(aimed&&a.kind==='Fox'){
       log(w,attacker.kind+' shot a fox to protect the flock.','shield',a);
       effect(w,a,'poof',5);
-    }else if(attacker.group==='person'){
-      const amount=a.kind==='Rabbit'?2:4;
+    }else if(aimed&&attacker.task?.job==='hunt'&&attacker.task.id===a.id){
       w.stats.hunts++;
       w.nextHunt=w.tick+400+Math.floor(rand(w)*170);
-      attacker.task={job:'collect',x:a.x,amount,label:'Gathering meat'};
-      if(attacker.agent)attacker.task.duty='guard';
+      attacker.task=meatTask(attacker,drop);
       attacker.wait=0;
       log(w,attacker.kind+' hunted a '+a.kind.toLowerCase()+' for meat.','paw',a);
     }else{
       w.stats.losses++;
-      log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+'.','paw',a);
-      effect(w,a,'poof',7);
+      if(attacker.group!=='person')log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+'.','paw',a);
+      effect(w,a,'poof',attacker.group==='person'?5:7);
     }
   }
   const monsterHeights={'Stone brute':29,'Moss blob':21,Sporeling:24,Nightwing:19,
@@ -3601,7 +3609,7 @@ const GlenmossCombat = (() => {
     a.task=null;
   }
 
-  return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
+  return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,meatTask,monsterHeights,aimCrossbow,wallAttacker,
     boltPose,actorY,villagerSignal,boltFrame,arrows,retreatSpeed,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();
@@ -4027,8 +4035,13 @@ const GlenmossWildlife = (() => {
         a.travel=(Math.sign(a.x)||a.dir)*entry;
         return;
       }
+      // A quiet stop is still a chance to eat when the fields are bare.
+      // Nearby fruit, crops and nests have already had first priority.
+      if(nightArrival(a.kind)&&dark(w)&&a.cd<=0){
+        a.action=a.kind==='Boar'?'Rooting for food':'Browsing shoots';
+        feed(w,a,'browse',14+rand(w)*10);
+      }else a.wait=rand(w)*2;
       a.goal=clamp(goal,-edge,edge);
-      a.wait=rand(w)*2;
       if(a.kind==='Frog')a.goal=frogBank(a,a.goal);
       if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
     }
@@ -4313,17 +4326,26 @@ const GlenmossWildlife = (() => {
     }
     return true;
   }
+  function nightRest(w,a){
+    if(!nightArrival(a.kind))return a.kind!=='Frog';
+    // Deer and boar sometimes sleep between meals. The feeding cooldown
+    // also wakes them on a locked night. Never stop an arrival or exit.
+    if(a.travel!==undefined)return false;
+    if(a.bed)return a.cd>0;
+    if(!a.feeding||a.wait>0||rand(w)>=.5)return false;
+    a.cd=Math.max(12,a.cd);
+    return true;
+  }
   function wildlife(w,a) {
     // A trout carried over land stays in the osprey's talons until release.
     if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
     if(evadeTornado(w,a)){delete a.feeding;return}
     const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
-    const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
+    const shelter=(night&&nightRest(w,a))||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
-    // Other arrivals can camp overnight. Deer and boar finish walking in
-    // before bedding down, and departing animals keep going after dark.
-    const restHere=shelter&&(a.travel===undefined||night&&!nightArrival(k)&&!leaving(a)&&Math.abs(a.x)<=edge);
+    // Other arrivals can camp overnight. Departing animals keep going.
+    const restHere=shelter&&(a.travel===undefined||night&&!leaving(a)&&Math.abs(a.x)<=edge);
     if(a.bed&&!restHere)leaveBed(a);
     if(k==='Frog'&&!night&&a.nextCall!==undefined){
       delete a.nextCall;delete a.croak;
@@ -4480,7 +4502,11 @@ const GlenmossActions = (() => {
       return;
     }
     if(t.job==='collect'){
-      if(t.work>=workTicks.collect)carry(w,a,'meat',t.amount,0,t.duty);
+      if(t.work<workTicks.collect)return;
+      const index=w.meat.findIndex(b=>b.id===t.id);
+      if(index<0){a.task=null;return}
+      const [drop]=w.meat.splice(index,1);
+      carry(w,a,'meat',drop.amount,0,t.duty);
       return;
     }
     if(t.job==='deliver'){
@@ -4824,6 +4850,9 @@ const GlenmossEnvironment = (() => {
 
   function nature(w){
     const seasonNow=season(w),winter=seasonNow==='Winter';
+    // Unclaimed meat spoils in one simulated day, even under a locked sky.
+    if(w.meat.length)w.meat=w.meat.filter(b=>w.tick-b.t<dayTicks||
+      w.actors.some(a=>!a.dead&&a.task?.job==='collect'&&a.task.id===b.id));
     // One growth step per simulation second. Rain and snow still double it.
     const treeGrowth=wet(w)?.0015:.00075;
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){
@@ -4984,7 +5013,7 @@ const GlenmossDuties = (() => {
   const {isProject,cottageIssue,projectSites,siteOpen,siteOwner,projectTasks,projectShortage,
     projectCost,cottageByNumber,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {funeralIssue}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
-  const {planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
+  const {planPatrol,meatTask}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
 
   function matchingSites(w,id,a){
@@ -5149,7 +5178,10 @@ const GlenmossDuties = (() => {
   // Both kinds of ranger share game, hunting grounds and the recovery
   // interval. Only residents restrict night hunting to a close emergency shot.
   function huntingTask(w,a){
-    if(!needsFood(w)||w.tick<w.nextHunt)return;
+    if(!needsFood(w))return;
+    const drop=nearest(w.meat,a.x,b=>siteOpen(w,a,b),380);
+    if(drop)return meatTask(a,drop);
+    if(w.tick<w.nextHunt)return;
     const nightWatch=!a.agent&&dark(w);
     if(nightWatch&&(w.food>8||!extended(w)&&season(w)!=='Winter'))return;
     const limit=huntingLimit(w);
@@ -5712,7 +5744,7 @@ const Glenmoss = (() => {
 
   function create(seed=Date.now()>>>0,{visitorsOnly=false}={}){
     const w={version:2,mine:newMine(0),seed,skySeed:seed,windDir:1,windTravel:0,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
-      actors:[],houses:[],trees:[],crops:[],nests:newNests(),food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
+      actors:[],houses:[],trees:[],crops:[],nests:newNests(),meat:[],food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
     // The initial stores cover two iron projects. Later loads have to be mined.
     w.mine.ore=2;
@@ -5804,6 +5836,9 @@ const Glenmoss = (() => {
       if(!onMap(b?.x)||typeof b.name!=='string'||![-1,1].includes(b.dir)||!validOutfit(b.style)||!validOutfit(b.look))
         throw Error('Invalid outdoor death record');
     }
+    if(w.meat!==undefined&&(!Array.isArray(w.meat)||w.meat.some(b=>!onMap(b?.x)||
+       !Number.isSafeInteger(b.id)||!Number.isSafeInteger(b.t)||![1,2,4].includes(b.amount))))
+      throw Error('Invalid meat drop');
     if(!Array.isArray(w.houses))throw Error('Invalid cottage list');
     for(const h of w.houses){
       if(!onMap(h?.x))throw Error('Invalid cottage position');
@@ -5854,6 +5889,14 @@ const Glenmoss = (() => {
     }
     restoreMine(w);
     w.nests??=newNests();
+    // Old saves kept the entire kill on the hunter's collection task.
+    if(!w.meat){
+      w.meat=[];
+      for(const {task} of w.actors)if(task?.job==='collect'&&onMap(task.x)){
+        task.id=w.next++;
+        w.meat.push({id:task.id,x:task.x,amount:task.amount,t:w.tick});
+      }
+    }
     // Apply frost to pre-1.40 saves before the real calendar can thaw them.
     seasonalHarvest(w);
     // Migrate existing wicks before a synced clock charges time away.
@@ -6171,7 +6214,7 @@ const GlenmossBackup=(()=>{
     if(data?.format!=='Glenmoss'||data.version!==1||w?.version!==2||
        !Number.isSafeInteger(w.tick)||w.tick<0||!Number.isInteger(w.seed)||
        ![1,2,5,10].includes(w.speed)||typeof w.paused!=='boolean'||!w.stats||!w.family)invalid();
-    for(const list of [w.actors,w.houses,w.crops,w.trees,w.events,w.arrows,w.fx,w.mine?.drives,
+    for(const list of [w.actors,w.houses,w.crops,w.trees,w.events,w.arrows,w.fx,w.meat??[],w.mine?.drives,
         w.family.history,w.family.graves,w.family.bodies??[],w.family.archive,w.family.chronicle]){
       if(!Array.isArray(list)||list.length>1024||list.some(o=>!o||typeof o!=='object'))invalid();
     }
@@ -8587,7 +8630,8 @@ const Paint=(()=>{
     const bite=((t-start*Glenmoss.step)*2.5)%1;
     const lift=R(.5+.5*C(bite*2*PI)),[x,y]=nose;
     if(item==='apple')drawApple(x+2-lift,y-lift);
-    else if(item==='egg'||item==='crop')stamp('snack'+item,item==='egg'?eggBite:greens,pal,x-lift,y-2-lift);
+    else if(item==='egg')stamp('snackegg',eggBite,pal,x-lift,y-2-lift);
+    else if(item==='crop'||item==='browse')stamp('snackcrop',greens,pal,x-lift,y-2-lift);
     if(bite>.1&&bite<.65)dot(x+4*bite,y+1+6*bite,pal.i);
   }
   function animal(a,t,steps=0){
@@ -8645,7 +8689,7 @@ const Paint=(()=>{
   }
   const pose=Glenmoss.actorY;
   function haunch(x,y){
-    sprite(['..####......','.#pprr#.....','#pprrrr#.#w#','#prrrbr##ww#','#rrrbbwww##.','.#brbb##ww#.','..####..##..'],{'#':ink,p:'#ffb275',r:'#e34834',b:'#9c2b35',w:'#fff2c1'},x,y);
+    stamp('haunch',['..####......','.#pprr#.....','#pprrrr#.#w#','#prrrbr##ww#','#rrrbbwww##.','.#brbb##ww#.','..####..##..'],{'#':ink,p:'#ffb275',r:'#e34834',b:'#9c2b35',w:'#fff2c1'},x,y);
   }
   function missiles(w,t){
     for(const s of w.arrows){
@@ -8653,9 +8697,7 @@ const Paint=(()=>{
       if(!p)continue;
       ctx.save();ctx.translate(R(p.x),R(p.y));ctx.rotate(p.angle);bolt();ctx.restore();
     }
-    for(const a of w.actors){
-      if(a.task?.job==='collect')haunch(a.task.x-5,G(a.task.x)-7);
-    }
+    for(const drop of w.meat??[])haunch(drop.x-5,G(drop.x)-7);
   }
   const monsters=drawMonsters({sprite,rect,dot,line,glow,oval});
   function monster(a,t,portrait=false,steps=0){

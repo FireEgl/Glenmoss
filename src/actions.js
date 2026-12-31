@@ -51,7 +51,11 @@ const GlenmossActions = (() => {
       return;
     }
     if(t.job==='collect'){
-      if(t.work>=workTicks.collect)carry(w,a,'meat',t.amount,0,t.duty);
+      if(t.work<workTicks.collect)return;
+      const index=w.meat.findIndex(b=>b.id===t.id);
+      if(index<0){a.task=null;return}
+      const [drop]=w.meat.splice(index,1);
+      carry(w,a,'meat',drop.amount,0,t.duty);
       return;
     }
     if(t.job==='deliver'){

@@ -58,6 +58,18 @@ function signs(w,t){
   return result;
 }
 
+test('each ground pickup draws a cached haunch without a hunter in view',()=>{
+  const w=Glenmoss.create(2);
+  w.actors=[];
+  w.meat=[-102,45,86].map(x=>({id:w.next++,x,amount:1,t:0}));
+  const haunches=()=>render(w).layers.filter(l=>l.image.colors.has('#e34834'));
+  const visible=haunches();
+  assert.deepEqual(visible.map(l=>l.args[0]),[-107,40,81]);
+  assert.ok(visible.every(l=>l.image===visible[0].image));
+  w.meat=[];
+  assert.equal(haunches().length,0);
+});
+
 test('injury, meal and rest signs follow the visible meters of residents and visitors',()=>{
   const w=Glenmoss.create(123);
   for(const a of [w.actors[0],Glenmoss.joinVillage(w,'Juniper')]){

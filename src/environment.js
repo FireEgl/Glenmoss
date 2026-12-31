@@ -262,6 +262,9 @@ const GlenmossEnvironment = (() => {
 
   function nature(w){
     const seasonNow=season(w),winter=seasonNow==='Winter';
+    // Unclaimed meat spoils in one simulated day, even under a locked sky.
+    if(w.meat.length)w.meat=w.meat.filter(b=>w.tick-b.t<dayTicks||
+      w.actors.some(a=>!a.dead&&a.task?.job==='collect'&&a.task.id===b.id));
     // One growth step per simulation second. Rain and snow still double it.
     const treeGrowth=wet(w)?.0015:.00075;
     if(w.grain&&w.tick%(w.weather==='Wind'?20:50)===0){

@@ -5,7 +5,7 @@ const sim=require('../src/world');
 const {sleepTask}=require('../src/survival');
 const {observeOrder,carry}=require('../src/orders');
 const {damage}=require('../src/combat');
-const {creature}=require('../src/core');
+const {creature,dayTicks}=require('../src/core');
 const {yearTicks,streamX,douseX}=require('../src/work');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
@@ -292,6 +292,56 @@ test('untargeted guards track winter game, collect it and finish only on deliver
   }
 });
 
+test('guards claim loose meat once, keep it through expiry and credit only the delivery',()=>{
+  const {w,a}=village(),peer=sim.joinVillage(w,'Pine');
+  peer.x=a.x;delete peer.travel;
+  a.ration=peer.ration=true;
+  const prey=creature(w,'Hen',a.x+50),other=creature(w,'Squirrel',a.x+90);
+  for(const b of [prey,other])damage(w,b,b.life,{group:'weather',kind:'Tornado'});
+  w.actors=[a,peer];
+  w.tick=dayTicks-1;w.nextHunt=w.tick+500;
+  assert.equal(w.meat.length,2);
+  const preview=duties(w,a,'guard')[0];
+  assert.equal(preview.estimateFor,'deliver meat');
+  assert.equal(preview.x,prey.x);
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  assert.equal(a.task.id,prey.id);
+  assert.equal(duties(w,peer,'guard')[0].x,other.x);
+  const watch=observeOrder(w,a),start=w.tick;
+  sim.tick(w);
+  assert.deepEqual(w.meat.map(b=>b.id),[prey.id]);
+  assert.equal(duties(w,peer,'guard')[0].estimateFor,'one patrol leg');
+  for(let i=0;i<100&&!a.cargo;i++)sim.tick(w);
+  assert.equal(a.load,'meat');
+  assert.equal(w.meat.length,0);
+  assert.equal(w.food,10);
+  assert.equal(watch(),undefined);
+  for(let i=0;i<100&&a.cargo;i++)sim.tick(w);
+  assert.deepEqual(watch(),{outcome:'completed'});
+  assert.ok((w.tick-start)*sim.step<=preview.estimatedSeconds);
+  assert.equal(a.delivered.food,1);
+  assert.equal(w.food,11);
+  assert.ok(w.events.some(e=>e.msg.includes('delivered 1 portion of meat')));
+});
+
+test('a guard can collect a dropped kill when the first hunter leaves mid-pickup',()=>{
+  const {w,a}=village(),prey=creature(w,'Rabbit',a.x+65);
+  prey.cd=prey.wait=60;
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  for(let i=0;i<50&&!prey.dead;i++)sim.tick(w);
+  assert.equal(a.task.job,'collect');
+  const next=sim.joinVillage(w,'Fern');
+  next.x=a.x;delete next.travel;
+  assert.equal(duties(w,next,'guard')[0].estimateFor,'one patrol leg');
+  sim.leaveVillage(w,a);
+  assert.ok(sim.selectDuty(w,next,'guard'));
+  assert.equal(next.task.id,prey.id);
+  for(let i=0;i<200&&next.order;i++)sim.tick(w);
+  assert.equal(next.delivered.food,2);
+  assert.equal(w.meat.length,0);
+  assert.equal(w.stats.hunts,1);
+});
+
 test('a winter guard returns to patrol if the hunted deer leaves, without earning meat or a kill',()=>{
   const {w,a}=village();
   a.x=355;w.realSeason='Winter';
@@ -302,6 +352,7 @@ test('a winter guard returns to patrol if the hunted deer leaves, without earnin
   const watch=observeOrder(w,a);
   for(let i=0;i<100&&!deer.escaped;i++)sim.tick(w);
   assert.ok(deer.escaped&&!w.actors.includes(deer));
+  assert.equal(w.meat.length,0);
   assert.equal(a.task.job,'patrol');
   assert.equal(watch(),undefined);
   for(let i=0;i<250&&a.order;i++)sim.tick(w);
@@ -346,6 +397,7 @@ test('retargeting during a hunt never lets a late kill or meat delivery end a mo
     if(phase==='flight'){
       for(let i=0;i<15&&!prey.dead;i++)sim.tick(w);
       assert.ok(prey.dead);
+      assert.deepEqual(w.meat.map(b=>b.id),[prey.id]);
       assert.equal(w.stats.hunts,0);
       assert.ok(!a.task);
     }else assert.equal(duties(w,a,'guard')[0].monsterId,foe.id);

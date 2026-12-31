@@ -37,7 +37,13 @@ const GlenmossCombat = (() => {
     effect(w,a,'heart',monsterHeights[a.kind]+4);
     if(a.retreat&&a.life>boltDamage)endRetreat(a);
   }
+  function meatTask(a,drop){
+    const task={job:'collect',id:drop.id,x:clamp(drop.x,-edge,edge),amount:drop.amount,label:'Gathering meat'};
+    if(a.agent)task.duty='guard';
+    return task;
+  }
   function damage(w,a,hit,attacker,shot){
+    if(a.dead)return;
     const stray=shot&&shot.id!==a.id;
     if(stray){
       const bolt=attacker.kind+'’s bolt';
@@ -109,6 +115,7 @@ const GlenmossCombat = (() => {
     }
     a.dead=true;
     feedMonster(w,attacker);
+    if(a.group==='animal')return animalKill(w,a,attacker,stray);
     if(a.group==='monster'){
       finishIntercept(w,a,'killed',attacker);
       if(attacker.story){
@@ -119,27 +126,28 @@ const GlenmossCombat = (() => {
       if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
       else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
-    }else if(stray||shot&&(attacker.down||attacker.dead||attacker.agent&&
-        (attacker.task?.job!=='hunt'||attacker.task.id!==a.id))){
-      // Stray bolts and shots still in flight after reassignment can kill,
-      // but must never replace a new assignment with meat collection.
-      w.stats.losses++;
-      effect(w,a,'poof',5);
-    }else if(attacker.group==='person'&&a.kind==='Fox'){
+    }
+  }
+  function animalKill(w,a,attacker,stray){
+    // A kill leaves one physical pickup even if nobody is free to claim it.
+    const amount=a.kind==='Deer'||a.kind==='Boar'?4:a.kind==='Rabbit'?2:1;
+    const drop={id:a.id,x:a.x,amount,t:w.tick};
+    w.meat.push(drop);
+    // A stray bolt or an old shot must never replace a new assignment.
+    const aimed=attacker.group==='person'&&!stray&&!attacker.down&&!attacker.dead;
+    if(aimed&&a.kind==='Fox'){
       log(w,attacker.kind+' shot a fox to protect the flock.','shield',a);
       effect(w,a,'poof',5);
-    }else if(attacker.group==='person'){
-      const amount=a.kind==='Rabbit'?2:4;
+    }else if(aimed&&attacker.task?.job==='hunt'&&attacker.task.id===a.id){
       w.stats.hunts++;
       w.nextHunt=w.tick+400+Math.floor(rand(w)*170);
-      attacker.task={job:'collect',x:a.x,amount,label:'Gathering meat'};
-      if(attacker.agent)attacker.task.duty='guard';
+      attacker.task=meatTask(attacker,drop);
       attacker.wait=0;
       log(w,attacker.kind+' hunted a '+a.kind.toLowerCase()+' for meat.','paw',a);
     }else{
       w.stats.losses++;
-      log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+'.','paw',a);
-      effect(w,a,'poof',7);
+      if(attacker.group!=='person')log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+'.','paw',a);
+      effect(w,a,'poof',attacker.group==='person'?5:7);
     }
   }
   const monsterHeights={'Stone brute':29,'Moss blob':21,Sporeling:24,Nightwing:19,
@@ -519,7 +527,7 @@ const GlenmossCombat = (() => {
     a.task=null;
   }
 
-  return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,monsterHeights,aimCrossbow,wallAttacker,
+  return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,meatTask,monsterHeights,aimCrossbow,wallAttacker,
     boltPose,actorY,villagerSignal,boltFrame,arrows,retreatSpeed,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();

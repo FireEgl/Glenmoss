@@ -49,7 +49,7 @@ Idle visitors read a book where they are. If they are already in a safe cottage 
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_resources`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
-A visitor can take a `guard` order at any age. Without a target, they defend the village and look for game when stores are at 30 food or less. One order covers a patrol leg or a hunt through meat delivery. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
+A visitor can take a `guard` order at any age. Without a target, they defend the village and look for dropped meat or game when stores are at 30 food or less. One order covers a patrol leg or a meat delivery, including any hunt. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
 
 In a regular valley, each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
@@ -269,7 +269,9 @@ Watch for a squirrel carrying a red apple up to its mouth. Squirrels look almost
 
 When food climbs above 30, villagers put harvesting, egg collecting, apple picking, hunting and fishing on hold. They still bring home existing loads and recover game they have already killed. The ranger patrols while other villagers can tend fields, mine, build or repair. Gathering resumes at 30 or below.
 
-Resident rangers and untargeted visitor guards hunt adult deer, rabbits and boar for food. Winter opens up hunting all the way to the edges of the valley while the fields are frozen. With eight portions or fewer left on a winter night, a resident ranger can also shoot nearby game on patrol. Visitor guards can hunt day or night. After a kill, the village waits 40–57 simulation seconds before starting another hunt. A rabbit provides two portions, a deer or boar four. The ranger gathers the meat and carries it home.
+Resident rangers and untargeted visitor guards hunt adult deer, rabbits and boar for food. Winter opens up hunting all the way to the edges of the valley while the fields are frozen. With eight portions or fewer left on a winter night, a resident ranger can also shoot nearby game on patrol. Visitor guards can hunt day or night. After a successful hunt, the village waits 40–57 simulation seconds before starting another hunt.
+
+Every animal killed by a bolt, predator or tornado leaves meat where it falls. Deer and boar provide four portions, rabbits two, and other animals one. When looking for food, guards collect nearby unclaimed meat before starting another hunt, even during the hunting cooldown. The pantry gains food on delivery. Unclaimed meat spoils after **216 simulation seconds** (one normal valley day), even with a locked clock. A guard already on the way keeps the pickup reserved.
 
 Villagers stop watering and weeding as soon as a crop is ready to harvest at 94% growth. If the pantry is full, ripe crops wait in the field.
 
@@ -293,7 +295,7 @@ The chances of nighttime raids and roaming monsters depend on the cottages. Each
 
 Between jobs, the ranger covers both woods at a changing pace, sometimes doubling back to check a trail or stopping to watch the stream and tree line. An alarm can interrupt a stop immediately. The ranger remembers the next waypoint through interruptions and reloads.
 
-Resident rangers protect hens by shooting foxes within crossbow range, even when the pantry is full. They check the line of fire first and always give monsters priority. Shooting a fox earns no meat and leaves the next food hunt available. Visitors leave fox control to the resident ranger.
+Resident rangers protect hens by shooting foxes within crossbow range, even when the pantry is full. They check the line of fire first and always give monsters priority. Shooting a fox leaves one portion of meat and keeps the next food hunt available. Visitors leave fox control to the resident ranger.
 
 Resident rangers use quiet stretches to rest. They head home with about **120 seconds of stamina plus the walk home** left at 1×. A ranger carrying meat delivers it at the nearest safe cottage. Meat still on the ground can wait until after sleep. A nearby monster or an alarm can interrupt the trip or wake the ranger. MCP visitors on guard keep following their client's orders.
 
@@ -307,7 +309,7 @@ A crossbow bolt deals two damage. At **one or two health points**, a wounded mon
 
 A kill or a meal of crops grants **1 HP**, up to **8 HP**. A heart marks the gain. A monster that wounds a villager earns the point only if the villager dies from those wounds and the monster is still alive.
 
-Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses and yield no meat.
+Crossbow bolts keep flying past the original aim point until they hit a creature, strike the ground or reach their range limit. The first exposed creature in the way takes the hit, even during a hunt. A villager who can still stand after friendly fire runs out of the line of fire. Villagers inside cottages or down the mine are safe. A bolt can pass over a rabbit or under a bird, and a moving target can dodge it. Watch for a flash at the impact point and check **Journal → Events** for friendly fire. Accidental wildlife deaths count as losses. The meat stays available for pickup while the shooter continues their task.
 
 **Healing.** Residents and MCP visitors have up to 10 HP. They regain **0.07 HP per simulation second** outdoors or in the mine and **0.14 HP per second** inside a cottage. The bonus starts when they enter, even if they're awake. Recovering from 2 to 10 HP takes about 114 seconds outside or 57 seconds inside. Natural healing pauses at 100% hunger and while someone is down.
 
@@ -383,9 +385,9 @@ At dawn, residents take turns being the first one out. When everyone is ready to
 
 At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
-Wild animals can wander out of either end of the valley or run off the map to escape danger. You can watch the whole trip in the full-valley view. Hens and sheep stay local, and trout stay in the stream. New arrivals, including juveniles, can fill vacancies after an animal leaves or dies.
+Wild animals can wander out of either end of the valley or run off the map to escape danger. You can watch the whole trip in the full-valley view. Hens and sheep stay local, and trout stay in the stream. Once an animal is fully offscreen, it leaves the simulation without dropping meat or counting as a death. New arrivals, including juveniles, can fill vacancies.
 
-Deer and boar only enter at night, between **6:36 p.m. and 5:36 a.m.** on the valley clock. They walk in before settling down to sleep. If dawn catches them outside, they turn back. Animals already inside can stay and forage in daylight. A new valley locked to daytime will have rabbits to hunt, but no deer or boar until it gets dark.
+Deer and boar only enter at night, between **6:36 p.m. and 5:36 a.m.** on the valley clock. They forage after dark and sometimes nap between meals. When the fields are bare, deer browse shoots and boar root for food. If dawn catches them outside, they turn back. Those already inside can keep foraging in daylight and leave whenever they choose. A new valley locked to daytime will have rabbits to hunt, but no deer or boar until it gets dark.
 
 The founding villagers and local wildlife are already in the valley when you first open it. All monsters, new settlers and incoming wildlife enter from beyond the west or east edge, even in the whole-valley view. Watch for ospreys carrying trout over the stream. A fish that slips free can join the local population.
 

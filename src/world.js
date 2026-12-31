@@ -62,7 +62,7 @@ const Glenmoss = (() => {
 
   function create(seed=Date.now()>>>0,{visitorsOnly=false}={}){
     const w={version:2,mine:newMine(0),seed,skySeed:seed,windDir:1,windTravel:0,next:1,tick:0,weather:'Clear',changed:0,forecast:550,
-      actors:[],houses:[],trees:[],crops:[],nests:newNests(),food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
+      actors:[],houses:[],trees:[],crops:[],nests:newNests(),meat:[],food:10,wood:5,grain:0,milled:0,blades:0,snow:0,events:[],fx:[],arrows:[],nextAttack:0,nextHunt:0,
       stats:{hunts:0,losses:0,breaches:0,injuries:0,harvests:0,built:0,repairs:0,visitors:0},speed:1,paused:false};
     // The initial stores cover two iron projects. Later loads have to be mined.
     w.mine.ore=2;
@@ -154,6 +154,9 @@ const Glenmoss = (() => {
       if(!onMap(b?.x)||typeof b.name!=='string'||![-1,1].includes(b.dir)||!validOutfit(b.style)||!validOutfit(b.look))
         throw Error('Invalid outdoor death record');
     }
+    if(w.meat!==undefined&&(!Array.isArray(w.meat)||w.meat.some(b=>!onMap(b?.x)||
+       !Number.isSafeInteger(b.id)||!Number.isSafeInteger(b.t)||![1,2,4].includes(b.amount))))
+      throw Error('Invalid meat drop');
     if(!Array.isArray(w.houses))throw Error('Invalid cottage list');
     for(const h of w.houses){
       if(!onMap(h?.x))throw Error('Invalid cottage position');
@@ -204,6 +207,14 @@ const Glenmoss = (() => {
     }
     restoreMine(w);
     w.nests??=newNests();
+    // Old saves kept the entire kill on the hunter's collection task.
+    if(!w.meat){
+      w.meat=[];
+      for(const {task} of w.actors)if(task?.job==='collect'&&onMap(task.x)){
+        task.id=w.next++;
+        w.meat.push({id:task.id,x:task.x,amount:task.amount,t:w.tick});
+      }
+    }
     // Apply frost to pre-1.40 saves before the real calendar can thaw them.
     seasonalHarvest(w);
     // Migrate existing wicks before a synced clock charges time away.

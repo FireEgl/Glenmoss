@@ -47,7 +47,7 @@ const GlenmossBackup=(()=>{
     if(data?.format!=='Glenmoss'||data.version!==1||w?.version!==2||
        !Number.isSafeInteger(w.tick)||w.tick<0||!Number.isInteger(w.seed)||
        ![1,2,5,10].includes(w.speed)||typeof w.paused!=='boolean'||!w.stats||!w.family)invalid();
-    for(const list of [w.actors,w.houses,w.crops,w.trees,w.events,w.arrows,w.fx,w.mine?.drives,
+    for(const list of [w.actors,w.houses,w.crops,w.trees,w.events,w.arrows,w.fx,w.meat??[],w.mine?.drives,
         w.family.history,w.family.graves,w.family.bodies??[],w.family.archive,w.family.chronicle]){
       if(!Array.isArray(list)||list.length>1024||list.some(o=>!o||typeof o!=='object'))invalid();
     }
