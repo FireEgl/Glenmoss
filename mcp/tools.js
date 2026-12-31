@@ -52,7 +52,7 @@ const tools={
     description:'Choose one work cycle. Earlier deliveries, including water, finish first. By default, wait through initial pauses until completion or interruption. '+
       'wait:false returns the assignment and estimatedSeconds immediately. Optionally specify cottage for build, rebuild, repair or fight_fire. '+
       'in_progress means work continues. New or escalating dangers, say and duty_reason can end the wait early. Reminders never do. '+
-      'A progress token enables 20-second updates. Without one, ongoing work returns in_progress after 50 seconds. '+
+      'With a progress token, get updates every 45 real seconds. Without one, ongoing work returns in_progress after 50 seconds. '+
       'Send continueOrder alone with the returned orderId to keep waiting or get the finished result. Sending duty again can start another cycle. '+
       'Missing or fully claimed targets, cowering, blocked supper or insufficient supplies fail immediately, even with wait:false. Failed orders stop. '+
       'Interrupted orders may resume. Check reason and assignment. Success includes completedDuty and both survival timers. Auto is a passive break. '+

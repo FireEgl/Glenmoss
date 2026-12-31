@@ -65,7 +65,8 @@ function watchDuty(w,a,request,reply){
   const unsubscribe=request?v.onTick(w,()=>check(true)):undefined;
   // A background order must not keep a stopped server alive.
   if(!request)checkTimer.unref?.();
-  const progressTimer=notify&&setInterval(progress,20_000);
+  // Allow 15 seconds for delivery before the SDK's default 60-second timeout.
+  const progressTimer=notify&&setInterval(progress,45_000);
   signal?.addEventListener('abort',cancel,{once:true});
   return {check,finish,requestId};
 }

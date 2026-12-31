@@ -319,7 +319,7 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 
 | Client request | Behavior |
 | --- | --- |
-| With `_meta.progressToken` | Receive `notifications/progress` every 20 real seconds until the call returns, including when a valid order is issued while the world is paused. |
+| With `_meta.progressToken` | Receive `notifications/progress` every 45 real seconds until the call returns, including when a valid order is issued while the world is paused. |
 | Without a progress token | Receive the result as soon as the duty ends, or `outcome: "in_progress"` after 50 real seconds. The visitor keeps working. |
 | `{"duty":"build","wait":false}` | Receive the assignment, estimate and `orderId` immediately. |
 | `{"continueOrder":42}` | Wait on order 42 with the same progress and timeout rules, or read its recorded outcome immediately. |
@@ -386,7 +386,7 @@ For raw MCP, put a unique string or number in `params._meta.progressToken` along
 }
 ```
 
-Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available and seconds until exhaustion and starvation. A pause or uncertain wait has no projected total. The final tool result confirms completion even if the job took less than 20 seconds.
+Each notification echoes the token. `progress` counts elapsed real seconds. During active work, `total` is a revised estimate of the whole duration in seconds. The message includes the current activity, remaining time when available and seconds until exhaustion and starvation. A pause or uncertain wait has no projected total. A duty that finishes before the first update returns its result immediately.
 
 ### Background completions
 

@@ -125,6 +125,7 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
     const select=tools.find(o=>o.name==='select_duty');
     assert.match(select.description,/in_progress means work continues/i);
+    assert.match(select.description,/progress token.*every 45 real seconds.*in_progress after 50 seconds/i);
     assert.match(select.description,/failed orders stop.*interrupted orders may resume/i);
     assert.match(tools.find(o=>o.name==='get_resources').description,/\blanterns\.lit\b/);
     const input=select.inputSchema;
@@ -1866,7 +1867,7 @@ test('string and zero progress tokens are echoed and cancellation closes only th
     assert.equal(a.order.progressRequested,true);
     assert.equal(a.order.clientWaiting,true);
     assert.ok(!JSON.stringify(a).includes('job-1'));
-    advance(20_000);
+    advance(45_000);
     const response=await stream;
     assert.match(response.headers.get('content-type'),/text\/event-stream/);
     const cancel=await post({method:'notifications/cancelled',params:{requestId:id}});
@@ -1875,6 +1876,7 @@ test('string and zero progress tokens are echoed and cancellation closes only th
     assert.equal(events.length,1);
     assert.equal(events[0].method,'notifications/progress');
     assert.equal(events[0].params.progressToken,progressToken);
+    assert.equal(events[0].params.progress,45);
     assert.match(events[0].params.message,/active/);
     assert.equal((await call('get_resources')).villager.duty,duty);
     assert.equal(a.order.clientWaiting,false);
@@ -2662,7 +2664,7 @@ for(const stdio of [false,true]){
     assert.deepEqual(others,[]);
   });
 
-  test(mode+' streams live progress every 20 real seconds only to the requesting call',{timeout:6000},async t=>{
+  test(mode+' streams live progress every 45 real seconds only to the requesting call',{timeout:6000},async t=>{
     const {w,join,run}=await manualValley(t);
     const {a,client,call}=await join('Mae',stdio);
     const advance=dutyClock(t);
@@ -2673,26 +2675,26 @@ for(const stdio of [false,true]){
     });
     await until(()=>a.order?.duty==='harvest');
     assert.equal(a.order.progressRequested,true);
-    advance(19_999);
+    advance(44_999);
     assert.equal(updates.length,0);
     advance(1);
     await until(()=>updates.length===1);
-    assert.equal(updates[0].progress,20);
+    assert.equal(updates[0].progress,45);
     assert.match(updates[0].message,/harvest.*paused/);
     assert.match(updates[0].message,/480s until exhaustion.*300s until starvation/);
     assert.equal(updates[0].total,undefined);
     w.paused=false;w.speed=5;
     run(28);
     assert.ok(a.cargo);
-    advance(20_000);
+    advance(45_000);
     await until(()=>updates.length===2);
-    assert.equal(updates[1].progress,40);
+    assert.equal(updates[1].progress,90);
     assert.match(updates[1].message,/active.*remaining/);
     assert.match(updates[1].message,/95\.44s until exhaustion.*59\.44s until starvation/);
-    assert.ok(updates[1].total>40);
-    advance(20_000);
+    assert.ok(updates[1].total>90);
+    advance(45_000);
     await until(()=>updates.length===3);
-    assert.equal(updates[2].progress,60);
+    assert.equal(updates[2].progress,135);
     assert.equal(a.order.clientWaiting,true);
     run(60);
     advance(100);
@@ -2700,8 +2702,8 @@ for(const stdio of [false,true]){
     assert.equal(done.outcome,'completed');
     assert.equal(done.completedDuty,'harvest');
     assert.equal(a.order,undefined);
-    assert.equal(done.elapsedSeconds,60);
-    advance(40_000);
+    assert.equal(done.elapsedSeconds,135);
+    advance(90_000);
     assert.equal((await call('get_resources')).villager.completedCycles.harvest,1);
     assert.equal(updates.length,3);
   });
@@ -2724,9 +2726,9 @@ for(const stdio of [false,true]){
     await until(()=>a.order?.clientWaiting&&a.order.progressRequested);
     await call('select_duty',args,true);
     assert.equal(a.order,order);
-    advance(20_000);
+    advance(45_000);
     await until(()=>updates.length===1);
-    assert.equal(updates[0].progress,20);
+    assert.equal(updates[0].progress,45);
     w.paused=false;
     run(120);
     advance(100);

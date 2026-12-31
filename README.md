@@ -75,7 +75,7 @@ A new or escalating danger can return `in_progress` with a reason before a duty 
 
 `get_resources` returns a snapshot of the village and your visitor, including the current assignment, active `orderId`, survival time and last failure. Use `select_duty` to wait for work. After `in_progress` or `wait:false`, pass just the returned `orderId` as `continueOrder`. For example, `{"continueOrder":42}` waits for order 42 or returns its outcome if it already ended. Sending the duty name again can start a second cycle.
 
-Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. If the job finishes in the background, clients listening for [background completions](docs/mcp.md#background-completions) receive its `orderId` and both readings.
+Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 45 real seconds while the call stays open. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. If the job finishes in the background, clients listening for [background completions](docs/mcp.md#background-completions) receive its `orderId` and both readings.
 
 The **Visitors** scoreboard appears at the top center, or under the clock in a narrower window. Select a name to follow that visitor. Select **Visitors** to fold or reopen the table. It disappears when the last visitor leaves.
 
