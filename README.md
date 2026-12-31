@@ -175,7 +175,7 @@ Residents and MCP visitors follow the same rules. A sprint to escape danger, rea
 
 Footfalls and walking poses follow the distance covered. The viewer draws intermediate positions between simulation ticks, including on the mine ladder. Changing the frame rate leaves travel times unchanged.
 
-The sun, moon, clouds and mill sails move between ticks too. Locking the sky holds the sun or moon in place while clouds drift past and the mill keeps turning. Pausing stops the whole scene.
+The sun, moon, clouds and mill sails move between ticks too. Locking the sky holds the sun or moon in place while clouds drift past and the mill keeps turning anticlockwise. Pausing stops the whole scene.
 
 ### Choosing a frame rate
 

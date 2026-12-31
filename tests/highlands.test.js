@@ -343,7 +343,7 @@ test('the windmill turns a single cached rotor and snow redraws only when its de
   assert.ok(first.every(n=>n>0));
   layers(1.03);
   assert.deepEqual([fills(rotor),fills(snow)],first);
-  w.blades+=.02;
+  w.blades-=.02;
   assert.equal(layers(1.1)[0],rotor);
   assert.equal(fills(rotor),first[0]);
   assert.equal(fills(snow),first[1]);
@@ -364,12 +364,24 @@ test('clouds, solar position and blades change between ticks and the sky lock ho
     return {sun:x(128),cloud:x(164),angle:screen.rotations[0]};
   }
   const start=sample(1),next=sample(1.016);
-  for(const key of Object.keys(start)){
+  for(const key of ['sun','cloud']){
     assert.ok(next[key]>start[key]&&next[key]-start[key]<.1,key);
   }
+  assert.ok(next.angle<start.angle&&start.angle-next.angle<.1);
   Glenmoss.setTimeLock(w,true);
   assert.equal(sample(1.05).sun,start.sun);
-  assert.ok(sample(1.05).angle>next.angle);
+  assert.ok(sample(1.05).angle<next.angle);
+});
+
+test('windmill sails turn anticlockwise through zero at each speed',()=>{
+  for(const [weather,grain,speed] of [['Clear',0,.18],['Clear',1,.32],['Wind',0,.52],['Storm',0,.77]]){
+    const w=Glenmoss.create(13);
+    Object.assign(w,{weather,grain,blades:0});
+    Glenmoss.tick(w);
+    assert.ok(Math.abs(w.blades-(2*Math.PI-speed*Glenmoss.step))<1e-10);
+    Glenmoss.tick(w);
+    assert.ok(Math.abs(w.blades-(2*Math.PI-2*speed*Glenmoss.step))<1e-10);
+  }
 });
 
 test('changing eggs, lanterns and resting animals choose the matching sprite',()=>{
