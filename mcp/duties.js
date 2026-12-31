@@ -51,8 +51,7 @@ function duties(w,visitor,only){
     const describeDuty=id==='auto'||id==='guard'&&!active&&monsterId===undefined||id==='sleep'&&target&&target!==a.task;
     let description=describeDuty?label:showActivity?a.action:target?.label||label;
     if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
-    if(only==='sleep'&&!a.order&&a.resting)description=a.action;
-    else if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
+    if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=resting?0:Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,cottage,monsterId,activity:id==='auto'?target.activity:undefined,

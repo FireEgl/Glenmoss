@@ -4,7 +4,7 @@ const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
 const {matchingSites,targetIssue}=require('../src/duties');
-const {reportedDuty,status}=require('./visitor');
+const {currentAssignment,status}=require('./visitor');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const duties=require('./duties');
 const needs=require('./needs');
@@ -191,7 +191,7 @@ function createVisit(server,getWorld){
     if(reason)pending?.check(fresh.length>0,reason);
     waiting?.finish();
   }
-  // Bind the wait to one explicit order. Idle visitors also report "sleep".
+  // Bind the wait to one explicit order, independent of physical activity.
   function waitForAlert(w,{waitForAlertSeconds:seconds,afterTick},request,snapshot){
     waiting?.finish();
     if(!seconds)return snapshot();
@@ -276,7 +276,7 @@ function createVisit(server,getWorld){
       if(resources)return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
       return result({duties:duties(w,visitor)});
     }
-    const assignment=()=>visitor&&!visitor.dead?duties(w,visitor,reportedDuty(visitor))[0]:undefined;
+    const assignment=()=>currentAssignment(w,visitor);
     if(name==='get_status')return waitForAlert(w,args,request,waitSkipped=>
       result({assignment:assignment(),lastFailure:visitor?.failedDuty,waitSkipped}));
     if(name==='logout'){

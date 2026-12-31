@@ -168,11 +168,11 @@ test('a spare bucket after shared credit saves one trip but never starts a new o
   assert.ok(!a.task);
 });
 
-test('an idle reader has no assignment even when clients display the legacy sleep duty',()=>{
+test('an idle reader reports idle to MCP and preserves the legacy viewer snapshot',()=>{
   const {w,a}=village();
   sim.tick(w);
   const before=structuredClone(a);
-  assert.equal(status(a,w).duty,'sleep');
+  assert.equal(status(a,w).duty,'idle');
   assert.equal(status(a,w).sleeping,false);
   assert.equal(viewerActor(a).duty,'sleep');
   assert.equal(visitorCaption(a),undefined);
@@ -190,16 +190,21 @@ test('a nap can start before its order and continue after the order ends',()=>{
   const nap=a.task;
   assert.equal(nap.job,'sleep');
   assert.equal(a.order,undefined);
+  assert.equal(status(a,w).duty,'idle');
   assert.equal(a.dutyTicks,0);
   assert.ok(sim.selectDuty(w,a,'sleep'));
   const order=a.order,watch=observeOrder(w,a);
   assert.equal(order.duty,'sleep');
+  assert.equal(status(a,w).duty,'sleep');
+  assert.equal(status(a,w).idle,false);
   assert.equal(a.task,nap);
   for(let i=0;i<500&&a.order;i++)sim.tick(w);
   assert.deepEqual(watch(),{outcome:'completed'});
   assert.equal(a.order,undefined);
   assert.equal(a.task,nap);
   assert.ok(a.inside&&a.stayAsleep);
+  assert.equal(status(a,w).duty,'idle');
+  assert.equal(status(a,w).idle,true);
   const worked=a.dutyTicks;
   assert.ok(worked>0);
   sim.tick(w);
