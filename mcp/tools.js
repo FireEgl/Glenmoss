@@ -10,26 +10,19 @@ const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../s
 const {starvationDamage,starvationInterval}=require('../src/survival');
 const duties=require('./duties');
 const needs=require('./needs');
-const watchDuty=require('./watch');
+const trackAssignments=require('./assignments');
 const {watchAlerts,shareMessage,warningSeconds,reminderSeconds}=require('./alerts');
 
 const displayName=name=>name.normalize('NFC').replace(/ +/g,' ');
 const publicText=z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u);
 const speechSeconds=30;
-// These waits have no in-world event to supply a reason. Keep viewer
-// explanations separate from the compact MCP reply and the visitor's note.
-const waitExplanations={
-  in_progress:'The 50-second wait limit was reached without a progress token.',
-  cancelled:'The client cancelled the wait.',
-  disconnected:'The client connection closed during the wait.'
-};
 const instructions=`Your primary goal is to survive as long as possible in one life. Your secondary goal is to leave Glenmoss better than you found it. Choose improvements after meeting immediate needs.
 
-Call login once, then get_resources and list_duties. After disconnecting, reconnect with the same name within five minutes. Death or logout ends your run. Track villager.survivedSeconds in get_status. You start at ${visitorAge}, age one year every ${yearTicks*v.step} simulation seconds and can die of old age.
+Call login once, then get_resources and list_duties. After disconnecting, reconnect with the same name within five minutes. Death or logout ends your run. Track villager.survivedSeconds in get_resources. You start at ${visitorAge}, age one year every ${yearTicks*v.step} simulation seconds and can die of old age.
 
-When villager.duty is idle, no order is active, even if you’re asleep. Check claims and choose one cycle with select_duty. Unavailable jobs fail immediately without queuing. Use get_status with waitForAlertSeconds above zero only during an active duty. Do not poll continuously. Auto is a passive break. Choose work, meals and emergency responses explicitly.
+When villager.duty is idle, no order is active, even if you’re asleep. Check claims and choose one cycle with select_duty. Unavailable jobs fail immediately without queuing. Let select_duty wait by default. Use get_resources for a snapshot, never for polling. Auto is a passive break. Choose work, meals and emergency responses explicitly.
 
-Check outcome, reason, assignment and completedDuty. Failed orders stop. Interrupted orders may resume. New or escalating dangers and visitor messages can return in_progress early. Work continues. After in_progress or wait:false, check glenmoss.duty notifications or completedCycles before repeating.
+Check outcome, reason, assignment and completedDuty. Failed orders stop. Interrupted orders may resume. New or escalating dangers and visitor messages can return in_progress early. Work continues. After in_progress or wait:false, call select_duty with only continueOrder set to the returned orderId. It waits for that cycle or returns its outcome. Sending duty again can start another cycle.
 
 Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero, a carried ration automatically restores half the food timer. Otherwise healing stops and you lose ${starvationDamage} HP every ${starvationInterval} simulation seconds until fed. At 0 HP you need rescue. Sleep orders require under ${catalog.sleep.restBelow*100}% rest. Below ${catalog.sleep.idleBelow*100}%, idle readers seek a safe cottage to sleep. Exhausted sleepers can wake unaided but are vulnerable to monsters.
 
@@ -60,18 +53,22 @@ const tools={
       'wait:false returns the assignment and estimatedSeconds immediately. Optionally specify cottage for build, rebuild, repair or fight_fire. '+
       'in_progress means work continues. New or escalating dangers, say and duty_reason can end the wait early. Reminders never do. '+
       'A progress token enables 20-second updates. Without one, ongoing work returns in_progress after 50 seconds. '+
-      'Check glenmoss.duty or completedCycles before repeating. '+
+      'Send continueOrder alone with the returned orderId to keep waiting or get the finished result. Sending duty again can start another cycle. '+
       'Missing or fully claimed targets, cowering, blocked supper or insufficient supplies fail immediately, even with wait:false. Failed orders stop. '+
       'Interrupted orders may resume. Check reason and assignment. Success includes completedDuty and both survival timers. Auto is a passive break. '+
       'Sleep completes at full rest and continues until reassigned.',
-    input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
+    input:{duty:z.string().min(1).max(32).optional().describe('Choose a duty from list_duties. Omit for continueOrder.'),
+      continueOrder:z.number().int().positive().optional().describe('Use only this field. Wait for your existing orderId or return its outcome without starting work.'),
+      wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
       monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit for one patrol leg.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
   get_resources:{
-    description:'Check stores, eggs, fields, projects, claims, threats, losses and funerals. One miner per tunnel. Each delivered egg adds 1 food. '+
+    description:'Snapshot of your assignment, orderId, lastFailure, alerts, messages, health and villager.survivedSeconds in simulation seconds. '+
+      'At 1×, full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds, including sleep. '+
+      'Check stores, eggs, fields, projects, claims, threats, losses and funerals. One miner per tunnel. Each delivered egg adds 1 food. '+
       'Shortages cover a target of 9 food, repairs, rebuilding and the next cottage. residentCap limits arrivals only (6 minus visitors, zero in visitorsOnly). '+
       'lanterns.lit counts path and safe porch lamps. Each reduces the cottage-based night spawn rate by 5% and burns for 16–20 village hours.',
     readOnly:true
@@ -80,17 +77,6 @@ const tools={
     description:'Read recent village events in time order. Use after with the previous nextAfter to read only new events. The last 90 are retained. Deaths can precede discovery and a funeral.',
     input:{after:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(20).optional(),
       category:z.enum(['all','people','lanterns','claims']).optional()},
-    readOnly:true
-  },
-  get_status:{
-    description:'Set waitForAlertSeconds above 0 only during an active duty. When idle, choose your next duty with select_duty. '+
-      'Check health, assignment, alerts and messages. villager.survivedSeconds counts simulation seconds in this life. '+
-      'secondsUntilExhaustion and secondsUntilStarvation use real seconds at current speed. '+
-      'At 1×, full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds, including sleep.',
-    input:{waitForAlertSeconds:z.number().int().min(0).max(45).optional()
-      .describe('Only during an active duty, wait up to this many real seconds for an alert, outcome, visitor message or the end of the order. Default 0 returns immediately. A positive wait while idle is an error, including after sleep reaches full rest.'),
-      afterTick:z.number().int().nonnegative().optional()
-        .describe('With waitForAlertSeconds, pass the last clock.tick to wait for the next warning, reminder, outcome or visitor message.')},
     readOnly:true
   },
   logout:{description:'End this life and return final villager.survivedSeconds in simulation seconds. Your job is released and undelivered goods leave with you. Your next life starts at zero.'}
@@ -169,7 +155,7 @@ function villageSession(getWorld,departures){
 // Move the visit as a unit. Outstanding deliveries, unread alerts, speech
 // timers and completion notices must stay with the same actor.
 function createVisit(server,getWorld){
-  let visitor,pending,alerts,waiting,speechTimer;
+  let visitor,orders,alerts,speechTimer;
   // A tended plot keeps growing and starts drying again. Remember the
   // last observed round of crop care until the next selection.
   const offered=new Map();
@@ -179,66 +165,23 @@ function createVisit(server,getWorld){
   }
   function onAlert({fresh=[],reminders=[],resolved=[],reason}){
     if(resolved.length)sendAlerts('info',resolved);
-    const warnings=pending||!reminders.length?fresh:fresh.concat(reminders);
+    const warnings=orders.pending||!reminders.length?fresh:fresh.concat(reminders);
     if(warnings.length)sendAlerts('warning',warnings);
-    // Give a pending order first read of one-time messages if the client
-    // is also waiting on get_status. Visitor messages arrive between ticks.
-    if(reason)pending?.check(fresh.length>0,reason);
-    waiting?.finish();
+    if(reason)orders.pending?.check(fresh.length>0,reason);
   }
-  // Bind the wait to one explicit order, independent of physical activity.
-  function waitForAlert(w,{waitForAlertSeconds:seconds,afterTick},request,snapshot){
-    waiting?.finish();
-    if(!seconds)return snapshot();
-    if(!visitor||visitor.dead)return snapshot('No active duty.');
-    const order=visitor.order;
-    // A rejected wait must not consume unread alerts or visitor messages.
-    if(!order)return reply({error:'No active duty. Omit waitForAlertSeconds or use select_duty to have one to wait on.'});
-    if(alerts.hasAlerts(afterTick)||request.signal?.aborted)return snapshot();
-    return new Promise(resolve=>{
-      function check(){
-        if(visitor.order!==order)finish();
-      }
-      function finish(){
-        stop();
-        clearTimeout(timer);
-        request.signal?.removeEventListener('abort',cancel);
-        waiting=null;
-        resolve(snapshot());
-      }
-      function cancel(){
-        finish();
-        server.server.transport?.closeSSEStream?.(request.requestId);
-      }
-      const stop=v.onTick(w,check);
-      const timer=setTimeout(finish,seconds*1000);
-      waiting={check,finish,requestId:request.requestId};
-      request.signal?.addEventListener('abort',cancel,{once:true});
-    });
-  }
-  // A client can have a delivery in flight and another duty queued. Report
-  // each explicit order once, only to its own session, on completion or failure.
-  const background=new Map();
-  function notifyOnCompletion(w){
-    const {duty,cottage}=visitor.order;
-    const watch=watchDuty(w,visitor,null,({outcome,completedDuty,reason,conflict,monsterId,targetOutcome})=>{
-      background.delete(duty);
-      if(!completedDuty&&outcome!=='failed')return;
-      const result=completedDuty?{completedDuty}:{outcome,requestedDuty:duty,reason,conflict};
-      const data={...result,cottage,monsterId,targetOutcome,...needs(w,visitor)};
-      server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
-        .catch(err=>console.error('MCP duty message failed:',err.message));
-    });
-    background.set(duty,watch);
+  function notifyCompletion({orderId,outcome,completedDuty,requestedDuty,reason,conflict,cottage,monsterId,targetOutcome}){
+    const result=completedDuty?{completedDuty}:{outcome,requestedDuty,reason,conflict};
+    const data={...result,orderId,cottage,monsterId,targetOutcome,...needs(getWorld(),visitor)};
+    server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
+      .catch(err=>console.error('MCP duty message failed:',err.message));
   }
   function leave(w){
     clearTimeout(speechTimer);
     if(visitor)delete visitor.speech;
-    waiting?.finish();
     alerts?.stop();
     alerts=null;
-    pending?.finish('logged_out','The visitor left the village.');
-    for(const watch of background.values())watch.finish('logged_out');
+    orders?.stop();
+    orders=null;
     if(visitor&&!visitor.dead)v.leaveVillage(w??getWorld(),visitor);
     visitor=null;
   }
@@ -250,14 +193,15 @@ function createVisit(server,getWorld){
         season:v.season(w),paused:w.paused,autoPaused:w.autoPaused||undefined,speed:w.speed,locked:!!w.timeLock};
       const villager=status(visitor,w);
       // Score one life in simulation time. A session can outlive its villager.
-      if(life&&(name==='get_status'||name==='logout'||name==='login'||life.dead)){
+      if(life&&(name==='get_resources'||name==='logout'||name==='login'||life.dead)){
         const ticks=(life.deathTick??w.tick)-life.joined;
         villager.survivedSeconds=Math.round(ticks*v.step*10)/10;
       }
       return reply({clock,villager,...alerts?.read(villager),...extra});
     };
-    pending?.check();
-    for(const watch of background.values())watch.check();
+    orders?.check();
+    const assignment=()=>currentAssignment(w,visitor);
+    const snapshot=()=>({assignment:assignment(),orderId:orders?.orderId,lastFailure:visitor?.failedDuty});
     if(name==='get_events')return reply(events(w,args));
     const resources=name==='get_resources'?v.resources(w):undefined;
     if(name==='list_duties'||resources){
@@ -271,20 +215,17 @@ function createVisit(server,getWorld){
       if(resources){
         // The shared simulation still exposes an empty queue for older callers.
         delete resources.mine.queue;
-        return result({...resources,recentEvents:events(w,{category:'people',limit:3}).events});
+        return result({...resources,...snapshot(),recentEvents:events(w,{category:'people',limit:3}).events});
       }
       return result({duties:duties(w,visitor),stores:{food:w.food,timber:w.wood,iron:w.mine.ore}});
     }
-    const assignment=()=>currentAssignment(w,visitor);
-    if(name==='get_status')return waitForAlert(w,args,request,waitSkipped=>
-      result({assignment:assignment(),lastFailure:visitor?.failedDuty,waitSkipped}));
     if(name==='logout'){
       const last=visitor;
       leave(w);
       return result({},last);
     }
     if(name==='login'){
-      if(resumed)return result({resumed:true,assignment:assignment(),lastFailure:visitor.failedDuty});
+      if(resumed)return result({resumed:true,...snapshot()});
       const display=args.name;
       const match=s=>s.toLowerCase()===display.toLowerCase();
       if(visitor&&!visitor.dead){
@@ -296,9 +237,24 @@ function createVisit(server,getWorld){
       if(w.actors.filter(a=>a.agent).length>=6)return result({error:'All six visiting places are occupied.'});
       alerts?.stop();
       offered.clear();
+      orders?.stop();
       visitor=v.joinVillage(w,display);
+      orders=trackAssignments(w,visitor,notifyCompletion);
       alerts=watchAlerts(w,visitor,onAlert);
       return result();
+    }
+    function respond(report){
+      // Cancellation suppresses the SDK reply, so close its HTTP stream here.
+      if(report.outcome==='cancelled')server.server.transport?.closeSSEStream?.(request.requestId);
+      return result({...report,assignment:assignment()});
+    }
+    if(name==='select_duty'&&args.continueOrder!==undefined){
+      if(Object.keys(args).length!==1)return reply({error:'Send continueOrder alone.'});
+      const done=orders?.outcome(args.continueOrder);
+      if(done)return respond({...done,elapsedSeconds:0});
+      if(orders?.orderId!==args.continueOrder)return reply({error:'Unknown or expired orderId for this visit.'});
+      if(orders.pending)return reply({error:'Already waiting for this order.'});
+      return orders.wait(request,alerts.unreadReason,respond);
     }
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
     if(name==='say'){
@@ -312,6 +268,7 @@ function createVisit(server,getWorld){
       const recipients=shareMessage(w,speaker,{type:'say',message:args.message});
       return reply({sent:true,recipients,tick:w.tick});
     }
+    if(args.duty===undefined)return reply({error:'Provide duty or continueOrder.'});
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Call list_duties for details.',validDutyIds:Object.keys(v.dutyJobs)});
     // Reject an incompatible target before replacing a valid pending order.
@@ -321,52 +278,22 @@ function createVisit(server,getWorld){
     const options={monsterId:args.monsterId,patient:alerts.reportedPatient,
       since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
     offered.clear();
-    pending?.finish('reassigned','A new order selected '+args.duty+'.');
-    // A repeat can switch from a background order to waiting for its result.
-    background.get(args.duty)?.finish('reassigned');
-    v.selectDuty(w,visitor,args.duty,args.cottage,options);
+    orders.select(args,options);
     const {order}=visitor;
     if(order&&args.reason!==undefined&&args.reason!==order.reason){
       order.reason=args.reason;
       shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,cottage:order.cottage,monsterId:order.monsterId,reason:order.reason});
     }
-    waiting?.check(); // A different order can replace this one even while paused.
-    // Stop replaced orders now, before an unrelated idle nap can earn credit.
-    for(const watch of background.values())watch.check();
     const selected=assignment();
     if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
-    const wait=args.wait!==false;
     order.estimate??=selected.estimatedSeconds;
     order.elapsedMs??=0;
-    // A retry attaches a new wait to the same order and estimate.
-    order.progressRequested=wait&&!!request.notify;
-    order.clientWaiting=wait;
-    order.waitReason=wait?undefined:'The client requested an immediate reply (wait:false).';
-    if(!wait){
-      notifyOnCompletion(w);
-      return result({assignment:selected});
-    }
-    return new Promise(resolve=>{
-      pending=watchDuty(w,visitor,request,report=>{
-        pending=null;
-        order.clientWaiting=false;
-        order.waitReason=report.reason??waitExplanations[report.outcome];
-        // A reassigned order can still owe a delivery. The check after
-        // selectDuty keeps that watch only while its trip is in progress.
-        if(visitor.order===order&&['in_progress','reassigned','disconnected',
-          'interrupted','wounded','incapacitated'].includes(report.outcome))
-          notifyOnCompletion(w);
-        // The SDK suppresses the response to a cancelled request, so there
-        // will be no final event to close the HTTP response stream for us.
-        if(report.outcome==='cancelled')server.server.transport?.closeSSEStream?.(request.requestId);
-        resolve(result({...report,cottage:args.cottage,assignment:assignment()}));
-      });
-      pending.check(false,alerts.unreadReason());
-    });
+    if(args.wait===false)return result({orderId:orders.orderId,assignment:selected});
+    return orders.wait(request,alerts.unreadReason,respond);
   }
   function disconnect(id){
+    const pending=orders?.pending;
     if(pending&&pending.requestId===id)pending.finish('disconnected');
-    if(waiting&&waiting.requestId===id)waiting.finish();
   }
   return {call,leave,disconnect,attach(next){server=next},get visitor(){return visitor}};
 }

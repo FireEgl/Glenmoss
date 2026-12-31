@@ -73,7 +73,7 @@ function watchAlerts(w,visitor,onAlert){
       // not restart the clock on every step.
       current.set(key,{...alert,approached:data.nearby||old?.approached});
       // Only new incidents and escalations can wake a duty wait. Reminders
-      // refresh live readings and status waits without becoming unread.
+      // refresh live readings without becoming unread.
       if(changed){
         fresh.push(alert);
         remember(key,alert);
@@ -201,11 +201,6 @@ function watchAlerts(w,visitor,onAlert){
     if(!alerts.some(alert=>alert.type==='fire'))reportedFire=undefined;
     return {alerts:alerts.length?alerts:undefined,recentAlerts:recentAlerts.length?recentAlerts:undefined};
   }
-  function hasAlerts(afterTick=-1){
-    if(unseen.size)return true;
-    for(const alert of active.values())if(!alert.helper&&alert.tick>afterTick)return true;
-    return false;
-  }
   // A warning or message can arrive while the client is deciding what to
   // do. Check again at order time, giving outstanding dangers priority.
   function unreadReason(afterDispatch=false){
@@ -249,6 +244,6 @@ function watchAlerts(w,visitor,onAlert){
       if(type==='duty_reason')return name+' shared a duty reason.';
     }
   }
-  return {stop,read,hasAlerts,unreadReason,get reportedPatient(){return reportedPatient},get reportedFire(){return reportedFire}};
+  return {stop,read,unreadReason,get reportedPatient(){return reportedPatient},get reportedFire(){return reportedFire}};
 }
 module.exports={watchAlerts,shareMessage,warningSeconds,reminderSeconds};

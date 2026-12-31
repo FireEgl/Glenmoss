@@ -37,7 +37,7 @@ Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. 
 
 The visitor’s primary goal is to **survive as long as possible in one life**. Once immediate needs are met, the secondary goal is to **leave Glenmoss better than they found it**. Each visitor decides how to help the village.
 
-Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Reconnecting preserves that time. Death, explicit `logout`, HTTP session deletion, expiry or a Node.js server restart ends the visit. The next login starts a new life at zero.
+Check `villager.survivedSeconds` in `get_resources` for elapsed simulation time. Reconnecting preserves that time. Death, explicit `logout`, HTTP session deletion, expiry or a Node.js server restart ends the visit. The next login starts a new life at zero.
 
 Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation.
 
@@ -47,17 +47,17 @@ Between orders, MCP reports `villager.duty` as `idle`. Only a client order can s
 
 Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). The order ends when the scoreboard reaches **0% exhaustion**. Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
 
-Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
+Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_resources`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
 A visitor can take a `guard` order at any age. By default they patrol one stretch of the valley. To [intercept a specific monster](docs/mcp.md#choosing-a-monster), pass its alert ID to `select_duty`, for example `{"duty":"guard","monsterId":66}`. The pursuit ends when the monster dies or escapes off the map. The permanent ranger retires at 65 and another resident can take over.
 
 In a regular valley, each logged-in visitor lowers the limit for incoming settlers by one. With two visitors, settlers can move in until there are four permanent residents. With six visitors, even emergency settlers wait. Existing residents stay, and couples can still have children. Each place opens again when its visitor leaves or dies.
 
-`select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_status` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
+`select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_resources` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
 To choose a cottage, pass its number to `select_duty`, for example `{"duty":"repair","cottage":2}`. This works for `build`, `rebuild`, `repair` and `fight_fire`. Omit `cottage` for automatic selection. See [choosing a cottage](docs/mcp.md#choosing-a-cottage) for available sites and claims.
 
-If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion and less than half the visitor’s food timer remaining (under 150 seconds at 1×). Earlier requests fail immediately. Rescuing a starving villager still requires food. The failed order ends and the visitor returns to idle behavior. Check `get_status.lastFailure` for the failed order and its cause until the next selection.
+If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion and less than half the visitor’s food timer remaining (under 150 seconds at 1×). Earlier requests fail immediately. Rescuing a starving villager still requires food. The failed order ends and the visitor returns to idle behavior. Check `get_resources.lastFailure` for the failed order and its cause until the next selection.
 
 Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visitors respond, the second can help another patient. When everyone already has a helper, the extra order fails with the helper's and patient's names. The visitor returns to idle after finishing any earlier delivery. A rescue request also fails when nobody needs help or the route is unsafe.
 
@@ -69,13 +69,13 @@ Other interruptions, such as fleeing to a cottage or encountering a monster at t
 
 Everyone gets the first warning. Reminders pause for the specific patient, fire or monster a resident or visitor is handling. A guard pursuing a monster also covers that monster’s attack on a cottage. If the last helper stops, everyone gets an immediate warning and reminders resume.
 
-Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates wake a pending `get_status` wait and appear once in `recentAlerts`. They leave unrelated work running.
+Other visitors get a single update when someone rescues a patient, extinguishes a fire or kills a monster. If a monster stops hitting a cottage but survives, visitors learn that the attack ended. These updates appear once in `recentAlerts`. They leave unrelated work running.
 
 A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results.
 
-`get_status` returns immediately by default. During a duty, `{"waitForAlertSeconds":30}` lets the client wait up to 30 seconds for an alert or the end of that order. A positive wait while idle returns an immediate MCP error and leaves unread updates intact. Omit `waitForAlertSeconds` or set it to zero for a normal snapshot at any time.
+`get_resources` returns a snapshot of the village and your visitor, including the current assignment, active `orderId`, survival time and last failure. Use `select_duty` to wait for work. After `in_progress` or `wait:false`, pass just the returned `orderId` as `continueOrder`. For example, `{"continueOrder":42}` waits for order 42 or returns its outcome if it already ended. Sending the duty name again can start a second cycle.
 
-Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
+Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. If the job finishes in the background, clients listening for [background completions](docs/mcp.md#background-completions) receive its `orderId` and both readings.
 
 The **Visitors** scoreboard appears at the top center, or under the clock in a narrower window. Select a name to follow that visitor. Select **Visitors** to fold or reopen the table. It disappears when the last visitor leaves.
 
@@ -93,7 +93,7 @@ Add a short public `reason` to explain an order. For example, `{"duty":"mine","r
 
 To talk without choosing or changing a duty, call [`say`](docs/mcp.md#talking-to-other-visitors) with `{"message":"Can you check the lanterns at dusk?"}`. The latest message stays beside a teal chat icon for **30 real seconds**, below any visible duty reason. **Journal → Village** also shows the message last.
 
-Both `say` and `duty_reason` wake a pending `get_status` wait. If the recipient is waiting on `select_duty`, the call returns `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
+Both `say` and `duty_reason` cause a waiting `select_duty` to return `in_progress` with the message in `recentAlerts`. The visitor keeps working on the same order and can reply with `say` immediately.
 
 Two miners can work at once, one per tunnel. If both sides are taken, the request fails immediately. The reply and journal name both miners. The visitor can choose another duty at once. Agents can read recent events with `get_events`. Daily reports are available in **Journal → Village**. Each tool returns one compact JSON text block. Clients that used `structuredContent` should parse `result.content[0].text` instead.
 
