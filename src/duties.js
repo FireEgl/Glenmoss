@@ -2,7 +2,7 @@
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {canOrderSleep}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {canOrderSleep,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     windfallX,tunnelNames,nearestHome,leaveBed,needsFood,ripeCones,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
@@ -244,7 +244,7 @@ const GlenmossDuties = (() => {
     if(id==='fight_fire'){
       // A worker who has already thrown a bucket shares credit when the
       // final bucket lands. Count only the remaining places for newcomers.
-      if(order.doused||a.task?.job==='douse'||a.down||fireTarget(w,a))return;
+      if(order.doused||taskFor(a,id)||a.down||fireTarget(w,a))return;
       const fire=targets.find(b=>order.fireTarget?b.id===order.fireTarget:
         cottage===undefined||b.style+1===cottage);
       if(!fire)return;
@@ -287,8 +287,8 @@ const GlenmossDuties = (() => {
     }
     // A matching order can take over an automatic nap or a spare bucket
     // already on its way. Preserve the destination and progress.
-    const adopt=!a.order&&(duty==='sleep'&&a.task?.job==='sleep'||
-      duty==='fight_fire'&&a.task?.job==='douse'&&(cottage===undefined||cottageByNumber(w,cottage)?.id===a.task.id));
+    const adopt=!a.order&&duty==='sleep'&&a.task?.job==='sleep'||
+      duty==='fight_fire'&&a.task?.job==='douse'&&(cottage===undefined||cottageByNumber(w,cottage)?.id===a.task.id);
     if(!same){
       startOrder(a,duty,cottage,options);
       delete a.activityCode;delete a.vigil;
@@ -296,7 +296,7 @@ const GlenmossDuties = (() => {
       if(a.bed)leaveBed(a);
       if(a.task?.job==='douse'){
         if(adopt)a.order.fireTarget=a.task.id;
-        else a.task=null;
+        else if(!waterTrip(a.task))a.task=null;
       }
       if(duty==='auto')a.style=5;
     }

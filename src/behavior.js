@@ -40,7 +40,7 @@ const GlenmossBehavior = (() => {
       else a.task=sleepTask(home);
     }
     a.action=a.task.label;
-    if(sleepAt(w,a,home))a.task.work=(a.task.work||0)+1;
+    sleepAt(w,a,home);
   }
   function takeBreak(w,a,inCottage){
     let t=a.task;

@@ -5,7 +5,8 @@ const GlenmossSurvival = (() => {
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,danger,responds,minNap,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,danger,responds,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {hasDelivery}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
 
   // Pack one real portion on the way out. Going past the door underground,
   // sleeping, eating and unloading at the door never draw another portion.
@@ -245,7 +246,7 @@ const GlenmossSurvival = (() => {
     const patients=patientsByUrgency(w);
     if(!patients.length)return;
     const available=a=>a.group==='person'&&!a.dead&&!a.down&&a.age>=18&&responds(a,'rescue')&&
-      !(a.agent&&a.cargo)&&
+      !(a.agent&&hasDelivery(a))&&
       !a.fear&&a.travel===undefined&&!['mine','collect'].includes(a.task?.job)&&
       (a.depth?a.task?.job==='rescue':!nearbyFoe(w,a));
     for(const p of patients){
@@ -371,7 +372,7 @@ const GlenmossSurvival = (() => {
     a.rest=sleeping?Math.min(restMax,a.rest+Work.restGain):Work.afterAwake(a.rest);
     if(a.rest===restMax||a.camping&&a.rest>=restMax*.65)delete a.napping;
     if(collapseFromNeeds(w,a))return;
-    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.stayAsleep&&a.task.work>=minNap&&a.rest===restMax)
+    if(a.agent&&sleeping&&a.task?.job==='sleep'&&!a.stayAsleep&&a.rest===restMax)
       completed(w,a,'sleep');
   }
 

@@ -7,8 +7,8 @@ const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
 const {boltDamage,guardReload,retreatSpeed}=require('./combat');
-const {deliveryX,minNap}=require('./orders');
-const {onShift,assignmentState}=require('./villagers');
+const {deliveryX}=require('./orders');
+const {onShift,waterTrip,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
 const {funeralGather,funeralQuiet}=require('./families');
 const {cottageByNumber}=require('./construction');
@@ -45,6 +45,26 @@ function interceptTicks(a,t,approach,delay){
   const chase=Math.ceil(distance/((speed.run-pace)*step));
   return Math.min(exit,Math.max(0,chase,reload)+flight);
 }
+// A firefighting order can require two buckets. An unrelated order waits
+// only for the bucket already in hand, including the flight of the water.
+function fireTrip(w,a,t,delay,oneBucket=false){
+  const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):undefined;
+  const style=t?.phase?a.style:5;
+  const stream=Work.streamX(style),target=fire?Work.douseX(fire,style):-entry;
+  let ticks=0,x=a.x;
+  function trip(to,rate,work){
+    ticks+=Work.travelTicks(w,a,x,to,rate,{delay:delay+ticks,stop:2})+work;
+    x=stopAt(x,to,2);
+  }
+  const carrying=waterTrip(t),done=t?.work||0;
+  if(!carrying)trip(stream,speed.toWater,Math.max(0,workTicks.fill-done));
+  trip(target,speed.bucket,Math.max(0,workTicks.douse-(carrying?done:0)));
+  if(!oneBucket&&(fire?.fire??60)>30){
+    trip(stream,speed.toWater,workTicks.fill);
+    trip(target,speed.bucket,workTicks.douse);
+  }
+  return {x,ticks};
+}
 function duration(w,a,id,t,hauling,delay=0){
   // A new arrival walks to the edge before switching to the job's pace.
   if(Math.abs(a.x)>edge){
@@ -63,24 +83,7 @@ function duration(w,a,id,t,hauling,delay=0){
   }
   if(id==='auto')return walk(a.x,t.x,speed.leisure,{stop:t.activity==='read'?0:4})+Math.max(0,workTicks.leisure-done);
   if(id==='mine')return mineTicks(w,a,t,delay);
-  if(id==='fight_fire'){
-    const fire=t?.id?[...w.houses,...w.trees].find(b=>b.id===t.id):undefined;
-    const style=t?.phase?a.style:5;
-    const stream=Work.streamX(style),target=fire?Work.douseX(fire,style):-entry;
-    let ticks=0,x=a.x;
-    function trip(to,rate,work){
-      ticks+=walk(x,to,rate,{stop:2},ticks)+work;
-      x=stopAt(x,to,2);
-    }
-    const carrying=t?.phase==='carry';
-    if(!carrying)trip(stream,speed.toWater,Math.max(0,workTicks.fill-done));
-    trip(target,speed.bucket,Math.max(0,workTicks.douse-(carrying?done:0)));
-    if((fire?.fire??60)>30){
-      trip(stream,speed.toWater,workTicks.fill);
-      trip(target,speed.bucket,workTicks.douse);
-    }
-    return ticks;
-  }
+  if(id==='fight_fire')return fireTrip(w,a,t,delay).ticks;
   if(id==='rescue'){
     const patient=t&&w.actors.find(p=>p.id===t.id);
     const aid=Math.max(0,aidTicks-done);
@@ -132,7 +135,7 @@ function duration(w,a,id,t,hauling,delay=0){
   const travel=t?trip(t.x):Math.max(0,...sites.map(b=>trip(b.x)));
   if(id==='sleep'){
     const deficit=restMax-Work.afterAwake(Work.unassistedRest(a),travel);
-    return travel+Math.max(minNap-done,Math.ceil(deficit/Work.restGain));
+    return travel+Math.ceil(deficit/Work.restGain);
   }
   if(id==='repair'){
     const strikes=Math.max(1,Math.ceil(100-(house?.health||0)));
@@ -146,6 +149,10 @@ function duration(w,a,id,t,hauling,delay=0){
 // Include this known delay even though the next target may still change.
 function afterTrip(w,a){
   const t=a.task;
+  if(waterTrip(t)){
+    const {x,ticks}=fireTrip(w,a,t,0,true);
+    return {a:{...afterTravel(a,x,ticks),task:null},delay:ticks};
+  }
   const mining=onShift(a);
   if(!mining&&t?.job!=='deliver')return {a,delay:0};
   const x=mining?stopAt(pitX,deliveryX(w,pitX),3):stopAt(a.x,t.x,3);
@@ -161,10 +168,11 @@ function plans(w,visitor,only){
   const next=afterTrip(w,a);
   const jobs=dutyTasks(w,next.a,true);
   return (only?[only]:Object.keys(catalog)).map(id=>{
-    // A new sleep order can continue an automatic nap from the same bed.
-    // Use its progress for the forecast without marking the order active.
+    // Matching orders can continue an automatic nap or a spare bucket.
+    // Use that progress without marking a preview as an active order.
     const nap=id==='sleep'&&a.task?.job==='sleep'?a.task:undefined;
-    const {target,task,combat,active,hold,state}=assignmentState(w,a,id,nap||jobs[id],joined);
+    const bucket=id==='fight_fire'&&waterTrip(a.task)&&a.order?.duty!==id?a.task:undefined;
+    const {target,task,combat,active,hold,state}=assignmentState(w,a,id,nap||bucket||jobs[id],joined);
     const cottage=a.order?.duty===id?a.order.cottage:undefined;
     // A claim can delay the start. Estimate the trip to the selected site
     // even when the task cannot be assigned yet.
@@ -173,7 +181,7 @@ function plans(w,visitor,only){
     const resting=inBed&&a.stayAsleep&&a.rest===restMax;
     const outdoorBreak=id==='sleep'&&!a.order&&!target&&!hold&&a.travel===undefined;
     const showActivity=combat||outdoorBreak||inBed||active&&a.vigil;
-    const ticks=resting?60/step:active?duration(w,a,id,target,task?.job==='deliver'):
+    const ticks=active||bucket?duration(w,a,id,target,task?.job==='deliver'):
       next.delay+duration(w,next.a,id,target||site,false,next.delay);
     return {a,id,cottage,site,target,active,state,ticks,resting,showActivity};
   });

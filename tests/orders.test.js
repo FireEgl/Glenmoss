@@ -69,23 +69,78 @@ test('a tree that burns to a stump redirects water only until it actually leaves
   }
 });
 
+function redirectedBucket(){
+  const {w,a}=village(),[first,next]=w.houses;
+  a.x=streamX(a.style);
+  Object.assign(first,{health:4,fire:60,fireAge:0,spread:true});
+  Object.assign(next,{build:10,fire:30,fireAge:0,spread:true});
+  assert.ok(sim.selectDuty(w,a,'fight_fire',1));
+  while(w.tick<20)sim.tick(w);
+  assert.equal(a.failedDuty.cottage,1);
+  assert.equal(a.task.phase,'carry');
+  assert.equal(a.task.id,next.id);
+  return {w,a,next,trip:a.task};
+}
+
 test('a new firefighting order for the same destination takes over a spare bucket',()=>{
   for(const cottage of [2,undefined]){
-    const {w,a}=village(),[first,next]=w.houses;
-    a.x=streamX(a.style);
-    Object.assign(first,{health:4,fire:60,fireAge:0,spread:true});
-    Object.assign(next,{build:10,fire:30,fireAge:0,spread:true});
-    assert.ok(sim.selectDuty(w,a,'fight_fire',1));
-    while(w.tick<20)sim.tick(w);
-    const trip=a.task;
-    assert.equal(a.failedDuty.cottage,1);
-    assert.equal(trip.phase,'carry');
+    const {w,a,next,trip}=redirectedBucket();
     assert.ok(sim.selectDuty(w,a,'fight_fire',cottage));
     assert.equal(a.order.fireTarget,next.id);
     assert.equal(a.task,trip);
     while(w.tick<100&&next.fire)sim.tick(w);
     assert.ok(next.soakedUntil);
     assert.equal(a.completedCycles.fight_fire,1);
+  }
+});
+
+test('a queued rescue waits for the bucket even if it was already thrown',()=>{
+  for(const thrown of [false,true]){
+    const {w,a,next,trip}=redirectedBucket();
+    if(thrown)while(w.tick<100&&!w.fx.some(f=>f.type==='bucket'))sim.tick(w);
+    assert.equal(!!status(a,w).carrying,!thrown);
+    const patient=sim.joinVillage(w,'Rue');
+    delete patient.travel;
+    Object.assign(patient,{x:60,down:sim.woundTicks,life:0});
+    assert.ok(sim.selectDuty(w,a,'rescue'));
+    while(next.fire&&w.tick<110){
+      assert.equal(a.task,trip);
+      assert.equal(a.order.duty,'rescue');
+      sim.tick(w);
+    }
+    assert.ok(next.soakedUntil);
+    sim.tick(w);
+    assert.equal(a.task.job,'rescue');
+    assert.equal(a.task.id,patient.id);
+  }
+});
+
+test('a different fire target cannot claim or cancel a redirected bucket',()=>{
+  for(const lost of [false,true]){
+    const {w,a,next,trip}=redirectedBucket();
+    const other=Object.assign(w.houses[2],{build:10,fire:30,fireAge:0,health:lost?4:100,spread:true});
+    assert.ok(sim.selectDuty(w,a,'fight_fire',3));
+    const queued=duties(w,a,'fight_fire')[0];
+    assert.equal(queued.cottage,3);
+    assert.equal(queued.state,'waiting');
+    while(next.fire&&w.tick<100){
+      assert.equal(a.task,trip);
+      sim.tick(w);
+    }
+    assert.ok(next.soakedUntil);
+    assert.equal(a.completedCycles.fight_fire,undefined);
+    if(lost){
+      assert.equal(a.failedDuty.cottage,3);
+      assert.equal(a.order,undefined);
+    }else{
+      sim.tick(w);
+      assert.equal(a.order.fireTarget,other.id);
+      assert.equal(a.order.doused,undefined);
+      assert.equal(a.task.phase,'fill');
+      while(other.fire&&w.tick<350)sim.tick(w);
+      assert.ok(other.soakedUntil);
+      assert.equal(a.completedCycles.fight_fire,1);
+    }
   }
 });
 

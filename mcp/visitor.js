@@ -17,7 +17,7 @@ function status(a,w){
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty,activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
     ...needs(w,a),
-    idle:duty==='sleep'&&!v.dutyHold(a)&&a.task?.job!=='douse',
+    idle:duty==='sleep'&&!v.dutyHold(a),
     sleeping:sleeping(w,a),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},
     health:Math.round(a.life*10)/10,maxHealth:10,ration:!!a.ration,

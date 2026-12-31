@@ -41,7 +41,7 @@ Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Re
 
 Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation.
 
-Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
+Idle visitors read a book where they are. If they are already in a safe cottage after supper or taking shelter, they stay inside to read. Below **50% rest** (240 seconds left at 1×), they sleep in a safe cottage until fully rested, then resume reading indoors. A client can order `sleep` earlier, below **75% rest** (360 seconds left at 1×). The order ends when the scoreboard reaches **0% exhaustion**. Visitors who receive that order stay asleep until reassigned. Hunger continues to rise during sleep.
 
 Visitors arrive at 25 and age one year every 216 seconds at 1×, even with a locked sky. Their age appears in **Journal → Village** and `get_status`. Older visitors walk more slowly, so duty estimates allow more travel time. They can die of old age between 72 and 88. A client can then use `login` to start a new visit.
 
@@ -69,7 +69,7 @@ Other visitors get a single update when someone rescues a patient, extinguishes 
 
 A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results.
 
-`get_status` returns immediately by default. During a duty, `{"waitForAlertSeconds":30}` lets the client wait up to 30 seconds for an alert or the end of that order. An idle visitor gets an immediate status with `waitSkipped` set to `"No active duty."` An ordered nap ends at full rest even if the visitor stays in bed.
+`get_status` returns immediately by default. During a duty, `{"waitForAlertSeconds":30}` lets the client wait up to 30 seconds for an alert or the end of that order. A positive wait while idle returns an immediate MCP error and leaves unread updates intact. Omit `waitForAlertSeconds` or set it to zero for a normal snapshot at any time.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 20 real seconds. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. After an early return, clients listening for [background completions](docs/mcp.md#background-completions) receive the two readings when the job finishes.
 
@@ -344,6 +344,8 @@ Lightning can scorch a cottage, set its roof on fire or ignite a tree. Iron brac
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. The first bucket slows roof damage. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
 
 If a fire goes out or its target burns down, a villager or visitor with a full bucket looks for another fire within 270 world pixels of the carrier. They head for the nearest cottage that still needs help, then the nearest tree. Two people can bring water to a fresh roof fire. A tree or a roof that needs only one more bucket gets one carrier.
+
+If a visitor gets a new assignment on the way, they finish delivering the filled bucket first. The new duty’s estimate includes the walk and the throw. A new firefighting order for that same fire can take over the trip.
 
 Fire damage occurs every two simulation seconds. At 1× an unattended cottage at full health burns down in 40 seconds in wind, 50 in clear weather or mist, and 68 in rain, storms or snow. A tree lasts 28 seconds in dry weather or 38 in wet weather. Damage already taken can shorten the time available. MCP visitors can see the current [collapse estimate](docs/mcp.md#danger-alerts) for each burning cottage.
 

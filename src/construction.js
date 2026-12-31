@@ -1,6 +1,7 @@
 /* Cottage sites, materials, building, maintenance and fire damage. */
 const GlenmossConstruction = (() => {
   const {isProject}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,treeHeight,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
@@ -271,7 +272,7 @@ const GlenmossConstruction = (() => {
   }
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
   const throwTick=4,nearbyFireRange=270;
-  const fullBucket=t=>t?.job==='douse'&&t.phase==='carry'&&t.work<throwTick;
+  const fullBucket=t=>waterTrip(t)&&t.work<throwTick;
   function nearestFire(w,x,range){
     const open=b=>needsWater(w,b);
     return nearest(w.houses,x,open,range)||nearest(w.trees,x,open,range);
@@ -284,7 +285,7 @@ const GlenmossConstruction = (() => {
     return nearestFire(w,a.x);
   }
   function bucketTrip(a,b,full){
-    if(a.order)a.order.fireTarget=b.id;
+    if(a.order?.duty==='fight_fire'&&matchesSite(a,'fight_fire',b))a.order.fireTarget=b.id;
     a.wait=0;
     const x=full?Work.douseX(b,a.style):Work.streamX(a.style);
     a.task={job:'douse',id:b.id,x,phase:full?'carry':'fill',work:0};
@@ -353,7 +354,7 @@ const GlenmossConstruction = (() => {
       }
       if(task.work===workTicks.douse){
         h.fire-=30;
-        if(a.order)a.order.doused=true;
+        if(a.order?.fireTarget===h.id)a.order.doused=true;
         w.fx.push({...firePoint(h),type:'drop',t:w.tick,sound:'hiss'});
         if(h.fire<=0){
           putOut(w,h,a);

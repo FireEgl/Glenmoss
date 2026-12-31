@@ -2,8 +2,7 @@
 const GlenmossOrders = (() => {
   const {dutyHold,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,dutyJobs}=typeof module!=='undefined'?require('./work'):GlenmossWork;
-  const {hour,safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+  const {safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
 
   // Record the cause at the site, before another worker can change it.
@@ -57,7 +56,6 @@ const GlenmossOrders = (() => {
     a.move=false;a.action='Checking the fields';
   }
   const responds=(a,duty)=>!a.agent||a.order?.duty===duty;
-  const minNap=hour/step;
   function startOrder(a,duty,cottage,{monsterId,since,patient}){
     const order={duty};
     if(cottage!==undefined)order.cottage=cottage;
@@ -79,7 +77,7 @@ const GlenmossOrders = (() => {
     // Bring existing goods home, but never credit a failed order. A
     // different load or mine shift preceding this order still has its owner.
     if(a.cargo?.duty===duty)delete a.cargo.duty;
-    if(a.task?.job===dutyJobs[duty]||a.task?.job==='watch')a.task=null;
+    if(taskFor(a,duty)||a.task?.job==='watch')a.task=null;
     endOrder(a);
   }
   // The same safety checks apply before dispatch and during the order.
@@ -157,7 +155,7 @@ const GlenmossOrders = (() => {
     a.cargo=null;a.load='';
   }
 
-  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,minNap,startOrder,failDuty,unsafeDutyReason,
+  return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,startOrder,failDuty,unsafeDutyReason,
     completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;

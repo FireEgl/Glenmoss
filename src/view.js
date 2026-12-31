@@ -1142,7 +1142,7 @@
         if(p.order?.progressRequested!==undefined)detail.append('\n',progressIcon(p.order,'journal'));
         if(p.order?.reason)detail.append('\n',captionLine('reason',' · '+p.order.reason,'Duty reason'));
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
-        detail.append('\nRest '+Math.ceil(100*GlenmossWork.unassistedRest(p)/Glenmoss.restMax)+'% · Hunger '+Math.floor(p.hunger)+'%'+
+        detail.append('\nRest '+GlenmossFrames.restPercent(p)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
         if(p.speech)detail.append('\n',captionLine('speech',' “'+p.speech+'”','Says'));
         return detail;

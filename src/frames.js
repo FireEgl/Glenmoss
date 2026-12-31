@@ -65,6 +65,11 @@ const GlenmossFrames=(()=>{
     p.steps=p.fromSteps+(steps-p.fromSteps)*fraction;
     return p;
   }
+  // Reserve a full meter for the tick when the sleep order actually ends.
+  function restPercent(a){
+    const rest=unassistedRest(a);
+    return rest>=restMax?100:Math.min(99,Math.ceil(100*rest/restMax));
+  }
   // Use the same clock as survivedSeconds. Waiting at a paused world
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
@@ -74,7 +79,7 @@ const GlenmossFrames=(()=>{
     const changing=!w.paused&&a.dutyTicks>0&&a.dutyTicks<elapsed;
     return {
       health:Math.round(a.life*10)/10,hunger:Math.floor(a.hunger),
-      exhaustion:100-Math.ceil(100*unassistedRest(a)/restMax),
+      exhaustion:100-restPercent(a),
       minutes:Math.round(elapsed*step/60),
       efficiency:elapsed?Math.round(100*a.dutyTicks/elapsed):0,
       trend:changing?(a.lastDutyTick===w.tick?'rising':'falling'):''
@@ -111,6 +116,6 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,interpolate,visitorScore,visitorCaption,placeNames};
+  return {rates,pace,interpolate,restPercent,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;

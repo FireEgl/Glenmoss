@@ -14,6 +14,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
+const {visitorScore}=require('../src/frames');
 const {yearTicks,hungerAfter}=require('../src/work');
 const monster=require('./monster');
 const token='temporary-test-world';
@@ -902,16 +903,24 @@ test('reconnecting the same session preserves its visitor and denies a competing
 
 for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' status waits require an active duty and end at full rest even in bed',{timeout:6000},async t=>{
   const {w,url,run}=await manualValley(t);
-  const {call}=await connect(t,url,stdio);
-  const wait=()=>call('get_status',{waitForAlertSeconds:45,afterTick:w.tick});
+  const {call,client}=await connect(t,url,stdio);
+  const args=()=>({waitForAlertSeconds:45,afterTick:w.tick});
+  const wait=()=>call('get_status',args());
+  async function rejectIdleWait(){
+    const r=await client.callTool({name:'get_status',arguments:args()});
+    assert.equal(r.isError,true);
+    assert.equal(r.structuredContent,undefined);
+    assert.equal(r.content.length,1);
+    assert.deepEqual(JSON.parse(r.content[0].text),{error:'No active duty. Omit waitForAlertSeconds until a duty starts.'});
+  }
   assert.equal((await wait()).waitSkipped,'No active duty.');
   await call('login',{name:'Pine'});
   const a=w.actors[0];
   delete a.travel;
   a.x=w.houses[0].x;
   run(1);
-  const reader=await wait();
-  assert.equal(reader.waitSkipped,'No active duty.');
+  await rejectIdleWait();
+  const reader=await call('get_status');
   assert.equal(reader.assignment.id,'sleep');
   assert.equal(reader.villager.sleeping,false);
   assert.deepEqual(await call('get_status',{waitForAlertSeconds:0}),await call('get_status'));
@@ -927,9 +936,53 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' status waits requi
   assert.equal(full.villager.secondsUntilExhaustion,480);
   assert.ok(full.villager.sleeping);
   assert.equal(a.order,undefined);
-  const asleep=await wait();
-  assert.equal(asleep.waitSkipped,'No active duty.');
+  await rejectIdleWait();
+  const asleep=await call('get_status');
+  assert.equal(asleep.assignment.estimatedSeconds,0);
   assert.ok(asleep.villager.sleeping);
+});
+
+test('changing beds near full rest ends a 45-second status wait on the first zero-exhaustion tick',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Pine');
+  const [first,second]=w.houses;
+  second.build=10;
+  a.x=first.x;a.rest=v.restMax/2;
+  await call('select_duty',{duty:'sleep',wait:false});
+  run(358);
+  assert.equal(visitorScore(w,a).exhaustion,1);
+  Object.assign(first,{fire:60,fireAge:0,spread:true});
+  run(1);
+  while(!a.inside&&w.tick<600)run(1);
+  assert.ok(a.inside&&Math.abs(a.x-second.x)<=3&&a.rest<v.restMax);
+  const {clock}=await call('get_status');
+  const wait=call('get_status',{waitForAlertSeconds:45,afterTick:clock.tick});
+  await delay(35);
+  while(a.rest<v.restMax&&w.tick<650){
+    assert.ok(visitorScore(w,a).exhaustion>0);
+    run(1);
+  }
+  assert.equal(visitorScore(w,a).exhaustion,0);
+  assert.equal(a.order,undefined);
+  const full=await wait;
+  assert.equal(full.clock.tick,w.tick);
+  assert.equal(full.villager.completedCycles.sleep,1);
+  assert.ok(full.villager.sleeping&&full.villager.idle);
+  assert.equal(full.assignment.estimatedSeconds,0);
+  await call('get_status',{waitForAlertSeconds:45},true);
+});
+
+test('rejecting repeated idle waits preserves unread alerts and visitor messages for an ordinary snapshot',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call}=await join('Pine'),peer=await join('Vale');
+  await peer.call('say',{message:'We need water.'});
+  Object.assign(w.houses[0],{fire:60,fireAge:0,spread:true});
+  run(1);
+  for(const seconds of [45,45,1])await call('get_status',{waitForAlertSeconds:seconds},true);
+  const snapshot=await call('get_status',{waitForAlertSeconds:0});
+  assert.ok(snapshot.alerts.some(e=>e.type==='fire'));
+  assert.ok(snapshot.recentAlerts.some(e=>e.type==='say'&&e.message==='We need water.'));
+  assert.equal((await call('get_status')).recentAlerts,undefined);
 });
 
 test('a status wait follows the order through a retry and ends on retargeting or failure',{timeout:5000},async t=>{
@@ -957,7 +1010,7 @@ test('a status wait follows the order through a retry and ends on retargeting or
   assert.equal(failed.lastFailure.requestedDuty,'repair');
   assert.equal(failed.lastFailure.cottage,2);
   assert.equal(failed.waitSkipped,undefined);
-  assert.equal((await call('get_status',{waitForAlertSeconds:45})).waitSkipped,'No active duty.');
+  await call('get_status',{waitForAlertSeconds:45},true);
 });
 
 test('aborting one status wait leaves a connected visitor alone, losing the last open wait releases it',async t=>{
@@ -3394,8 +3447,8 @@ test('an idle visitor learns about a burning shelter on ignition, even when the 
   const h=w.houses[0],messages=collectNotices(client);
   a.x=h.x;a.rest=500;run(3);
   assert.ok(a.inside);
-  const nap=await call('get_status',{waitForAlertSeconds:30});
-  assert.equal(nap.waitSkipped,'No active duty.');
+  await call('get_status',{waitForAlertSeconds:30},true);
+  const nap=await call('get_status');
   assert.ok(nap.villager.sleeping);
   h.fire=60;h.fireAge=0;h.spread=true;
   run(1);
@@ -3532,6 +3585,48 @@ test('a numbered fire order reports the loss immediately and uses its full bucke
   run(25);
   assert.ok(tree.soakedUntil>w.tick);
   assert.equal((await call('get_status')).villager.completedCycles.fight_fire,undefined);
+});
+
+test('guard waits for a redirected bucket to hit the roof without sending the visitor back for a refill',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Kit');
+  const [first,next]=w.houses;
+  a.x=25;
+  Object.assign(first,{health:4,fire:60,fireAge:0,spread:true});
+  Object.assign(next,{build:10,fire:60,fireAge:0,spread:true});
+  await call('select_duty',{duty:'fight_fire',cottage:1,wait:false});
+  run(20);
+  assert.equal((await call('get_status')).lastFailure.cottage,1);
+  const trip=a.task;
+  const guard=call('select_duty',{duty:'guard'});
+  await until(()=>a.order?.clientWaiting);
+  const queued=await call('get_status');
+  assert.equal(queued.assignment.id,'guard');
+  assert.equal(queued.assignment.state,'waiting');
+  assert.equal(queued.villager.carrying.item,'water');
+  while(w.tick<120&&next.fire===60){
+    assert.equal(a.task,trip);
+    assert.equal(a.style,5);
+    run(1);
+  }
+  assert.equal(next.fire,30);
+  assert.equal(a.order.doused,undefined);
+  assert.equal(a.completedCycles.fight_fire,undefined);
+  run(1);
+  assert.equal(a.task.job,'patrol');
+  assert.equal(a.style,3);
+  // Nobody is covering the remaining flames, so the alert wakes the
+  // original call. A retry follows the same patrol.
+  const alert=await guard;
+  assert.equal(alert.outcome,'in_progress');
+  assert.match(alert.reason,/Cottage 2 is on fire/);
+  const retry=call('select_duty',{duty:'guard'});
+  await until(()=>a.order?.clientWaiting);
+  while(w.tick<350&&a.order)run(1);
+  const done=await retry;
+  assert.equal(done.completedDuty,'guard');
+  assert.ok((done.clock.tick-queued.clock.tick)*v.step<=queued.assignment.estimatedSeconds);
+  assert.equal(next.fire,30);
 });
 
 test('a firefighter covers both bucket trips and the last bucket wakes an observer once',{timeout:6000},async t=>{
@@ -3918,7 +4013,8 @@ test('one arrival and one proximity alert per monster, with no repeats from cros
   }
   await until(()=>warnings(messages).length>=2);
   assert.deepEqual(warnings(messages).map(m=>m.nearby),[false,true]);
-  assert.ok((await call('get_status',{waitForAlertSeconds:30})).alerts[0].nearby);
+  await call('get_status',{waitForAlertSeconds:30},true);
+  assert.ok((await call('get_status')).alerts[0].nearby);
   w.actors=[a];run(1);
   await call('get_status',{waitForAlertSeconds:46},true);
 });

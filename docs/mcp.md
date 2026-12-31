@@ -234,7 +234,7 @@ At 1× in clear weather this cottage loses 4 points every two seconds. The first
 
 A visitor still carrying water when a fire ends can redirect the bucket to another fire within 270 world pixels, preferring cottages over trees. A numbered order still reports the original cottage’s outcome immediately. If the order has ended, the visitor can deliver that one bucket without starting another order or returning to the stream. During the trip, `villager.idle` is false, `villager.activity` names the destination and `villager.carrying` shows one unit of water until the throw.
 
-A new `fight_fire` order for the same destination can take over the trip. Switching to a different duty drops the water immediately.
+A new `fight_fire` order for the same destination can take over the trip. A different valid order waits for the splash, even if the water is already in the air. Its estimate includes the remaining delivery time. The visitor takes no extra trip to the stream for the previous order. If the destination stops burning before the throw, the carrier looks for another nearby fire and moves on to the new duty if none needs water. Danger can still interrupt the trip.
 
 **Severe weather.** A `tornado_warning` arrives 10 simulation seconds before a tornado appears. During the countdown `clock.weather` still reads `Hailstorm`. The warning’s `direction` is the direction of travel, so `east` means the funnel will enter from the west. The live `secondsUntilTornado` gives real seconds remaining at the current speed, rounded up. At 2× it starts at 5. Pausing freezes the countdown.
 
@@ -296,13 +296,13 @@ The server sends new warnings as MCP `notifications/message` at level `warning`,
 
 **During an active duty**, `get_status` with `{"waitForAlertSeconds":30}` checks for unread updates or unattended danger and otherwise waits up to 30 real seconds. The wait ends as soon as the order completes, fails or is replaced. Retrying the same duty and target keeps the same order. This also works after `select_duty` returns `in_progress` or when you use `wait:false`.
 
-**While idle**, `get_status` always returns immediately. A positive wait request adds `"waitSkipped":"No active duty."` to the usual reply. Automatic naps, reading between orders and staying in bed after a completed sleep duty all count as idle. When ordered sleep reaches full rest you can choose the next duty immediately.
+**Without an active order**, a logged-in visitor who requests a positive wait gets an immediate MCP tool error (`isError: true`) with `{"error":"No active duty. Omit waitForAlertSeconds until a duty starts."}`. This includes automatic naps, reading between orders, finishing a spare bucket without a new assignment and staying in bed after a completed sleep duty. The error preserves unread alerts and messages. Call `get_status` with `{}` or `{"waitForAlertSeconds":0}` for a normal snapshot. A wait that began during a duty still returns a full snapshot when that duty ends.
 
 **Alert timing.** To wait for the next warning, reminder, outcome or visitor message, include `"afterTick"` with the last result's `clock.tick`. For the attack above, `{"waitForAlertSeconds":30,"afterTick":1730}` wakes at tick 1830 if the attack continues unattended and nothing else triggers an update first. A timeout still returns a full status. The allowed wait is 0–45 seconds and defaults to zero. Keep one wait open per session. A new status request ends the previous wait. A host that ignores notifications and has no outstanding tool call will see alerts only when it next calls a tool.
 
 ### Waiting for a duty
 
-By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest after the minimum nap, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
+By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_status` continue to work during the wait.
 
 [Danger warnings](#danger-alerts) and other visitors’ `say` and `duty_reason` messages can return `outcome: "in_progress"` with or without a progress token. This includes messages that arrived just before the call and are still unread. The top-level `reason` explains the early return. Read `recentAlerts` for the speaker’s name and words. Your visitor keeps working, so you can reply with `say` and wait for a [background completion](#background-completions). A completed, failed or interrupted order takes priority over an early return.
 
@@ -494,7 +494,7 @@ After an automatic nap, supper or the end of an alarm, a visitor already in a sa
 
 A new `{"duty":"sleep"}` order requires **less than 75% rest**. At 1× that means fewer than 360 seconds until exhaustion. At 10× it means fewer than 36 real seconds. An early order fails immediately with `Not tired enough to sleep.` An idle visitor already reading or sleeping continues uninterrupted. The `sleep` entry in `list_duties` can say `waiting` while the visitor is asleep.
 
-Once accepted, the order runs to full rest even after the visitor passes 75%. Repeating it during the nap resumes the wait for that same order. The first estimate covers reaching full rest with a minimum of nine seconds asleep at 1×. Afterward the estimate is a suggested check-in interval. The visitor can stay asleep until reassigned.
+Once accepted, the order runs to full rest even after the visitor passes 75%. Repeating it during the nap resumes the wait for that same order. The order completes on the tick the scoreboard reaches 0% exhaustion, even if the visitor just changed beds. At full rest, `estimatedSeconds` is zero and the visitor stays asleep until reassigned.
 
 During a monster attack, a tired visitor taking cover in a cottage can have `sleeping: true` and `idle: false` at the same time. This nap preserves the current duty and earns no extra cycle. The visitor resumes the assignment when the alarm clears. A visitor below 75% rest can also start an explicit sleep order in that cottage.
 

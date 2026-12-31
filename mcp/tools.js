@@ -57,7 +57,7 @@ const tools={
     readOnly:true
   },
   select_duty:{
-    description:'Choose one job. Waits for completion or interruption, including earlier deliveries and an initially paused world. '+
+    description:'Choose one job. Waits for completion or interruption, including earlier deliveries and an initially paused world. A filled bucket is delivered before the next job. '+
       'If no matching work is possible or all sites are busy, the order fails immediately with a reason, even with wait:false. This also applies when a target disappears. Failed orders never restart. '+
       'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
       'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
@@ -89,7 +89,7 @@ const tools={
       'At 1× full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds everywhere, including sleep. '+
       'lastFailure gives the stopped order and reason until the next selection. When down, secondsLeft is the rescue deadline. Exhausted sleepers can wake in wakeInSeconds. Monsters can interrupt their sleep. Wounds and starvation require rescue. Death ends the run.',
     input:{waitForAlertSeconds:z.number().int().min(0).max(45).optional()
-      .describe('Only during an active duty, wait up to this many real seconds for an alert, outcome, visitor message or the end of the order. Default 0 returns immediately. Without an order, status returns immediately with waitSkipped.'),
+      .describe('Only during an active duty, wait up to this many real seconds for an alert, outcome, visitor message or the end of the order. Default 0 returns immediately. A positive wait while idle is an error, including after sleep reaches full rest.'),
       afterTick:z.number().int().nonnegative().optional()
         .describe('With waitForAlertSeconds, pass the last clock.tick to wait for the next warning, reminder, outcome or visitor message.')},
     readOnly:true
@@ -191,8 +191,10 @@ function createVisit(server,getWorld){
   function waitForAlert(w,{waitForAlertSeconds:seconds,afterTick},request,snapshot){
     waiting?.finish();
     if(!seconds)return snapshot();
-    const order=visitor?.order;
-    if(!order||visitor.dead)return snapshot('No active duty.');
+    if(!visitor||visitor.dead)return snapshot('No active duty.');
+    const order=visitor.order;
+    // A rejected wait must not consume unread alerts or visitor messages.
+    if(!order)return reply({error:'No active duty. Omit waitForAlertSeconds until a duty starts.'});
     if(alerts.hasAlerts(afterTick)||request.signal?.aborted)return snapshot();
     return new Promise(resolve=>{
       function check(){

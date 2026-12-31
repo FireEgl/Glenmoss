@@ -27,6 +27,9 @@ const GlenmossVillagers=(()=>{
     return task.job!=='sleep'||a.order?.duty==='sleep';
   }
   const onShift=a=>a.task?.job==='mine'&&a.task.phase!=='approach';
+  // A thrown bucket is still in transit until the splash reaches the fire.
+  const waterTrip=t=>t?.job==='douse'&&t.phase==='carry';
+  const hasDelivery=a=>!!a.cargo||waterTrip(a.task);
   // A load (or a miner below ground) belongs to the old order even if
   // the client has already chosen what to do after the return trip.
   const finishing=(a,id)=>a.cargo?.duty===id||id==='mine'&&onShift(a);
@@ -34,10 +37,11 @@ const GlenmossVillagers=(()=>{
     const task=a.task;
     if(!task)return;
     if(task.job==='deliver')return a.cargo?.duty===id?task:undefined;
+    if(task.job==='douse'&&a.order?.fireTarget!==task.id)return;
     if(task.job===dutyJobs[id]&&(a.order?.duty===id||onShift(a)))return task;
   }
   function dutyHold(a,duty=a.order?.duty){
-    if(a.down||a.cargo||a.depth||onShift(a)||a.task?.job==='collect')return true;
+    if(a.down||hasDelivery(a)||a.depth||onShift(a)||a.task?.job==='collect')return true;
     if(!a.fear)return false;
     if(a.fear.friendly)return true;
     // A healthy guard can confront a monster. Everyone shelters from a funnel.
@@ -74,7 +78,7 @@ const GlenmossVillagers=(()=>{
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
-  return {aiming,doingDuty,onShift,finishing,taskFor,dutyHold,condition,sleeping,cottageOccupants,
+  return {aiming,doingDuty,onShift,waterTrip,hasDelivery,finishing,taskFor,dutyHold,condition,sleeping,cottageOccupants,
     canOrderSleep,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
