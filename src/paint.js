@@ -2100,21 +2100,26 @@ const Paint=(()=>{
         sprite(['.####.','#wwwy#','#wyyy#','#yyyo#','#yyyo#','.yyo#.','.####.','......','.####.','.yyo#.','.yyo#.','.####.'],
           {'#':'#542333',w:'#fff6cb',y:'#ffdd47',o:'#ff7637'},-3,-40-lift);
       }
-    }else if(a.group==='monster')monster(a,t,false,steps);
-    else {
+    }else{
+      const foe=a.group==='monster';
       if(a.tumble){
+        const height=foe?monsters.heights[a.kind]+6:a.kind==='Deer'?20:13;
         for(let i=0;i<3;i++){
           const phase=t*4+a.id+i*2*PI/3;
-          const x=6*C(phase),y=(a.kind==='Deer'?-20:-13)+2*S(phase);
+          const x=6*C(phase),y=-height+2*S(phase);
           if(S(phase)>0)stamp('dazed',['..#..','.#y#.','#ywy#','.#y#.','..#..'],pal,x-2,y-2);
           else dot(x,y,'#ffe080',2);
         }
       }else if(t*10-a.startled<10){
-        const y=-(a.kind==='Deer'?27:critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
+        const height=foe?monsters.heights[a.kind]:a.kind==='Deer'?27:critters[a.kind]?.length||5;
+        const y=-height-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
-      if(a.born)ctx.scale(.72,.72);
-      animal(a,t,steps);
+      if(foe)monster(a,t,false,steps);
+      else{
+        if(a.born)ctx.scale(.72,.72);
+        animal(a,t,steps);
+      }
     }
     ctx.restore();
     if(opacity<1){

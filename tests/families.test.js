@@ -9,7 +9,7 @@ function advance(w,n){for(let i=0;i<n;i++)v.tick(w)}
 test('a family grows through three generations, inherits trades and leaves memorials',()=>{
   // In this valley the first child survives the storm seasons and a
   // grandchild takes over the watch after the first child retires.
-  const w=v.create(3),stages=new Set();
+  const w=v.create(35),stages=new Set();
   let first;
   const grandchildren=[];
   for(let t=0;t<100*yearTicks;t+=10){

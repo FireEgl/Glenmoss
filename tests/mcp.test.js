@@ -1052,6 +1052,25 @@ test('targeted guard follows the alert ID through retreat until the fatal bolt',
   assert.equal(result.assignment.id,'sleep');
 });
 
+test('a tornado can kill the selected monster without giving a guard the kill',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Kit');
+  const foe=Object.assign(monster(w,'Moss blob'),{x:-140});
+  w.actors.push(foe);
+  a.x=-500;
+  Object.assign(w,{tick:105,weather:'Storm',severe:true,tornado:{id:w.next++,dir:1,start:0,duration:216,peak:92}});
+  await call('select_duty',{duty:'guard',monsterId:foe.id,wait:false});
+  run(5);
+  const result=await call('get_status');
+  assert.ok(foe.dead);
+  assert.equal(result.villager.monstersSlain,0);
+  assert.equal(result.villager.completedCycles.guard,1);
+  assert.equal(a.order,undefined);
+  assert.deepEqual(result.recentAlerts.filter(e=>e.type==='monster_killed'),[
+    {type:'monster_killed',monsterId:foe.id,monster:foe.kind,x:-140,helper:'tornado',tick:w.tick}
+  ]);
+});
+
 test('a shared escape completes both waits and background orders without a kill',{timeout:6000},async t=>{
   const {w,join,run}=await manualValley(t);
   const guard=await join('Kit'),second=await join('Fern'),observer=await join('Bay');
@@ -3486,6 +3505,33 @@ for(const cottage of [1,undefined])test('a lost '+(cottage?'numbered':'automatic
   assert.equal((await call('get_status')).lastFailure.reason,lost.reason);
   const retry=await client.callTool({name:'select_duty',arguments:{duty:'fight_fire',cottage:1}});
   assert.equal(failedDuty(retry,'fight_fire').reason,lost.reason);
+});
+
+test('a numbered fire order reports the loss immediately and uses its full bucket on a nearby tree',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Kit');
+  const h=Object.assign(w.houses[0],{health:4,fire:60,fireAge:0});
+  const tree=w.trees.find(b=>b.x===-56);
+  Object.assign(tree,{fire:30,fireAge:0,spread:true});
+  a.x=25;
+  const wait=client.callTool({name:'select_duty',arguments:{duty:'fight_fire',cottage:1}});
+  await until(()=>a.order?.clientWaiting);
+  run(19);
+  assert.equal(a.task.phase,'carry');
+  assert.equal(a.task.id,h.id);
+  run(1);
+  const result=failedDuty(await wait,'fight_fire');
+  assert.equal(result.reason,'Cottage 1 was destroyed by fire.');
+  assert.equal(result.clock.tick,h.burnedAt);
+  assert.equal(a.task.id,tree.id);
+  assert.equal(a.task.phase,'carry');
+  assert.equal(result.alerts.find(e=>e.tree).helper,'Kit');
+  assert.equal(result.villager.idle,false);
+  assert.deepEqual(result.villager.carrying,{item:'water',amount:1});
+  assert.match(result.villager.activity,/Carrying water to .*tree/);
+  run(25);
+  assert.ok(tree.soakedUntil>w.tick);
+  assert.equal((await call('get_status')).villager.completedCycles.fight_fire,undefined);
 });
 
 test('a firefighter covers both bucket trips and the last bucket wakes an observer once',{timeout:6000},async t=>{

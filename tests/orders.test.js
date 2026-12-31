@@ -5,6 +5,7 @@ const sim=require('../src/world');
 const {sleepTask}=require('../src/survival');
 const {observeOrder,carry}=require('../src/orders');
 const {damage}=require('../src/combat');
+const {streamX,douseX}=require('../src/work');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
 const {status,viewerActor}=require('../mcp/visitor');
@@ -19,6 +20,98 @@ function village(){
   a.x=w.houses[0].x;
   return {w,a};
 }
+
+test('a resident and visitor reuse their water on a nearby roof first, then a tree, without overbooking',()=>{
+  const {w,a}=village(),[first,next]=w.houses,tree=w.trees.find(b=>b.x===-56);
+  const resident=sim.create(11).actors[0];
+  resident.id=w.next++;w.actors.unshift(resident);
+  resident.x=streamX(resident.style);a.x=streamX(a.style);
+  Object.assign(first,{health:4,fire:60,fireAge:0,spread:true});
+  assert.ok(sim.selectDuty(w,a,'fight_fire'));
+  const watch=observeOrder(w,a);
+  while(w.tick<19)sim.tick(w);
+  for(const p of [resident,a])assert.ok(p.task.phase==='carry'&&p.task.id===first.id);
+  Object.assign(next,{build:10,fire:30,fireAge:0,spread:true});
+  Object.assign(tree,{fire:30,fireAge:0,spread:true});
+  sim.tick(w);
+  assert.equal(first.burnedAt,w.tick);
+  assert.equal(resident.task.id,next.id);
+  assert.equal(a.order.fireTarget,tree.id);
+  assert.equal(watch(),undefined);
+  const eta=duties(w,a,'fight_fire')[0].estimatedSeconds;
+  const deadline=w.tick+eta/sim.step;
+  while(w.tick<120&&(tree.fire||next.fire)){
+    for(const p of [resident,a])if(p.task?.job==='douse')assert.equal(p.task.phase,'carry');
+    sim.tick(w);
+    if(w.tick>=deadline)assert.ok(tree.soakedUntil);
+  }
+  assert.ok(tree.soakedUntil&&next.soakedUntil);
+  assert.deepEqual(watch(),{outcome:'completed'});
+});
+
+test('a tree that burns to a stump redirects water only until it actually leaves the bucket',()=>{
+  for(const thrown of [false,true]){
+    const {w,a}=village(),tree=w.trees.find(b=>b.x===-56),next=w.trees.find(b=>b.x===-202);
+    a.x=streamX(a.style);
+    Object.assign(tree,{fire:30,fireAge:0,spread:true});
+    assert.ok(sim.selectDuty(w,a,'fight_fire'));
+    const work=thrown?4:0;
+    while(w.tick<80&&!(a.task?.phase==='carry'&&a.task.work===work))sim.tick(w);
+    assert.equal(w.fx.some(f=>f.type==='bucket'),thrown);
+    Object.assign(next,{fire:30,fireAge:0,spread:true});
+    tree.fireAge=27;
+    w.tick=Math.ceil((w.tick+1)/10)*10-1;
+    sim.tick(w);
+    assert.equal(tree.size,0);
+    assert.equal(a.task.id,next.id);
+    assert.equal(a.task.phase,thrown?'fill':'carry');
+    assert.equal(a.task.work,0);
+  }
+});
+
+test('a new firefighting order for the same destination takes over a spare bucket',()=>{
+  for(const cottage of [2,undefined]){
+    const {w,a}=village(),[first,next]=w.houses;
+    a.x=streamX(a.style);
+    Object.assign(first,{health:4,fire:60,fireAge:0,spread:true});
+    Object.assign(next,{build:10,fire:30,fireAge:0,spread:true});
+    assert.ok(sim.selectDuty(w,a,'fight_fire',1));
+    while(w.tick<20)sim.tick(w);
+    const trip=a.task;
+    assert.equal(a.failedDuty.cottage,1);
+    assert.equal(trip.phase,'carry');
+    assert.ok(sim.selectDuty(w,a,'fight_fire',cottage));
+    assert.equal(a.order.fireTarget,next.id);
+    assert.equal(a.task,trip);
+    while(w.tick<100&&next.fire)sim.tick(w);
+    assert.ok(next.soakedUntil);
+    assert.equal(a.completedCycles.fight_fire,1);
+  }
+});
+
+test('a spare bucket after shared credit saves one trip but never starts a new order',()=>{
+  const {w,a}=village(),[first,next]=w.houses;
+  const helper=sim.create(11).actors[0];
+  helper.id=w.next++;w.actors.push(helper);
+  Object.assign(first,{fire:30,fireAge:0,spread:true});
+  Object.assign(next,{fire:60,fireAge:0,spread:true,build:10});
+  assert.ok(sim.selectDuty(w,a,'fight_fire',1));
+  a.order.fireTarget=first.id;a.order.doused=true;
+  a.x=0;helper.x=douseX(first,helper.style);
+  a.task={job:'douse',id:first.id,x:douseX(first,a.style),phase:'carry',work:0};
+  helper.task={job:'douse',id:first.id,x:helper.x,phase:'carry',work:sim.workTicks.douse-1};
+  sim.tick(w);
+  assert.ok(first.soakedUntil);
+  assert.equal(a.completedCycles.fight_fire,1);
+  assert.equal(a.order,undefined);
+  assert.equal(a.task.id,next.id);
+  assert.equal(a.task.phase,'carry');
+  w.actors=[a];
+  for(let i=0;i<100;i++)sim.tick(w);
+  assert.equal(next.fire,30);
+  assert.equal(a.completedCycles.fight_fire,1);
+  assert.ok(!a.task);
+});
 
 test('an idle reader has no assignment even when clients display the legacy sleep duty',()=>{
   const {w,a}=village();

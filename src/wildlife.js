@@ -154,6 +154,7 @@ const GlenmossWildlife = (() => {
     a.action='Fleeing a '+threat.toLowerCase();
     if(a.kind==='Trout')a.alt=Math.max(-32,a.alt-2);
     else if(a.kind==='Bluebird')a.alt=102;
+    else if(a.group==='monster')a.alt+=clamp(fly-a.alt,-5,5);
     else a.alt=fly?fly+12:0;
     if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0,entry)&&threat!=='tornado'){
       delete a.flight;
@@ -231,26 +232,42 @@ const GlenmossWildlife = (() => {
     }
     return true;
   }
-  function wildlife(w,a) {
-    const [v,range,fly]=species[a.kind], k=a.kind;
-    // A trout carried over land stays in the osprey's talons until release.
-    if(k==='Trout'&&a.travel!==undefined)return flyIn(w,a);
+  // Animals and monsters both abandon their usual pursuits until the funnel passes.
+  function evadeTornado(w,a){
+    const k=a.kind;
     if(a.tumble){
       const age=w.tick-a.tumble.last;
       if(age<=3/step){
         if(a.bed)leaveBed(a);
-        delete a.flight;delete a.nesting;
+        delete a.flight;delete a.nesting;delete a.swing;
         a.resting=true;a.move=false;
         a.alt=Math.max(k==='Trout'?-32:0,a.alt-12);
         a.action=age?'Dazed after the tornado':'Caught in the tornado';
-        return;
+        return true;
       }
       delete a.tumble;leaveBed(a);
     }
     const wind=w.tornado&&approachingTornado(w,a.x,150,0);
-    if(!wind&&a.flight?.kind==='tornado'){
-      delete a.flight;a.goal=a.home;
+    if(!wind){
+      if(a.flight?.kind==='tornado'){delete a.flight;a.goal=a.home}
+      return false;
     }
+    if(k==='Trout'){
+      delete a.leap;a.alt=Math.max(-32,a.alt-2);
+      a.move=false;a.action='Diving away from the tornado';
+    }else{
+      if(a.retreat)a.retreat=wind.dir;
+      delete a.nesting;delete a.swing;
+      const [v,,fly]=species[k];
+      flee(w,a,wind,v,fly);
+    }
+    return true;
+  }
+  function wildlife(w,a) {
+    // A trout carried over land stays in the osprey's talons until release.
+    if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
+    if(evadeTornado(w,a))return;
+    const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
@@ -260,11 +277,6 @@ const GlenmossWildlife = (() => {
       a.wait=0;a.goal=a.home;
     }
     if(k==='Trout'){
-      if(wind){
-        delete a.leap;a.alt=Math.max(-32,a.alt-2);
-        a.move=false;a.action='Diving away from the tornado';
-        return;
-      }
       const person=passingPerson(w,a);
       if(a.flight||person)return flee(w,a,person,v,fly);
       const leaping=w.tick-a.leap<8;
@@ -281,7 +293,7 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
@@ -367,6 +379,6 @@ const GlenmossWildlife = (() => {
     return {job:'leisure',activity:'stroll',x:goal?.x??a.x,label:'Taking a stroll',work:0};
   }
 
-  return {wildflowers,roostHeight,soundTree,settle,wildlife,leisureTask};
+  return {wildflowers,roostHeight,soundTree,settle,evadeTornado,wildlife,leisureTask};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWildlife;

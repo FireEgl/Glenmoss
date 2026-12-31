@@ -81,12 +81,15 @@ const GlenmossCombat = (() => {
       }
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
-        recordResponse(w,a,attacker,'hit');
-        if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
+        const wind=attacker.group==='weather';
+        if(!wind){
+          recordResponse(w,a,attacker,'hit');
+          if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
+        }
         delete a.prey;delete a.lastHouse;delete a.patrol;
         a.wait=0;
         if(a.life<=boltDamage&&!a.retreat){
-          a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
+          a.retreat=wind?attacker.dir:Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
           delete a.warned;delete a.swing;
           a.action='Retreating '+(a.retreat<0?'west':'east');
           log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
@@ -112,7 +115,8 @@ const GlenmossCombat = (() => {
         if(attacker.story.kills===1||attacker.story.kills%5===0)
           memory(w,attacker,'Defeated a '+a.kind.toLowerCase()+' · Victory '+attacker.story.kills+'.','shield');
       }
-      log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
+      if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
+      else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
     }else if(stray||(shot&&(attacker.down||attacker.dead))){
       // An accidental kill must not turn into a hunt or interrupt the defense.

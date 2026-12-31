@@ -5,7 +5,7 @@ const GlenmossConstruction = (() => {
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,suitableSite,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,suitableSite,responds,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
   function payIron(w,h){
@@ -178,11 +178,7 @@ const GlenmossConstruction = (() => {
     b.soakedUntil=w.tick+380;
     recordResponse(w,b,who,'extinguished');
     log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
-    for(const a of w.actors)if(a.order&&a.order.fireTarget===b.id){
-      if(a.task?.job==='douse')a.task=null;
-      if(a.order.doused)completed(w,a,'fight_fire');
-      else delete a.order.fireTarget; // Order review checks for another fire.
-    }
+    finishFire(w,b,who);
   }
   function collapse(w,h,cause,icon='sky'){
     // burnedAt is the existing save field for a ruin awaiting reconstruction.
@@ -198,18 +194,14 @@ const GlenmossConstruction = (() => {
       h.collapsed=true;
       log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
     }else log(w,'Cottage '+(h.style+1)+' burned to the ground.','fire',h);
-    // Keep the target's identity before dispatch releases the bucket claim.
-    // Untargeted orders can still switch to another active fire.
-    for(const a of w.actors)if(a.order?.fireTarget===h.id){
-      if(a.order.cottage===undefined&&(w.houses.some(b=>b.fire)||w.trees.some(b=>b.fire)))continue;
-      failDuty(a,cottageIssue(w,'fight_fire',h.style+1));
-    }
+    finishFire(w,h);
   }
   function burnDown(w,b){
     if(!isTree(b))return collapse(w,b);
     delete b.fire;delete b.fireAge;delete b.spread;
     b.burnedAt=w.tick;b.size=0;b.age=0;clearApples(b);
     log(w,'Fire left a charred stump where '+fireName(b)+' stood.','fire',b);
+    finishFire(w,b);
   }
   function scatterEmbers(w,source){
     const windy=w.weather==='Wind'||w.weather==='Storm';
@@ -277,28 +269,67 @@ const GlenmossConstruction = (() => {
     }
   }
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
+  const throwTick=4,nearbyFireRange=270;
+  const fullBucket=t=>t?.job==='douse'&&t.phase==='carry'&&t.work<throwTick;
+  function nearestFire(w,x,range){
+    const open=b=>needsWater(w,b);
+    return nearest(w.houses,x,open,range)||nearest(w.trees,x,open,range);
+  }
   function fireTarget(w,a){
     if(a.life<3)return null;
     if(a.order?.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.order.fireTarget&&needsWater(w,b));
     if(a.order?.duty==='fight_fire'&&a.order.cottage!==undefined)
       return w.houses.find(h=>matchesSite(a,'fight_fire',h)&&needsWater(w,h));
-    return nearest(w.houses,a.x,b=>needsWater(w,b))||nearest(w.trees,a.x,b=>needsWater(w,b));
+    return nearestFire(w,a.x);
+  }
+  function bucketTrip(a,b,full){
+    if(a.order)a.order.fireTarget=b.id;
+    a.wait=0;
+    const x=full?Work.douseX(b,a.style):Work.streamX(a.style);
+    a.task={job:'douse',id:b.id,x,phase:full?'carry':'fill',work:0};
+    return a.task;
+  }
+  // Settle the old assignment before handing off an unthrown bucket.
+  // A numbered order can fail even though the water still saves a tree.
+  function finishFire(w,b,who){
+    const lastRoofLost=!who&&!isTree(b)&&!w.houses.some(h=>h.fire)&&!w.trees.some(t=>t.fire);
+    for(const a of w.actors){
+      const task=a.task?.job==='douse'&&a.task.id===b.id?a.task:null;
+      if(task)a.task=null;
+      const order=a.order;
+      if(order?.fireTarget===b.id){
+        if(who&&order.doused)completed(w,a,'fight_fire');
+        else if(order.cottage!==undefined||lastRoofLost){
+          failDuty(a,who?who.kind+' put out the fire at '+fireName(b)+'.':cottageIssue(w,'fight_fire',b.style+1));
+        }else{
+          delete order.fireTarget;delete order.doused;
+        }
+      }
+      if(!fullBucket(task)||a.life<3||a.dead)continue;
+      // A resident or an open-ended fire order would also make a longer
+      // trip if nothing local needs water. Keep the bucket for that trip.
+      const next=nearestFire(w,a.x,nearbyFireRange)||(responds(a,'fight_fire')&&fireTarget(w,a));
+      if(!next)continue;
+      bucketTrip(a,next,true);
+      a.action='Carrying water to '+fireName(next);
+      recordResponse(w,next,a);
+    }
   }
   // Responders carry water from the bridge. A threat can interrupt the run,
   // and the ranger stays on guard if there is a monster to fight.
   function fightFire(w,a){
     let task=a.task?.job==='douse'?a.task:null;
     let h=task&&(w.houses.find(b=>b.id===task.id&&b.fire)||w.trees.find(b=>b.id===task.id&&b.fire));
-    if(h&&!a.agent&&isTree(h)&&!task.work&&w.houses.some(b=>needsWater(w,b)))h=null;
+    if(h&&!a.agent&&isTree(h)&&!task.work&&w.houses.some(b=>
+      (task.phase==='fill'||Math.abs(b.x-a.x)<nearbyFireRange)&&needsWater(w,b)))h=null;
     if(!h){
-      if(task)releaseTask(a,'The fire ended before the visitor could put it out.');
-      if(a.cargo||a.travel!==undefined||a.life<3||a.task?.job==='collect')return false;
+      if(task)a.task=null;
+      // A visitor can deliver a spare bucket, but only an explicit order
+      // can send them back to the stream.
+      if(!responds(a,'fight_fire')||a.cargo||a.travel!==undefined||a.task?.job==='collect')return false;
       h=fireTarget(w,a);
       if(!h)return false;
-      if(a.order)a.order.fireTarget=h.id;
-      const full=task?.phase==='carry'&&task.work<4;
-      task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
-      a.wait=0;
+      task=bucketTrip(a,h,fullBucket(task));
     }
     // Include the tick between emptying a bucket and fetching the next one.
     recordResponse(w,h,a);
@@ -315,7 +346,7 @@ const GlenmossConstruction = (() => {
       a.action='Carrying water to '+fireName(h);
       if(!walk(w,a,task.x,speed.bucket,2))return true;
       a.action='Dousing the flames';a.dir=Math.sign(h.x-a.x);
-      if(++task.work===4){
+      if(++task.work===throwTick){
         const end=firePoint(h);
         w.fx.push({type:'bucket',x:a.x+a.dir*9,y:ground(a.x)-14,end:end.x,top:end.y,t:w.tick});
       }
@@ -418,6 +449,6 @@ const GlenmossConstruction = (() => {
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
     siteOwner,siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
-    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fireTarget,fightFire,workOnCottage};
+    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fullBucket,fireTarget,fightFire,workOnCottage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossConstruction;

@@ -5,7 +5,7 @@ const GlenmossBehavior = (() => {
   const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe,monsterById}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,interrupt,checkFieldwork,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {startShift,mineWork,leaveMine}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lampRound}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,enterCottage,sleepAt,escapeDanger,helpUp,residentSleep}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -206,7 +206,6 @@ const GlenmossBehavior = (() => {
       a.fear=null;
     }
     if(a.order?.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.order.fireTarget&&b.fire)){
-      if(a.task?.job==='douse')a.task=null;
       delete a.order.fireTarget;delete a.order.doused;
     }
     checkFieldwork(w,a);
@@ -246,7 +245,7 @@ const GlenmossBehavior = (() => {
     checkDestination(w,a);
     // Only villagers who were outside this tick can tend a lamp before bed.
     if(!(guard&&foe)){
-      if(responds(a,'fight_fire')&&fightFire(w,a))return;
+      if(fightFire(w,a))return;
       if(a.order?.fireTarget){a.move=false;a.action='Watching the fire';return}
       if(!directed&&residentRoutine(w,a,home,wasInside))return;
     }

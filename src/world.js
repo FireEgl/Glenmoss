@@ -19,7 +19,7 @@ const Glenmoss = (() => {
     pauseFuneral,funeral}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {boltDamage,monsterMaxLife,feedMonster,monsterHeights,boltPose,actorY,villagerSignal,
     boltFrame,arrows,endRetreat,menace,newRoute}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
-  const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
+  const {wildflowers,roostHeight,soundTree,evadeTornado,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {weatherName,weatherBlend,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
     seasonalHarvest,transitionSeason,validFirework,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
@@ -319,8 +319,9 @@ const Glenmoss = (() => {
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);
       }
-      else if(a.group==='monster')menace(w,a);
-      else {
+      else if(a.group==='monster'){
+        if(!evadeTornado(w,a))menace(w,a);
+      }else {
         const altitude=a.alt;
         wildlife(w,a);
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().

@@ -232,6 +232,8 @@ From login until death or logout, Glenmoss watches the valley for each visitor. 
 
 At 1× in clear weather this cottage loses 4 points every two seconds. The first bucket reduces the loss to 2 points per hit. A numbered firefighting order reports destruction if the building falls. An automatic order can switch to another active fire. If the last burning cottage falls while the visitor is fetching water for it, the failure identifies the destroyed cottage.
 
+A visitor still carrying water when a fire ends can redirect the bucket to another fire within 270 world pixels, preferring cottages over trees. A numbered order still reports the original cottage’s outcome immediately. If the order has ended, the visitor can deliver that one bucket without starting another order or returning to the stream. During the trip, `villager.idle` is false, `villager.activity` names the destination and `villager.carrying` shows one unit of water until the throw. A new `fight_fire` order for that destination can take over the trip.
+
 **Severe weather.** A `tornado_warning` arrives 10 simulation seconds before a tornado appears. During the countdown `clock.weather` still reads `Hailstorm`. The warning’s `direction` is the direction of travel, so `east` means the funnel will enter from the west. The live `secondsUntilTornado` gives real seconds remaining at the current speed, rounded up. At 2× it starts at 5. Pausing freezes the countdown.
 
 When the funnel appears, `clock.weather` changes to `Tornado` and a fresh `tornado` alert gives its current `x` and `direction`. At 1× the funnel moves 50 world pixels per second and reaches the outermost cottage site about 13–14 seconds after the warning. If the weather changes to a `Blizzard` before the funnel forms, visitors receive `tornado_warning_cancelled`.
@@ -255,7 +257,7 @@ Each incident has an independent timer. A guard covers the monster they are acti
 | Update | What happened |
 | --- | --- |
 | `fire_extinguished` | The named helper poured the final bucket. Check `cottage` or `tree` and `x`. A building or tree that burns down never earns this credit. |
-| `monster_killed` | The named helper landed the fatal hit. If the kill ended an attack on the same tick, `cottage` identifies the building and this single message covers both events. |
+| `monster_killed` | `helper` names whoever landed the fatal hit. If it reads `tornado`, a targeted guard order for that monster completes without a kill for the guard. If the kill ended an attack on the same tick, `cottage` identifies the building and this single message covers both events. |
 | `monster_escaped` | The monster left the valley. Its final `x` identifies the exit. Nobody earns a kill. |
 | `cottage_attack_ended` | Wall contact stopped while the cottage still stood. The monster can still be alive nearby. A confirmed hit on that tick identifies the helper when known. |
 | `villager_rescued` | The named helper finished treatment. Waking unaided, dying and logging out never count as rescues. |

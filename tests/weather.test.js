@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
 const {weatherTick,forecast,changeWeather}=require('../src/weather');
+const monster=require('./monster');
 
 test('the previous forecast crossfades for seven seconds across a save, independently of the sky clock',()=>{
   const w=v.create(42);
@@ -302,6 +303,57 @@ test('a tornado overrides a shorter escape and animals keep running right up to 
     }
     assert.ok((fox.x-start)*dir>215);
     assert.ok(fox.tumble&&fox.resting&&!fox.move&&!fox.flight);
+  }
+});
+
+test('all monster species break off a raid to flee a tornado from either side',()=>{
+  for(const dir of [-1,1])for(const kind of v.monsters){
+    const w=valley(),m=monster(w,kind),h=w.houses[0];
+    Object.assign(h,{x:-109*dir,attackTicks:9});
+    Object.assign(m,{x:-140*dir,dir:-dir,raid:true,cd:0,swing:77,wait:8});
+    w.actors.push(m);
+    sweep(w,dir);w.tick=77;
+    run(w,6);
+    assert.ok(m.move&&m.x*dir>-140&&m.dir===dir,kind);
+    assert.equal(m.flight.kind,'tornado');
+    assert.equal(m.swing,undefined);
+    assert.equal(h.attackTicks,9);
+  }
+});
+
+test('a caught monster takes repeated damage, stays grounded and resumes its raid after recovery',()=>{
+  const w=valley(),m=monster(w,'Nightwing');
+  Object.assign(m,{x:-140,cd:0});
+  w.actors.push(m);
+  sweep(w);w.tick=105;
+  v.tick(w);
+  assert.ok(m.tumble&&!m.move&&m.life===7);
+  const copy=v.restore(JSON.parse(JSON.stringify(w)));
+  for(const world of [w,copy]){
+    const foe=world.actors[0];
+    run(world,4);
+    assert.equal(foe.life,5);
+    assert.equal(foe.alt,0);
+    assert.equal(foe.attacker,undefined);
+    run(world,30);
+    assert.ok(foe.resting&&!foe.move&&foe.x===-140);
+    assert.equal(foe.life,5);
+    v.tick(world);
+    assert.ok(!foe.tumble&&!foe.resting&&foe.alt>0&&foe.move);
+  }
+  assert.deepEqual(copy,w);
+});
+
+test('a tornado can wound a monster badly enough to retreat after it gets back up',()=>{
+  for(const dir of [-1,1]){
+    const w=valley(),m=monster(w,'Stone brute');
+    Object.assign(m,{x:-140*dir,life:5,dir:-dir});
+    w.actors.push(m);
+    sweep(w,dir);w.tick=105;
+    run(w,36);
+    assert.equal(m.life,2);
+    assert.equal(m.retreat,dir);
+    assert.ok(!m.tumble&&m.move&&m.x*dir>-140);
   }
 });
 

@@ -11,7 +11,7 @@ const GlenmossDuties = (() => {
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {isProject,cottageIssue,projectSites,siteOpen,siteOwner,projectTasks,projectShortage,
-    projectCost,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+    projectCost,cottageByNumber,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {funeralIssue}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
@@ -285,15 +285,19 @@ const GlenmossDuties = (() => {
       a.failedDuty={requestedDuty:duty,reason:danger||sleepIssue};
       return false;
     }
-    // An explicit order can take over a nap without losing its destination,
-    // the walking allowance or time already spent asleep.
-    const adoptNap=duty==='sleep'&&!a.order&&a.task?.job==='sleep';
+    // A matching order can take over an automatic nap or a spare bucket
+    // already on its way. Preserve the destination and progress.
+    const adopt=!a.order&&(duty==='sleep'&&a.task?.job==='sleep'||
+      duty==='fight_fire'&&a.task?.job==='douse'&&(cottage===undefined||cottageByNumber(w,cottage)?.id===a.task.id));
     if(!same){
       startOrder(a,duty,cottage,options);
       delete a.activityCode;delete a.vigil;
-      if(!adoptNap)endBedWalk(a);
+      if(!adopt)endBedWalk(a);
       if(a.bed)leaveBed(a);
-      if(a.task?.job==='douse')a.task=null;
+      if(a.task?.job==='douse'){
+        if(adopt)a.order.fireTarget=a.task.id;
+        else a.task=null;
+      }
       if(duty==='auto')a.style=5;
     }
     if(danger){failDuty(a,danger);return false}
@@ -302,7 +306,7 @@ const GlenmossDuties = (() => {
       unavailable(a,sleepIssue);
       return false;
     }
-    if(same||adoptNap||dutyHold(a)){
+    if(same||adopt||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;
     }

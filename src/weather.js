@@ -101,18 +101,18 @@ const GlenmossWeather=(()=>{
     if(ahead>=-behind&&ahead<=range)return {...wind,x:front,dir};
   }
   function strikeActors(w,x,power){
-    // People take one hit per pass. Animals take smaller hits for as
+    // People take one hit per pass. Other creatures take smaller hits for as
     // long as the grounded funnel overlaps them, even across a reload.
-    const hits=w.tornado.hits??=[];
+    const hits=w.tornado.hits??=[],funnel={...wind,x,dir:w.tornado.dir};
     for(const a of w.actors){
-      if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
+      if(a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
       if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
       if(a.kind==='Trout'&&a.alt<0)continue;
-      if(a.group==='animal'){
+      if(a.group!=='person'){
         const tumble=a.tumble??={nextHit:w.tick};
         tumble.last=w.tick;
         if(w.tick>=tumble.nextHit){
-          damage(w,a,1,wind);
+          damage(w,a,1,funnel);
           tumble.nextHit=w.tick+(power>80?2:power>40?3:4);
         }
         continue;
@@ -122,7 +122,7 @@ const GlenmossWeather=(()=>{
       if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
       hits.push(a.id);
       const hit=Math.ceil(power/(a.inside?40:20));
-      damage(w,a,hit,wind);
+      damage(w,a,hit,funnel);
       if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
     }
   }

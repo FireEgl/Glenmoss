@@ -645,7 +645,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.71.0</footer>
+    <footer id="version">Glenmoss v1.72.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -2129,7 +2129,7 @@ const GlenmossConstruction = (() => {
   const {speed,workTicks}=Work;
   const {wet,clearApples,rand,nearest,ground,effect,cottagePercent,walk,timberLoad}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,chapter,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,suitableSite,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,suitableSite,responds,completed,failDuty}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {addPorch}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
 
   function payIron(w,h){
@@ -2302,11 +2302,7 @@ const GlenmossConstruction = (() => {
     b.soakedUntil=w.tick+380;
     recordResponse(w,b,who,'extinguished');
     log(w,who.kind+' put out the fire at '+fireName(b)+'.',isTree(b)?'tree':'home',b);
-    for(const a of w.actors)if(a.order&&a.order.fireTarget===b.id){
-      if(a.task?.job==='douse')a.task=null;
-      if(a.order.doused)completed(w,a,'fight_fire');
-      else delete a.order.fireTarget; // Order review checks for another fire.
-    }
+    finishFire(w,b,who);
   }
   function collapse(w,h,cause,icon='sky'){
     // burnedAt is the existing save field for a ruin awaiting reconstruction.
@@ -2322,18 +2318,14 @@ const GlenmossConstruction = (() => {
       h.collapsed=true;
       log(w,cause+' destroyed cottage '+(h.style+1)+'.',icon,h);
     }else log(w,'Cottage '+(h.style+1)+' burned to the ground.','fire',h);
-    // Keep the target's identity before dispatch releases the bucket claim.
-    // Untargeted orders can still switch to another active fire.
-    for(const a of w.actors)if(a.order?.fireTarget===h.id){
-      if(a.order.cottage===undefined&&(w.houses.some(b=>b.fire)||w.trees.some(b=>b.fire)))continue;
-      failDuty(a,cottageIssue(w,'fight_fire',h.style+1));
-    }
+    finishFire(w,h);
   }
   function burnDown(w,b){
     if(!isTree(b))return collapse(w,b);
     delete b.fire;delete b.fireAge;delete b.spread;
     b.burnedAt=w.tick;b.size=0;b.age=0;clearApples(b);
     log(w,'Fire left a charred stump where '+fireName(b)+' stood.','fire',b);
+    finishFire(w,b);
   }
   function scatterEmbers(w,source){
     const windy=w.weather==='Wind'||w.weather==='Storm';
@@ -2401,28 +2393,67 @@ const GlenmossConstruction = (() => {
     }
   }
   const needsWater=(w,b)=>b.fire&&w.actors.filter(p=>p.task?.job==='douse'&&p.task.id===b.id).length<Math.ceil(b.fire/30);
+  const throwTick=4,nearbyFireRange=270;
+  const fullBucket=t=>t?.job==='douse'&&t.phase==='carry'&&t.work<throwTick;
+  function nearestFire(w,x,range){
+    const open=b=>needsWater(w,b);
+    return nearest(w.houses,x,open,range)||nearest(w.trees,x,open,range);
+  }
   function fireTarget(w,a){
     if(a.life<3)return null;
     if(a.order?.fireTarget)return [...w.houses,...w.trees].find(b=>b.id===a.order.fireTarget&&needsWater(w,b));
     if(a.order?.duty==='fight_fire'&&a.order.cottage!==undefined)
       return w.houses.find(h=>matchesSite(a,'fight_fire',h)&&needsWater(w,h));
-    return nearest(w.houses,a.x,b=>needsWater(w,b))||nearest(w.trees,a.x,b=>needsWater(w,b));
+    return nearestFire(w,a.x);
+  }
+  function bucketTrip(a,b,full){
+    if(a.order)a.order.fireTarget=b.id;
+    a.wait=0;
+    const x=full?Work.douseX(b,a.style):Work.streamX(a.style);
+    a.task={job:'douse',id:b.id,x,phase:full?'carry':'fill',work:0};
+    return a.task;
+  }
+  // Settle the old assignment before handing off an unthrown bucket.
+  // A numbered order can fail even though the water still saves a tree.
+  function finishFire(w,b,who){
+    const lastRoofLost=!who&&!isTree(b)&&!w.houses.some(h=>h.fire)&&!w.trees.some(t=>t.fire);
+    for(const a of w.actors){
+      const task=a.task?.job==='douse'&&a.task.id===b.id?a.task:null;
+      if(task)a.task=null;
+      const order=a.order;
+      if(order?.fireTarget===b.id){
+        if(who&&order.doused)completed(w,a,'fight_fire');
+        else if(order.cottage!==undefined||lastRoofLost){
+          failDuty(a,who?who.kind+' put out the fire at '+fireName(b)+'.':cottageIssue(w,'fight_fire',b.style+1));
+        }else{
+          delete order.fireTarget;delete order.doused;
+        }
+      }
+      if(!fullBucket(task)||a.life<3||a.dead)continue;
+      // A resident or an open-ended fire order would also make a longer
+      // trip if nothing local needs water. Keep the bucket for that trip.
+      const next=nearestFire(w,a.x,nearbyFireRange)||(responds(a,'fight_fire')&&fireTarget(w,a));
+      if(!next)continue;
+      bucketTrip(a,next,true);
+      a.action='Carrying water to '+fireName(next);
+      recordResponse(w,next,a);
+    }
   }
   // Responders carry water from the bridge. A threat can interrupt the run,
   // and the ranger stays on guard if there is a monster to fight.
   function fightFire(w,a){
     let task=a.task?.job==='douse'?a.task:null;
     let h=task&&(w.houses.find(b=>b.id===task.id&&b.fire)||w.trees.find(b=>b.id===task.id&&b.fire));
-    if(h&&!a.agent&&isTree(h)&&!task.work&&w.houses.some(b=>needsWater(w,b)))h=null;
+    if(h&&!a.agent&&isTree(h)&&!task.work&&w.houses.some(b=>
+      (task.phase==='fill'||Math.abs(b.x-a.x)<nearbyFireRange)&&needsWater(w,b)))h=null;
     if(!h){
-      if(task)releaseTask(a,'The fire ended before the visitor could put it out.');
-      if(a.cargo||a.travel!==undefined||a.life<3||a.task?.job==='collect')return false;
+      if(task)a.task=null;
+      // A visitor can deliver a spare bucket, but only an explicit order
+      // can send them back to the stream.
+      if(!responds(a,'fight_fire')||a.cargo||a.travel!==undefined||a.task?.job==='collect')return false;
       h=fireTarget(w,a);
       if(!h)return false;
-      if(a.order)a.order.fireTarget=h.id;
-      const full=task?.phase==='carry'&&task.work<4;
-      task=a.task={job:'douse',id:h.id,x:Work.streamX(a.style),phase:full?'carry':'fill',work:0};
-      a.wait=0;
+      task=bucketTrip(a,h,fullBucket(task));
     }
     // Include the tick between emptying a bucket and fetching the next one.
     recordResponse(w,h,a);
@@ -2439,7 +2470,7 @@ const GlenmossConstruction = (() => {
       a.action='Carrying water to '+fireName(h);
       if(!walk(w,a,task.x,speed.bucket,2))return true;
       a.action='Dousing the flames';a.dir=Math.sign(h.x-a.x);
-      if(++task.work===4){
+      if(++task.work===throwTick){
         const end=firePoint(h);
         w.fx.push({type:'bucket',x:a.x+a.dir*9,y:ground(a.x)-14,end:end.x,top:end.y,t:w.tick});
       }
@@ -2542,7 +2573,7 @@ const GlenmossConstruction = (() => {
 
   return {checkDestination,isProject,cottageByNumber,cottageIssue,projectSites,nextSection,
     siteOwner,siteOpen,projectTasks,projectShortage,projectCost,emergencyProject,fireName,firePoint,
-    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fireTarget,fightFire,workOnCottage};
+    flammable,ignite,collapse,burn,estimatedSecondsUntilCollapse,fullBucket,fireTarget,fightFire,workOnCottage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossConstruction;
 
@@ -3090,12 +3121,15 @@ const GlenmossCombat = (() => {
       }
       if(a.group==='monster'){
         // Remember the source of the actual hit, including intercepted shots.
-        recordResponse(w,a,attacker,'hit');
-        if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
+        const wind=attacker.group==='weather';
+        if(!wind){
+          recordResponse(w,a,attacker,'hit');
+          if(!attacker.dead&&attacker.id!==a.id)a.attacker=attacker.id;
+        }
         delete a.prey;delete a.lastHouse;delete a.patrol;
         a.wait=0;
         if(a.life<=boltDamage&&!a.retreat){
-          a.retreat=Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
+          a.retreat=wind?attacker.dir:Math.sign(a.x-(shot?.x??attacker.x))||-a.dir;
           delete a.warned;delete a.swing;
           a.action='Retreating '+(a.retreat<0?'west':'east');
           log(w,'A wounded '+a.kind.toLowerCase()+' is retreating '+(a.retreat<0?'west.':'east.'),'shield',a);
@@ -3121,7 +3155,8 @@ const GlenmossCombat = (() => {
         if(attacker.story.kills===1||attacker.story.kills%5===0)
           memory(w,attacker,'Defeated a '+a.kind.toLowerCase()+' · Victory '+attacker.story.kills+'.','shield');
       }
-      log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
+      if(attacker.group==='weather')log(w,'A tornado killed a '+a.kind.toLowerCase()+'.','sky',a);
+      else log(w,attacker.kind+' defeated a '+a.kind.toLowerCase()+'.','shield',a);
       effect(w,a,'poof',9);
     }else if(stray||(shot&&(attacker.down||attacker.dead))){
       // An accidental kill must not turn into a hunt or interrupt the defense.
@@ -3631,18 +3666,18 @@ const GlenmossWeather=(()=>{
     if(ahead>=-behind&&ahead<=range)return {...wind,x:front,dir};
   }
   function strikeActors(w,x,power){
-    // People take one hit per pass. Animals take smaller hits for as
+    // People take one hit per pass. Other creatures take smaller hits for as
     // long as the grounded funnel overlaps them, even across a reload.
-    const hits=w.tornado.hits??=[];
+    const hits=w.tornado.hits??=[],funnel={...wind,x,dir:w.tornado.dir};
     for(const a of w.actors){
-      if(a.group==='monster'||a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
+      if(a.dead||a.hidden||a.depth||a.down&&!exhausted(a))continue;
       if(Math.abs(a.x-x)>wind.radius||hits.includes(a.id))continue;
       if(a.kind==='Trout'&&a.alt<0)continue;
-      if(a.group==='animal'){
+      if(a.group!=='person'){
         const tumble=a.tumble??={nextHit:w.tick};
         tumble.last=w.tick;
         if(w.tick>=tumble.nextHit){
-          damage(w,a,1,wind);
+          damage(w,a,1,funnel);
           tumble.nextHit=w.tick+(power>80?2:power>40?3:4);
         }
         continue;
@@ -3652,7 +3687,7 @@ const GlenmossWeather=(()=>{
       if(a.inside&&w.houses.some(h=>safeHome(h)&&Math.abs(h.x-a.x)<=3))continue;
       hits.push(a.id);
       const hit=Math.ceil(power/(a.inside?40:20));
-      damage(w,a,hit,wind);
+      damage(w,a,hit,funnel);
       if(a.group==='person'&&a.life>0)log(w,'The tornado hurt '+a.kind+' · lost '+hit+' HP.','sky',a);
     }
   }
@@ -4073,6 +4108,7 @@ const GlenmossWildlife = (() => {
     a.action='Fleeing a '+threat.toLowerCase();
     if(a.kind==='Trout')a.alt=Math.max(-32,a.alt-2);
     else if(a.kind==='Bluebird')a.alt=102;
+    else if(a.group==='monster')a.alt+=clamp(fly-a.alt,-5,5);
     else a.alt=fly?fly+12:0;
     if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0,entry)&&threat!=='tornado'){
       delete a.flight;
@@ -4150,26 +4186,42 @@ const GlenmossWildlife = (() => {
     }
     return true;
   }
-  function wildlife(w,a) {
-    const [v,range,fly]=species[a.kind], k=a.kind;
-    // A trout carried over land stays in the osprey's talons until release.
-    if(k==='Trout'&&a.travel!==undefined)return flyIn(w,a);
+  // Animals and monsters both abandon their usual pursuits until the funnel passes.
+  function evadeTornado(w,a){
+    const k=a.kind;
     if(a.tumble){
       const age=w.tick-a.tumble.last;
       if(age<=3/step){
         if(a.bed)leaveBed(a);
-        delete a.flight;delete a.nesting;
+        delete a.flight;delete a.nesting;delete a.swing;
         a.resting=true;a.move=false;
         a.alt=Math.max(k==='Trout'?-32:0,a.alt-12);
         a.action=age?'Dazed after the tornado':'Caught in the tornado';
-        return;
+        return true;
       }
       delete a.tumble;leaveBed(a);
     }
     const wind=w.tornado&&approachingTornado(w,a.x,150,0);
-    if(!wind&&a.flight?.kind==='tornado'){
-      delete a.flight;a.goal=a.home;
+    if(!wind){
+      if(a.flight?.kind==='tornado'){delete a.flight;a.goal=a.home}
+      return false;
     }
+    if(k==='Trout'){
+      delete a.leap;a.alt=Math.max(-32,a.alt-2);
+      a.move=false;a.action='Diving away from the tornado';
+    }else{
+      if(a.retreat)a.retreat=wind.dir;
+      delete a.nesting;delete a.swing;
+      const [v,,fly]=species[k];
+      flee(w,a,wind,v,fly);
+    }
+    return true;
+  }
+  function wildlife(w,a) {
+    // A trout carried over land stays in the osprey's talons until release.
+    if(a.kind==='Trout'&&a.travel!==undefined)return flyIn(w,a);
+    if(evadeTornado(w,a))return;
+    const [v,range,fly]=species[a.kind], k=a.kind;
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
@@ -4179,11 +4231,6 @@ const GlenmossWildlife = (() => {
       a.wait=0;a.goal=a.home;
     }
     if(k==='Trout'){
-      if(wind){
-        delete a.leap;a.alt=Math.max(-32,a.alt-2);
-        a.move=false;a.action='Diving away from the tornado';
-        return;
-      }
       const person=passingPerson(w,a);
       if(a.flight||person)return flee(w,a,person,v,fly);
       const leaping=w.tick-a.leap<8;
@@ -4200,7 +4247,7 @@ const GlenmossWildlife = (() => {
       return;
     }
     const hunter=k==='Fox';
-    const foe=wind||nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
+    const foe=nearest(w.actors,a.x,b=>!b.dead&&(hostile(b)||
       (!night&&!hunter&&b.kind==='Fox'&&['Hen','Rabbit','Squirrel'].includes(k))),37)||passingPerson(w,a);
     if(k==='Hen'){
       if(!a.flight&&!foe&&!night&&layEgg(w,a))return;
@@ -4286,7 +4333,7 @@ const GlenmossWildlife = (() => {
     return {job:'leisure',activity:'stroll',x:goal?.x??a.x,label:'Taking a stroll',work:0};
   }
 
-  return {wildflowers,roostHeight,soundTree,settle,wildlife,leisureTask};
+  return {wildflowers,roostHeight,soundTree,settle,evadeTornado,wildlife,leisureTask};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossWildlife;
 
@@ -4843,7 +4890,7 @@ const GlenmossDuties = (() => {
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {isProject,cottageIssue,projectSites,siteOpen,siteOwner,projectTasks,projectShortage,
-    projectCost,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
+    projectCost,cottageByNumber,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {funeralIssue}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {planPatrol}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
   const {leisureTask}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
@@ -5117,15 +5164,19 @@ const GlenmossDuties = (() => {
       a.failedDuty={requestedDuty:duty,reason:danger||sleepIssue};
       return false;
     }
-    // An explicit order can take over a nap without losing its destination,
-    // the walking allowance or time already spent asleep.
-    const adoptNap=duty==='sleep'&&!a.order&&a.task?.job==='sleep';
+    // A matching order can take over an automatic nap or a spare bucket
+    // already on its way. Preserve the destination and progress.
+    const adopt=!a.order&&(duty==='sleep'&&a.task?.job==='sleep'||
+      duty==='fight_fire'&&a.task?.job==='douse'&&(cottage===undefined||cottageByNumber(w,cottage)?.id===a.task.id));
     if(!same){
       startOrder(a,duty,cottage,options);
       delete a.activityCode;delete a.vigil;
-      if(!adoptNap)endBedWalk(a);
+      if(!adopt)endBedWalk(a);
       if(a.bed)leaveBed(a);
-      if(a.task?.job==='douse')a.task=null;
+      if(a.task?.job==='douse'){
+        if(adopt)a.order.fireTarget=a.task.id;
+        else a.task=null;
+      }
       if(duty==='auto')a.style=5;
     }
     if(danger){failDuty(a,danger);return false}
@@ -5134,7 +5185,7 @@ const GlenmossDuties = (() => {
       unavailable(a,sleepIssue);
       return false;
     }
-    if(same||adoptNap||dutyHold(a)){
+    if(same||adopt||dutyHold(a)){
       checkVisitorWork(w,a);
       return !a.failedDuty;
     }
@@ -5198,7 +5249,7 @@ const GlenmossBehavior = (() => {
   const {edge,dark,wet,extended,nearest,safeHome,game,huntingLimit,season,villagerRunSpeed,walk,
     crossbowRange,nearestHome,scorched,leaveBed,needsFood,guardRecovery,nearbyFoe,monsterById}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,interrupt,checkFieldwork,responds,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,interrupt,checkFieldwork,completed,dutyHold,mealAvailable,carry}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {startShift,mineWork,leaveMine}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lampRound}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
   const {supperTask,sleepTask,enterCottage,sleepAt,escapeDanger,helpUp,residentSleep}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -5399,7 +5450,6 @@ const GlenmossBehavior = (() => {
       a.fear=null;
     }
     if(a.order?.fireTarget&&![...w.houses,...w.trees].some(b=>b.id===a.order.fireTarget&&b.fire)){
-      if(a.task?.job==='douse')a.task=null;
       delete a.order.fireTarget;delete a.order.doused;
     }
     checkFieldwork(w,a);
@@ -5439,7 +5489,7 @@ const GlenmossBehavior = (() => {
     checkDestination(w,a);
     // Only villagers who were outside this tick can tend a lamp before bed.
     if(!(guard&&foe)){
-      if(responds(a,'fight_fire')&&fightFire(w,a))return;
+      if(fightFire(w,a))return;
       if(a.order?.fireTarget){a.move=false;a.action='Watching the fire';return}
       if(!directed&&residentRoutine(w,a,home,wasInside))return;
     }
@@ -5518,7 +5568,7 @@ const Glenmoss = (() => {
     pauseFuneral,funeral}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
   const {boltDamage,monsterMaxLife,feedMonster,monsterHeights,boltPose,actorY,villagerSignal,
     boltFrame,arrows,endRetreat,menace,newRoute}=typeof module!=='undefined'?require('./combat'):GlenmossCombat;
-  const {wildflowers,roostHeight,soundTree,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
+  const {wildflowers,roostHeight,soundTree,evadeTornado,wildlife}=typeof module!=='undefined'?require('./wildlife'):GlenmossWildlife;
   const {weatherName,weatherBlend,weatherTick,tornadoAt,tornadoCountdown}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {setTimeZone,setTimeLock,setClockMode,refreshClock,setSeasonMode,refreshSeason,
     seasonalHarvest,transitionSeason,validFirework,fireworks,nature,transitionLight}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
@@ -5818,8 +5868,9 @@ const Glenmoss = (() => {
         updateNeeds(w,a);
         if(canPack)packRation(w,a,from);
       }
-      else if(a.group==='monster')menace(w,a);
-      else {
+      else if(a.group==='monster'){
+        if(!evadeTornado(w,a))menace(w,a);
+      }else {
         const altitude=a.alt;
         wildlife(w,a);
         // Lift off smoothly at dawn or when startled. Landing is handled by settle().
@@ -8555,21 +8606,26 @@ const Paint=(()=>{
         sprite(['.####.','#wwwy#','#wyyy#','#yyyo#','#yyyo#','.yyo#.','.####.','......','.####.','.yyo#.','.yyo#.','.####.'],
           {'#':'#542333',w:'#fff6cb',y:'#ffdd47',o:'#ff7637'},-3,-40-lift);
       }
-    }else if(a.group==='monster')monster(a,t,false,steps);
-    else {
+    }else{
+      const foe=a.group==='monster';
       if(a.tumble){
+        const height=foe?monsters.heights[a.kind]+6:a.kind==='Deer'?20:13;
         for(let i=0;i<3;i++){
           const phase=t*4+a.id+i*2*PI/3;
-          const x=6*C(phase),y=(a.kind==='Deer'?-20:-13)+2*S(phase);
+          const x=6*C(phase),y=-height+2*S(phase);
           if(S(phase)>0)stamp('dazed',['..#..','.#y#.','#ywy#','.#y#.','..#..'],pal,x-2,y-2);
           else dot(x,y,'#ffe080',2);
         }
       }else if(t*10-a.startled<10){
-        const y=-(a.kind==='Deer'?27:critters[a.kind]?.length||5)-10-R(2*Math.abs(S(t*8)));
+        const height=foe?monsters.heights[a.kind]:a.kind==='Deer'?27:critters[a.kind]?.length||5;
+        const y=-height-10-R(2*Math.abs(S(t*8)));
         sprite(['###','#y#','#y#','#y#','.#.','...','###','#w#','###'],{'#':ink,y:'#ffad31',w:'#fff3a9'},-1,y);
       }
-      if(a.born)ctx.scale(.72,.72);
-      animal(a,t,steps);
+      if(foe)monster(a,t,false,steps);
+      else{
+        if(a.born)ctx.scale(.72,.72);
+        animal(a,t,steps);
+      }
     }
     ctx.restore();
     if(opacity<1){

@@ -335,13 +335,15 @@ Once the funnel appears, the roaming camera can track it. Watch for the cloud to
 
 The funnel can hit each exposed villager once for **1–6 HP** depending on its strength. A safe cottage protects everyone inside. If its walls give way, occupants can take a reduced hit of **1–3 HP** and seek another cottage. Anyone reduced to zero HP needs rescuing.
 
-Animals run or fly ahead of an approaching tornado, even past the edge of the valley. Trout dive to safety underwater. The funnel knocks animals down and deals **1 HP** on contact, then another **1 HP every 0.2–0.4 simulation seconds** while they remain inside. Stronger winds hit more often. Survivors stay down for **three seconds** after the funnel passes, with little stars circling overhead.
+Animals and monsters run or fly ahead of a tornado, even past the edge of the valley. Monsters break off attacks to escape. Trout dive underwater. The funnel knocks creatures to the ground and deals **1 HP** on contact, then another **1 HP every 0.2–0.4 simulation seconds** while they remain inside. Stronger winds hit more often. Survivors stay dazed for **three seconds** after the funnel passes, with little stars circling overhead. Monsters can then resume hunting or retreat if badly hurt.
 
 Each standing roof the tornado crosses can take one hit. The funnel is strongest near the middle of its journey. It can tear off shingles or flatten a cottage completely. An iron brace absorbs half the impact and is spent. Villagers can repair damaged roofs and rebuild ruins.
 
 Lightning can scorch a cottage, set its roof on fire or ignite a tree. Iron braces reduce the chance of roof ignition. When a bolt misses the roofs and a tree is eligible, it has a 40% chance of starting a tree fire. Lightning can start one fire per minute at 1× across the whole valley. Embers can still spread during that minute. After a lightning or tornado strike, the same roof gets at least a minute at 1× before the next direct hit. Rain, storms and snow slow fire damage, but villagers still need to put the fire out.
 
 Villagers evacuate and fetch water from the stream. They prioritize burning cottages, which need two buckets each. The first bucket slows roof damage. One bucket saves a tree. A soaked tree or roof resists new sparks for 38 seconds. Monsters can interrupt a rescue, and the ranger keeps fighting during an attack.
+
+If a fire goes out or its target burns down, a villager or visitor with a full bucket looks for another fire within 270 world pixels of the carrier. They head for the nearest cottage that still needs help, then the nearest tree. Two people can bring water to a fresh roof fire. A tree or a roof that needs only one more bucket gets one carrier.
 
 Fire damage occurs every two simulation seconds. At 1× an unattended cottage at full health burns down in 40 seconds in wind, 50 in clear weather or mist, and 68 in rain, storms or snow. A tree lasts 28 seconds in dry weather or 38 in wet weather. Damage already taken can shorten the time available. MCP visitors can see the current [collapse estimate](docs/mcp.md#danger-alerts) for each burning cottage.
 
