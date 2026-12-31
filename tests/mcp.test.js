@@ -682,6 +682,8 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     const accepted=await call('select_duty',{duty:'sleep',wait:false});
     assert.equal(accepted.assignment.state,'active');
     assert.equal(accepted.assignment.id,'sleep');
+    assert.match(accepted.assignment.description,/Full rest lasts 480 seconds at 1×/);
+    assert.match(accepted.assignment.estimateFor,/full rest.*until reassigned/);
     assert.equal(accepted.villager.duty,'sleep');
     assert.equal(accepted.villager.idle,false);
     run(30);
@@ -908,6 +910,9 @@ test('a restarted client resumes the actual miner at full capacity, preserving c
   assert.equal(resumed.villager.survivedSeconds,w.tick/10);
   assert.equal(resumed.villager.carrying.item,'ore');
   assert.equal(resumed.assignment.id,'mine');
+  assert.equal(resumed.assignment.estimateFor,'Deliver one load of iron from the east tunnel');
+  assert.ok(!('description' in resumed.assignment));
+  assert.deepEqual((await back.call('get_status')).assignment,resumed.assignment);
   assert.equal(resumed.villager.reason,'Repair the roof.');
   assert.ok(resumed.recentAlerts.some(e=>e.type==='say'&&e.message==='I have timber.'));
   assert.equal(w.food,food);
@@ -947,6 +952,8 @@ test('restarting a stdio client resumes a blocked duty and delivers its completi
   assert.equal(restored.resumed,true);
   assert.equal(restored.villager.survivedSeconds,.9);
   assert.equal(restored.villager.duty,'harvest');
+  assert.equal(restored.assignment.estimateFor,'one basket delivered');
+  assert.ok(!('description' in restored.assignment));
   assert.equal(old.a.dutyTicks,9);
   assert.equal(old.a.order.clientWaiting,false);
   assert.equal(w.paused,false);
@@ -1485,7 +1492,8 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     const order=await call('select_duty',{duty,wait:false});
     assert.equal(order.assignment.state,'active');
     assert.equal(order.assignment.context.food,food);
-    assert.match(order.assignment.description,/300 seconds at 1×/);
+    assert.equal(order.assignment.estimateFor,ready.description);
+    assert.ok(!('description' in order.assignment));
     run(Math.ceil(order.assignment.estimatedSeconds*speed/v.step));
     assert.equal(a.completedCycles.eat_supper,1);
     const {villager,assignment}=await call('get_status');
@@ -1627,6 +1635,7 @@ test('select_duty waits for delivery, keeps status available and observes full r
   assert.equal(trip.description,'Deliver the current basket of produce');
   assert.equal(trip.estimatedSeconds,mid.assignment.estimatedSeconds);
   assert.equal(mid.assignment.estimateFor,'one basket delivered');
+  assert.ok(!('description' in mid.assignment));
   run(60);
   const done=await order;
   assert.equal(done.clock.tick,w.tick);
@@ -1653,6 +1662,27 @@ test('select_duty waits for delivery, keeps status available and observes full r
   assert.equal(again.villager.completedCycles.sleep,1);
 });
 
+test('queued assignments name their targets while the visitor finishes a previous delivery',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {call}=await join('Pine');
+  await call('select_duty',{duty:'harvest',wait:false});
+  run(28);
+  const next=await call('select_duty',{duty:'build',cottage:2,wait:false});
+  assert.equal(next.villager.activity,'Carrying produce');
+  assert.equal(next.assignment.state,'waiting');
+  assert.equal(next.assignment.estimateFor,'Finish building cottage 2');
+  assert.ok(!('description' in next.assignment));
+  assert.deepEqual((await call('get_status')).assignment,next.assignment);
+
+  const foe=Object.assign(monster(w),{x:440,dir:-1});
+  w.actors.push(foe);
+  const guard=await call('select_duty',{duty:'guard',monsterId:foe.id,wait:false});
+  assert.equal(guard.villager.activity,'Carrying produce');
+  assert.equal(guard.assignment.monsterId,foe.id);
+  assert.equal(guard.assignment.description,'Intercepting Stone brute');
+  assert.match(guard.assignment.estimateFor,/dies or escapes/);
+});
+
 test('auto describes passive leisure and waits through an earlier delivery for its own break',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call,client}=await join('Elmwood');
@@ -1668,6 +1698,7 @@ test('auto describes passive leisure and waits through an earlier delivery for i
   const queued=await call('get_status');
   assert.equal(queued.assignment.state,'waiting');
   assert.equal(queued.assignment.id,'auto');
+  assert.equal(queued.assignment.estimateFor,preview.description);
   assert.ok(['read','stroll'].includes(queued.assignment.activity));
   for(let i=0;i<100&&a.cargo;i++)run(1);
   const afterTrip=await call('get_status');
@@ -1958,6 +1989,9 @@ test('a mine exit blocked by a monster returns immediately and a ration preserve
   assert.equal(stopped.outcome,'interrupted');
   assert.match(stopped.reason,/Stone brute.*mine entrance/);
   assert.equal(stopped.assignment.state,'waiting');
+  assert.equal(stopped.villager.activity,'Hiding below the entrance');
+  assert.equal(stopped.assignment.estimateFor,'Deliver one load of iron from the east tunnel');
+  assert.ok(!('description' in stopped.assignment));
   assert.equal(stopped.villager.ration,true);
   assert.equal(stopped.villager.duty,'mine');
   run(1);

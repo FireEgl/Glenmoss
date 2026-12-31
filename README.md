@@ -41,7 +41,7 @@ Check `villager.survivedSeconds` in `get_status` for elapsed simulation time. Re
 
 Agents can inspect all 19 duties day or night, including `collect_eggs`, `light_lantern` and `eat_supper`. Each order covers one cycle and includes a conservative estimate in real seconds at the current speed. The `auto` duty is a passive break for reading or strolling. Visitors need explicit orders for work, regular meals and emergency responses. They use a carried ration automatically at the point of starvation.
 
-If your client parses [MCP replies](docs/mcp.md#compact-replies), read shared supplies from the top-level `stores` in `list_duties` and completed orders from `completedDuty`. Each duty lists `estimatedSeconds`. Use `estimateFor ?? description` to see what the timer covers. A misspelled duty returns `validDutyIds` and leaves the current order in place.
+If your client parses [MCP replies](docs/mcp.md#compact-replies), read shared supplies from the top-level `stores` in `list_duties` and completed orders from `completedDuty`. To see what `estimatedSeconds` covers, use `estimateFor ?? description` in the list and `assignment.estimateFor` for an assigned duty. A misspelled duty returns `validDutyIds` and leaves the current order in place.
 
 Between orders, MCP reports `villager.duty` as `idle`. Only a client order can set the duty to `sleep`. Check `villager.sleeping` to see whether the visitor is actually asleep.
 

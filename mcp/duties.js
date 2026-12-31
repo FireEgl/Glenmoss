@@ -46,7 +46,7 @@ function context(w,a,id,single){
     ...(catalog[id].sites==='crops'&&v.season(w)==='Winter'?{frozen:true}:{})};
 }
 
-// A list entry describes the whole timed cycle. The visitor's current
+// Lists and assignments share the timed goal. The visitor's current
 // movement belongs in villager.activity, even during delivery or a nap.
 function cycleDescription(w,{id,target,cottage}){
   const rule=catalog[id];
@@ -111,34 +111,43 @@ function listText(w,plan){
   }
   if(id==='guard'){
     if(target.monsterId!==undefined)return {description:'Intercept the selected monster',estimateFor:'until target dies or escapes'};
-    if(active)return assignmentText(plan);
+    if(active)return assignmentText(w,plan);
     return {description:'Patrol with crossbows to kill monsters. Optional monsterId targets one.',
       estimateFor:catalog.guard.estimateFor};
   }
   return {description:cycleDescription(w,plan)};
 }
 
-// Individual assignments still report their action and estimate scope separately.
-function assignmentText({a,id,target,active,resting,showActivity}){
+function assignmentText(w,plan){
+  const {a,id,target,active,resting,showActivity}=plan;
   const {label,estimateFor,targetEstimateFor}=catalog[id];
-  const describeDuty=id==='auto'||id==='guard'&&!active&&target?.monsterId===undefined||id==='sleep'&&target&&target!==a.task;
-  let description=describeDuty?label:showActivity?a.action:target?.label||label;
-  if(id==='eat_supper')description+='. Maximum time until starvation is '+mealSeconds+' seconds at 1×.';
-  if(id==='sleep'&&target)description+='. Full rest lasts '+awakeSeconds+' seconds at 1×.';
-  return {description,estimateFor:target?.monsterId!==undefined?targetEstimateFor:
-    resting?'fully rested, sleeping until reassigned':estimateFor};
+  const task=showActivity?a.action:target?.label||label;
+  if(id==='guard'){
+    const targeted=target?.monsterId!==undefined;
+    return {description:active||targeted?task:label,estimateFor:targeted?targetEstimateFor:estimateFor};
+  }
+  if(id==='sleep'){
+    const description=target&&target!==a.task?label:task;
+    return {description:target?description+'. Full rest lasts '+awakeSeconds+' seconds at 1×.':description,
+      estimateFor:resting?'fully rested, sleeping until reassigned':estimateFor};
+  }
+  // Use just the endpoint when villager.activity already names the work.
+  // Supper and leisure also explain the meal timer and the passive break.
+  const covered=task===a.action&&id!=='eat_supper'&&id!=='auto';
+  return {estimateFor:covered?estimateFor:cycleDescription(w,plan)};
 }
 
 function duties(w,visitor,only){
   return plans(w,visitor,only).map(plan=>{
     const {a,id,cottage,site,target,active,state,ticks,resting}=plan;
     const monsterId=id==='guard'?target?.monsterId:undefined;
-    const {description,estimateFor}=only?assignmentText(plan):listText(w,plan);
+    const {description,estimateFor}=only?assignmentText(w,plan):listText(w,plan);
     // Round up after allowing for positioning, target checks and tick latency.
     const estimatedSeconds=resting?0:Math.ceil((ticks*v.step*1.25+2)/w.speed)+1;
     return {id,cottage,monsterId,activity:id==='auto'?target.activity:undefined,
       claim:active?v.workClaim(w,a):undefined,
-      description,x:monsterId===undefined?site?.x??target?.x:Math.round(target.x),estimatedSeconds,
+      ...(description?{description}:{}),
+      x:monsterId===undefined?site?.x??target?.x:Math.round(target.x),estimatedSeconds,
       ...(estimateFor?{estimateFor}:{}),
       state,context:context(w,a,id,!!only)};
   });

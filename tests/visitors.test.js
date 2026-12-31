@@ -551,7 +551,7 @@ test('turning 65 on guard leaves the resident ranger vacancy open and keeps visi
   assert.equal(a.order?.duty,'guard');
 });
 
-test('list descriptions keep the planned targets and delivery scope without changing estimates',()=>{
+test('assignment timers share the planned targets and delivery scope with the duty list',()=>{
   const {w,a}=workshop();
   const porch=w.houses[0].lantern;
   porch.lit=false;
@@ -563,7 +563,12 @@ test('list descriptions keep the planned targets and delivery scope without chan
     const [individual]=duties(w,a,job.id);
     assert.equal(job.estimatedSeconds,individual.estimatedSeconds,job.id);
     assert.equal(job.state,individual.state,job.id);
-    assert.ok(individual.estimateFor);
+    if(job.id==='guard'||job.id==='sleep'){
+      assert.ok(individual.description&&individual.estimateFor,job.id);
+    }else{
+      assert.ok(!('description' in individual),job.id);
+      assert.equal(individual.estimateFor,job.description,job.id);
+    }
   }
   const goal=id=>list.find(d=>d.id===id).description;
   assert.equal(goal('harvest'),'Harvest wheat and deliver one basket');
@@ -1090,7 +1095,7 @@ test('auto alternates a single passive reading break and stroll with no chores o
   for(let i=1;i<=2;i++){
     const before=JSON.stringify(w),job=duties(w,a,'auto')[0];
     assert.equal(JSON.stringify(w),before);
-    assert.match(job.description,/passive.*read.*stroll/i);
+    assert.match(job.estimateFor,/passive.*read.*stroll/i);
     assert.ok(v.selectDuty(w,a,'auto'));
     const rest=a.rest,hunger=a.hunger;
     for(let j=0;j<job.estimatedSeconds/v.step&&a.order?.duty==='auto';j++){
