@@ -101,7 +101,11 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
     assert.deepEqual(tools.filter(o=>o.inputSchema.properties.waitForAlertSeconds).map(o=>o.name),['get_status']);
     assert.doesNotMatch(client.getInstructions(),/\bguard\b|fight back|crossbow/i);
     for(const tool of tools)assert.doesNotMatch(tool.description,/\bguard\b|fight back|crossbow/i);
-    const input=tools.find(o=>o.name==='select_duty').inputSchema;
+    const select=tools.find(o=>o.name==='select_duty');
+    assert.match(select.description,/in_progress means work continues/i);
+    assert.match(select.description,/failed orders stop.*interrupted orders may resume/i);
+    assert.match(tools.find(o=>o.name==='get_resources').description,/\blanterns\.lit\b/);
+    const input=select.inputSchema;
     assert.match(input.properties.monsterId.description,/dies or escapes/);
     assert.ok(!input.required.includes('monsterId'));
   }

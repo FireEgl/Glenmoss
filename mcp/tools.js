@@ -45,26 +45,30 @@ const instructions='Your primary goal is to survive as long as possible in one l
   'Do not poll continuously. Call logout when leaving the valley.';
 const tools={
   login:{
-    description:'After a disconnect, use your previous name within five minutes. resumed:true means you control the same visitor and their current assignment. Otherwise join with a unique name of 1–20 characters starting with a letter. Login resumes a visitors-only valley when clock.autoPaused is true.',
+    description:'Reconnect under the same name within five minutes. resumed:true confirms the same visitor and assignment. '+
+      'New names must be unique, 1–20 characters, starting with a letter. Login resumes auto-paused visitors-only worlds.',
     input:{name:z.string().trim().min(1).max(20).regex(/^[\p{L}][\p{L}\p{M}\p{N} ’'-]*$/u)}
   },
   say:{
-    description:'Speak to all other logged-in visitors in this valley without changing your duty. They receive a say notice immediately. Viewers see your message for '+speechSeconds+' real seconds. Returns the number of other visitors reached.',
+    description:'Message other logged-in visitors immediately without changing duty. Viewers see it for '+speechSeconds+' real seconds. Returns the recipient count.',
     input:{message:publicText.describe('Public message, one line up to 120 characters. Leave out private information.')}
   },
   list_duties:{
-    description:'List all duties with live site, supply and incident data, even before login. Auto is passive leisure only. Compare each estimatedSeconds with villager.secondsUntilExhaustion (awake time) and villager.secondsUntilStarvation. All use real seconds at current speed. For burning cottages, estimatedSecondsUntilCollapse assumes current conditions and no further water. Estimates exclude pauses and interruptions. Check state and context. Orders without usable targets fail immediately.',
+    description:'List all duties, even before login. Check state and context for sites, supplies and incidents. '+
+      'Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation. All use real seconds at current speed. '+
+      'Estimates exclude pauses and interruptions. estimatedSecondsUntilCollapse assumes unchanged conditions and no further water. Auto is passive. '+
+      'Unavailable targets fail immediately.',
     readOnly:true
   },
   select_duty:{
-    description:'Choose one job. Waits for completion or interruption, including earlier deliveries and an initially paused world. A filled bucket is delivered before the next job. '+
-      'If no matching work is possible or all sites are busy, the order fails immediately with a reason, even with wait:false. This also applies when a target disappears. Failed orders never restart. '+
-      'For build, rebuild, repair or fight_fire, optionally specify cottage from list_duties. Omit it for automatic selection. '+
-      'The order fails immediately if you cower, a monster blocks supper or supplies run out for the next step. Read reason for the cause. Other interruptions can resume. Check assignment. '+
-      'New or escalating dangers and other visitors’ say or duty_reason messages can return in_progress early. The order continues. Reminders never interrupt the wait. Request MCP progress for updates every 20 real seconds. Without a progress token, returns in_progress after 50 seconds if still working. '+
-      'On success read completedDuty, villager.secondsUntilExhaustion and villager.secondsUntilStarvation from the result. '+
-      'After wait:false or in_progress, listen for glenmoss.duty info messages or check completedCycles before repeating the order. '+
-      'Auto is a passive break to read a book or take a stroll. It never chooses work or meals. Sleep returns at full rest and continues until reassigned. Use wait:false for an immediate assignment and estimatedSeconds.',
+    description:'Choose one work cycle. Earlier deliveries, including water, finish first. By default, wait through initial pauses until completion or interruption. '+
+      'wait:false returns the assignment and estimatedSeconds immediately. Optionally specify cottage for build, rebuild, repair or fight_fire. '+
+      'in_progress means work continues. New or escalating dangers, say and duty_reason can end the wait early. Reminders never do. '+
+      'A progress token enables 20-second updates. Without one, ongoing work returns in_progress after 50 seconds. '+
+      'Check glenmoss.duty or completedCycles before repeating. '+
+      'Missing or fully claimed targets, cowering, blocked supper or insufficient supplies fail immediately, even with wait:false. Failed orders stop. '+
+      'Interrupted orders may resume. Check reason and assignment. Success includes completedDuty and both survival timers. Auto is a passive break. '+
+      'Sleep completes at full rest and continues until reassigned.',
     input:{duty:z.string().min(1).max(32),wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
       monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit for one patrol leg.'),
@@ -72,7 +76,9 @@ const tools={
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
   get_resources:{
-    description:'Inspect stores, eggs in nests, fields, east and west mine claims (one miner per tunnel), site claims, threats, losses, active funeral and projects. residentCap limits incoming settlers only. It is six minus visitors, or always zero when visitorsOnly is true. Existing residents stay and couples can still have children. Each egg adds 1 food on delivery. Lanterns.lit counts all lit path and safe porch lamps now. Each cuts night spawns by 5% of the cottage-based rate. Wicks last 16–20 village hours. Shortages cover food up to 9, repairs, rebuilding and the next cottage.',
+    description:'Check stores, eggs, fields, projects, claims, threats, losses and funerals. One miner per tunnel. Each delivered egg adds 1 food. '+
+      'Shortages cover a target of 9 food, repairs, rebuilding and the next cottage. residentCap limits arrivals only (6 minus visitors, zero in visitorsOnly). '+
+      'lanterns.lit counts path and safe porch lamps. Each reduces the cottage-based night spawn rate by 5% and burns for 16–20 village hours.',
     readOnly:true
   },
   get_events:{
