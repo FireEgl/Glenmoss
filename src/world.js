@@ -78,8 +78,9 @@ const Glenmoss = (() => {
     if(visitorsOnly){w.visitorsOnly=true;setPaused(w)}
     else [138,-106,5].forEach((x,i)=>settler(w,x,arrivals[i]));
     w.crops[0].growth=1;
-    const starts={Rabbit:[59,-365,304],Deer:[-281,428],Hen:[-115,317],Sheep:[196],
-      Fox:[-436],Squirrel:[-231],Boar:[514],Frog:[-19],Bluebird:[-179,321],
+    // The valley opens at 8 a.m. Deer and boar first visit after dark.
+    const starts={Rabbit:[59,-365,304],Hen:[-115,317],Sheep:[196],
+      Fox:[-436],Squirrel:[-231],Frog:[-19],Bluebird:[-179,321],
       Butterfly:[104,-378],Bee:[-64,252],Trout:[6,32]};
     for(const [kind,xs] of Object.entries(starts))for(const x of xs)creature(w,kind,x);
     initFamilies(w);

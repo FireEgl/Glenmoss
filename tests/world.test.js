@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
+const {addNightGame,weatherSeeds}=require('./scenarios');
 const makeMonster=require('./monster');
 const bundle=require('../bundle');
 const run=(w,ticks)=>{for(let i=0;i<ticks;i++)v.tick(w)};
@@ -56,7 +57,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley still sees an injury before the first founder reaches
   // old age with archers checking for bystanders before release.
-  const w=v.create(4), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(3), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -64,7 +65,8 @@ test('ecosystem remains active through a full seasonal cycle and every species a
     if(i%50!==0)continue;
     seasons.add(v.season(w));weather.add(w.weather);
     for(const a of w.actors){
-      assert.ok(Math.abs(a.x)<=610||(a.enteredAt!==undefined&&Math.abs(a.x)<=v.entry));
+      const crossing=a.enteredAt!==undefined||Math.abs(a.travel)===v.entry||Math.abs(a.flight?.x)===v.entry;
+      assert.ok(Math.abs(a.x)<=(crossing?v.entry:v.edge));
       assert.ok(Number.isFinite(a.alt));
       if(a.group==='monster')assert.ok(a.life>0&&a.life<=8);
       kinds.add(a.kind);
@@ -145,10 +147,10 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
   // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(2);
+  const w=v.create(8);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
-  assert.equal(w.actors.filter(a=>a.group==='animal').length,20);
-  assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,12);
+  assert.equal(w.actors.filter(a=>a.group==='animal').length,17);
+  assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,10);
   assert.ok(!w.actors.some(a=>a.group==='monster'));
   run(w,14);
   assert.equal(w.arrows.length,1);
@@ -361,6 +363,8 @@ test('previous settlements acquire a mine and can resume in the middle of haulin
 test('an older save retains the settlement, shrinks both populations and preserves existing threats',()=>{
   const w=v.create(123);
   w.version=1;w.tick=15021;w.houses[2].build=8;w.food=47;
+  // Older valleys already had deer and boar on the first morning.
+  addNightGame(w);
   const person=w.actors.find(a=>a.group==='person');
   for(const style of [2,4,5,6,7,8,9,10,11])w.actors.push({...person,id:w.next++,style});
   for(const a of w.actors.filter(a=>a.group==='animal'))w.actors.push({...a,id:w.next++});
@@ -421,7 +425,7 @@ test('every new arrival starts beyond the widest camera and moves continuously',
       assert.equal(Math.sign(a.x),-a.dir);
       assert.equal(a.enteredAt,w.tick);
       sides.add(Math.sign(a.x));groups.add(a.group);
-      if(a.group==='monster')assert.ok(v.dark(w));
+      if(a.group==='monster'||a.kind==='Deer'||a.kind==='Boar')assert.ok(v.dark(w));
       if(a.raid)raiders.add(Math.sign(a.x));
       if(a.born)young=true;
     }
@@ -504,6 +508,7 @@ test('a storm and reload preserve partial work above the normal repair threshold
 
 test('lightning hits the roof, occupants evacuate, fetch water and repair the fire damage',()=>{
   const w=cottageWeather(28,'Storm'),h=w.houses[0];
+  w.seed=weatherSeeds.roofStrike;
   run(w,60);
   assert.equal(w.lightning,w.tick);
   assert.equal(w.strikeX,h.x-14);
@@ -538,6 +543,7 @@ test('lightning hits the roof, occupants evacuate, fetch water and repair the fi
 
 function unattended(weather){
   const w=cottageWeather(1,weather);
+  w.seed=weatherSeeds.embers;
   w.actors=[];w.trees=[];w.forecast=1000;w.nextGust=500;w.food=0;
   w.houses[0].fire=60;
   return w;
@@ -575,6 +581,7 @@ test('wind can carry embers directly between the central cottages',()=>{
 
 test('embers survive a save, spread via a tree, and leave a stump that regrows',()=>{
   const w=cottageWeather(1,'Clear');
+  w.seed=weatherSeeds.embers;
   w.actors=[];w.forecast=1000;w.food=0;
   w.trees=w.trees.filter(t=>t.x===-229);
   const tree=w.trees[0],near=w.houses[2],far=w.houses[5];

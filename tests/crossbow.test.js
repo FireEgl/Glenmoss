@@ -2,11 +2,12 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {creature}=require('../src/core');
 const makeMonster=require('./monster');
 function scene(kind,x){
   const w=v.create(42);
   const guard=w.actors.find(a=>a.role==='Ranger');
-  const target=v.monsters.includes(kind)?makeMonster(w,kind):w.actors.find(a=>a.kind===kind);
+  const target=v.monsters.includes(kind)?makeMonster(w,kind):creature(w,kind,x);
   w.actors=[guard,target];
   guard.x=0;
   target.x=target.home=target.goal=x;
@@ -259,6 +260,7 @@ test('bolts travel within one pixel of a direct shot, including uphill and at fl
 });
 
 function bystander(w,kind,x){
+  if(v.animals.includes(kind))return Object.assign(creature(w,kind,x),{wait:30});
   const a=v.monsters.includes(kind)?makeMonster(w,kind):v.create(42).actors.find(p=>p.kind===kind);
   Object.assign(a,{x,home:x,goal:x,wait:30,id:w.next++});
   w.actors.push(a);

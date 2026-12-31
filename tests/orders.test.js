@@ -292,6 +292,25 @@ test('untargeted guards track winter game, collect it and finish only on deliver
   }
 });
 
+test('a winter guard returns to patrol if the hunted deer leaves, without earning meat or a kill',()=>{
+  const {w,a}=village();
+  a.x=355;w.realSeason='Winter';
+  const deer=creature(w,'Deer',550);
+  deer.travel=sim.entry;
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  assert.equal(a.task.id,deer.id);
+  const watch=observeOrder(w,a);
+  for(let i=0;i<100&&!deer.escaped;i++)sim.tick(w);
+  assert.ok(deer.escaped&&!w.actors.includes(deer));
+  assert.equal(a.task.job,'patrol');
+  assert.equal(watch(),undefined);
+  for(let i=0;i<250&&a.order;i++)sim.tick(w);
+  assert.deepEqual(watch(),{outcome:'completed'});
+  assert.equal(a.delivered.food,0);
+  assert.equal(w.stats.hunts,0);
+  assert.equal(w.stats.losses,0);
+});
+
 test('guards share prey, skip young and domestic animals and patrol when stores are full',()=>{
   const {w,a}=village(),peer=sim.joinVillage(w,'Pine');
   peer.x=a.x;delete peer.travel;

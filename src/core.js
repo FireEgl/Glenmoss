@@ -76,6 +76,7 @@ const GlenmossCore = (() => {
     return {residents,visitors,residentCap:w.visitorsOnly?0:Math.max(0,arrivals.length-visitors)};
   }
   const game=['Rabbit','Deer','Boar'];
+  const nightArrival=kind=>kind==='Deer'||kind==='Boar';
   // With the fields frozen, include both banks. In warmer seasons allow
   // a little extra distance to finish a hunt already under way.
   const huntingLimit=(w,tracking=false)=>season(w)==='Winter'?edge:tracking?336:310;
@@ -168,7 +169,7 @@ const GlenmossCore = (() => {
     time,day,dawn,nightfall,dark,nightHours,extended,daylightLeft,wet,seasons,season,
     farmPlots,appleCount,readyOrchard,clearApples,pick,rand,nearest,ground,stamp,effect,
     roles,arrivals,standing,safeHome,cottagePercent,cottagePressure,population,game,
-    huntingLimit,species,animals,monsters,sites,fruitTrees,treeHeight,appleX,windfallX,
+    huntingLimit,nightArrival,species,animals,monsters,sites,fruitTrees,treeHeight,appleX,windfallX,
     newNests,creature,settler,enter,pitX,mining,tunnelNames,villagerRunSpeed,walk,pursue,hostile,monsterById,
     crossbowRange,boltSpeed,nearestHome,exhausted,exposed,scorched,leaveBed,needsFood,
     ripeCones,harvestGrowth,growing,guardRecovery,timberLoad,sleepReserve,

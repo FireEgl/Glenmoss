@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const makeMonster=require('./monster');
+const {weatherSeeds}=require('./scenarios');
 
 function siege(health=100,count=1){
   const w=v.create(42),house=w.houses[0],raider=makeMonster(w);
@@ -112,6 +113,7 @@ test('a tornado and lightning can destroy an unsafe cottage without igniting it'
   for(const [cause,seed,ticks] of [['tornado',20,108],['lightning',28,60]]){
     const w=v.create(seed),h=w.houses[0];
     w.weather='Storm';w.nextAttack=10000;
+    if(cause==='lightning')w.seed=weatherSeeds.roofStrike;
     if(cause==='tornado'){
       w.tornado={id:w.next++,start:0,dir:1,duration:216,peak:85};
       w.nextRoofStrike=1000;

@@ -220,7 +220,7 @@ test('a visiting worker walks in from a bank, finishes a cottage, and leaves the
   w.forecast=2000;v.setTimeLock(w,true);
   const a=v.joinVillage(w,'Aurora');
   assert.equal(Math.abs(a.x),v.entry);
-  assert.equal(a.action,'Arriving from the west');
+  assert.equal(a.action,a.x<0?'Arriving from the west':'Arriving from the east');
   assert.ok(v.selectDuty(w,a,'build'));
   assert.equal(a.task.id,w.houses[1].id);
   for(let i=0;i<1200&&!a.story.homes;i++)v.tick(w);
@@ -1306,6 +1306,7 @@ test('a resident and an equally old visitor follow the same nest claim, pickup a
 
 test('previewing the next patrol is read-only and matches the leg taken after entry',()=>{
   const w=v.create(11);
+  w.nextHunt=1e6;
   v.setTimeLock(w,true);
   const a=v.joinVillage(w,'Nova');
   for(let i=0;i<3;i++){

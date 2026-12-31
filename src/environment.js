@@ -5,7 +5,7 @@ const GlenmossEnvironment = (() => {
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {hour,edge,clamp,daySeconds,secondsPerTick,cycleSeconds,clockSeconds,day,dark,nightHours,
     extended,daylightLeft,wet,seasons,season,clearApples,pick,rand,nearest,effect,
-    safeHome,cottagePressure,population,game,species,animals,monsters,settler,enter,
+    safeHome,cottagePressure,population,game,nightArrival,species,animals,monsters,settler,enter,
     walk,scorched,dayTicks}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,rollDay,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {monsterPressure,wickTick,lanterns,burnWicks}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
@@ -326,11 +326,13 @@ const GlenmossEnvironment = (() => {
         else w.food-=4;
       }
       const roamLimit=Math.ceil(capacity*(species['Moss blob'][3]+species.Sporeling[3]));
-      for(const k of dark(w)?[...animals,...monsters.slice(0,2)]:animals){
+      const night=dark(w);
+      for(const k of night?[...animals,...monsters.slice(0,2)]:animals){
+        if(!night&&nightArrival(k))continue;
         const roaming=monsters.includes(k);
         if(roaming&&w.actors.filter(a=>a.group==='monster'&&!a.raid&&!a.dead).length>=roamLimit)continue;
         // Leave daylight for the osprey to cross both banks.
-        if(k==='Trout'&&(dark(w)||daylightLeft(w)<4.5*hour))continue;
+        if(k==='Trout'&&(night||daylightLeft(w)<4.5*hour))continue;
         const count=w.actors.filter(a=>a.kind===k).length;
         const chance=roaming?.25*pressure*(long?nightHours/24:1):game.includes(k)?.38:.25;
         if(count<species[k][3]&&rand(w)<chance){

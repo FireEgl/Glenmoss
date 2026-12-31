@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {addNightGame}=require('./scenarios');
 const advance=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
 const unlit=w=>v.lanterns(w).filter(l=>!l.lit).map(l=>l.id);
@@ -30,6 +31,7 @@ test('lit wicks cut both raid and roaming arrival rolls even with all six homes 
     for(let i=0;i<127;i++){
       for(const raid of [false,true]){
         const w=v.create(i);
+        addNightGame(w);
         for(const h of w.houses)h.build=10;
         v.restore(w);
         v.lanterns(w).forEach((l,j)=>{l.lit=j<lit;l.burnAt=1800});

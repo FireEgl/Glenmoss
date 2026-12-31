@@ -1,7 +1,7 @@
 /* Animal behavior, roosts and quiet places shared with villagers. */
 const GlenmossWildlife = (() => {
   const {hour,edge,entry,clamp,time,day,dawn,dark,wet,season,rand,nearest,ground,effect,safeHome,
-    species,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+    species,nightArrival,windfallX,pitX,walk,pursue,hostile,scorched,leaveBed,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {step}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {log}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {suitableSite,checkFieldwork,releaseTask,standby}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
@@ -9,11 +9,25 @@ const GlenmossWildlife = (() => {
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
 
   const frogBank=(a,x)=>a.home<12?clamp(x,-44,-16):clamp(x,50,72);
+  const canLeave=a=>a.group==='animal'&&a.kind!=='Hen'&&a.kind!=='Sheep'&&a.kind!=='Trout';
+  const leaving=a=>Math.abs(a.travel)===entry;
+  // The same offscreen point ends a quiet departure or a sprint to safety.
+  function followRoute(w,a,x,pace,stop=0){
+    const arrived=walk(w,a,x,pace,stop,entry);
+    if(Math.abs(x)===entry&&a.x===x&&canLeave(a))a.escaped=true;
+    return arrived;
+  }
   function wander(w,a,v,range,label){
     if(a.wait>0){a.move=false;return}
     a.action=label;
     if(walk(w,a,a.goal,v)){
-      a.goal=clamp(a.home+(rand(w)*2-1)*range,-edge,edge);
+      const goal=a.home+(rand(w)*2-1)*range;
+      // Roll only when choosing a new path. Young animals can still flee.
+      if(canLeave(a)&&(Math.abs(goal)>edge||!a.born&&rand(w)<.02)){
+        a.travel=(Math.sign(a.x)||a.dir)*entry;
+        return;
+      }
+      a.goal=clamp(goal,-edge,edge);
       a.wait=rand(w)*2;
       if(a.kind==='Frog')a.goal=frogBank(a,a.goal);
       if (a.kind==='Trout') a.goal=clamp(a.goal,-9,41);
@@ -131,7 +145,8 @@ const GlenmossWildlife = (() => {
   function escapeTarget(a,foe){
     const distance=foe.group==='person'?shy[a.kind]*2:sprint[a.kind];
     let dir=Math.sign(a.x-foe.x)||foe.dir||1;
-    // If boxed in at the boundary, make one break toward open country.
+    if(canLeave(a)&&edge-dir*a.x<=distance)return dir*entry;
+    // Livestock and fish turn back if boxed in at the boundary.
     if(edge-dir*a.x<Math.min(60,distance*.55))dir=-dir;
     const x=clamp(a.x+dir*distance,-edge,edge);
     if(a.kind==='Frog'&&a.travel===undefined)return frogBank(a,x);
@@ -156,7 +171,9 @@ const GlenmossWildlife = (() => {
     else if(a.kind==='Bluebird')a.alt=102;
     else if(a.group==='monster')a.alt+=clamp(fly-a.alt,-5,5);
     else a.alt=fly?fly+12:0;
-    if(walk(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)),0,entry)&&threat!=='tornado'){
+    const arrived=followRoute(w,a,a.flight.x,Math.max(17,v*(a.kind==='Fox'?2.5:2.3)));
+    if(a.escaped)delete a.flight;
+    else if(arrived&&threat!=='tornado'){
       delete a.flight;
       a.goal=a.x;
       // Catch breath before foraging. At night seek cover immediately.
@@ -279,7 +296,10 @@ const GlenmossWildlife = (() => {
     }
     const wind=w.tornado&&approachingTornado(w,a.x,150,0);
     if(!wind){
-      if(a.flight?.kind==='tornado'){delete a.flight;a.goal=a.home}
+      if(a.flight?.kind==='tornado'){
+        if(canLeave(a)&&Math.abs(a.x)>edge)a.travel=Math.sign(a.x)*entry;
+        delete a.flight;a.goal=a.home;
+      }
       return false;
     }
     if(k==='Trout'){
@@ -301,7 +321,10 @@ const GlenmossWildlife = (() => {
     const night=dark(w);
     const shelter=(night&&k!=='Frog')||((wet(w)||season(w)==='Winter'&&k==='Butterfly')&&
       ['Bluebird','Bee','Butterfly','Hen','Sheep','Squirrel'].includes(k));
-    if(a.bed&&(!shelter||!night&&a.travel!==undefined))leaveBed(a);
+    // Other arrivals can camp overnight. Deer and boar finish walking in
+    // before bedding down, and departing animals keep going after dark.
+    const restHere=shelter&&(a.travel===undefined||night&&!nightArrival(k)&&!leaving(a)&&Math.abs(a.x)<=edge);
+    if(a.bed&&!restHere)leaveBed(a);
     if(k==='Frog'&&!night&&a.nextCall!==undefined){
       delete a.nextCall;delete a.croak;
       a.wait=0;a.goal=a.home;
@@ -334,16 +357,18 @@ const GlenmossWildlife = (() => {
       delete a.nesting;
     }
     if(a.flight||foe)return flee(w,a,foe,v,fly);
-    // Migrants reach the visible valley, then bed down before finishing
-    // their journey in the morning. Never interrupt an osprey's flight.
-    if(shelter&&(a.travel===undefined||night&&Math.abs(a.x)<=edge)&&settle(w,a,v,fly))return;
+    if(restHere&&settle(w,a,v,fly))return;
     if(a.travel!==undefined){
+      // A dawn or clock change can catch a late arrival still outside.
+      if(!night&&nightArrival(k)&&Math.abs(a.x)>edge)a.travel=Math.sign(a.x)*entry;
+      const outbound=leaving(a);
       a.alt=fly;
-      a.action=fly?'Flying into the valley':'Entering the valley';
-      if(!walk(w,a,a.travel,Math.max(16,v*1.6),3))return;
+      a.action=outbound?'Leaving the valley':fly?'Flying into the valley':'Entering the valley';
+      if(!followRoute(w,a,a.travel,Math.max(16,v*1.6),outbound?0:3)||outbound)return;
       delete a.travel;
+      if(shelter)return;
     }
-    if(Math.abs(a.x)>595){a.action='Returning home';walk(w,a,clamp(a.home,-520,520),v*1.9);return}
+    if(Math.abs(a.x)>595&&!canLeave(a)){a.action='Returning home';walk(w,a,clamp(a.home,-520,520),v*1.9);return}
     if(k==='Frog'&&a.cd<=0){
       const insect=nearest(w.actors,a.x,b=>['Bee','Butterfly'].includes(b.kind)&&!b.hidden&&(!night||!b.bed)&&!b.dead&&b.alt<=16,8);
       if(insect){

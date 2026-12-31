@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {addNightGame}=require('./scenarios');
 const makeMonster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
 const reload=w=>v.restore(JSON.parse(JSON.stringify(w)));
@@ -154,6 +155,7 @@ test('roaming monsters use reduced odds and a smaller population limit until all
     for(let i=0;i<127;i++){
       const w=v.create(i);
       w.tick=1099;w.nextAttack=w.forecast=10000;w.food=0;
+      addNightGame(w);
       w.actors=w.actors.filter(a=>a.group==='animal');
       w.houses.forEach((h,j)=>h.build=j<homes?10:0);
       v.restore(w);for(const l of v.lanterns(w))l.lit=false;

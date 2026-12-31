@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
 const {weatherTick,forecast,changeWeather}=require('../src/weather');
+const {weatherSeeds}=require('./scenarios');
 const monster=require('./monster');
 
 test('the previous forecast crossfades for seven seconds across a save, independently of the sky clock',()=>{
@@ -95,7 +96,7 @@ test('the forecast rolls real hailstorms, blizzards and tornadoes entering from 
 });
 
 test('the first warning gives both banks ten seconds to reach a door, including across a reload',()=>{
-  for(const [seed,dir,site] of [[21,1,4],[39,-1,5]]){
+  for(const [seed,dir,site] of [[weatherSeeds.eastbound,1,4],[weatherSeeds.westbound,-1,5]]){
     const w=valley(a=>a.role==='Ranger'),ranger=w.actors[0],h=w.houses[site];
     const visitor=v.joinVillage(w,'Brook');
     delete visitor.travel;
@@ -103,7 +104,7 @@ test('the first warning gives both banks ten seconds to reach a door, including 
     h.build=10;
     ranger.x=h.x+dir*160;
     visitor.x=-dir*v.edge;
-    w.speed=5;w.tick=9;w.forecast=10;w.seed=v.create(seed).seed;
+    w.speed=5;w.tick=9;w.forecast=10;w.seed=seed;
     v.tick(w);
     const planned={...w.tornadoWarning};
     assert.equal(planned.dir,dir);
@@ -171,6 +172,7 @@ test('lightning leaves wet trees and saplings alone even without an eligible roo
 
 test('winter cancels a pending tornado without announcing a funnel or a lift',()=>{
   const w=v.create(21);
+  w.seed=weatherSeeds.eastbound;
   forecast(w);
   assert.ok(w.tornadoWarning);
   v.setSeasonMode(w,'north',new Date(2026,0,1));
@@ -366,8 +368,18 @@ test('a bluebird leaves its roost and can escape past the valley edge without do
     assert.ok(!bird.bed&&!bird.resting&&bird.move&&bird.x*dir>v.edge);
     run(w,w.tornado.duration-w.tick);
     assert.ok(!w.tornado&&!bird.flight&&bird.life===3);
-    assert.equal(bird.dir,-dir);
+    assert.equal(bird.dir,dir);
+    assert.ok(bird.escaped&&!w.actors.includes(bird));
   }
+});
+
+test('an animal already past the edge finishes leaving when the wind stops',()=>{
+  const w=valley(a=>a.kind==='Bluebird'),bird=w.actors[0];
+  Object.assign(bird,{x:630,flight:{kind:'tornado',x:v.entry}});
+  run(w,1);
+  assert.ok(bird.x>630&&!bird.flight);
+  run(w,30);
+  assert.ok(bird.escaped&&!w.actors.includes(bird));
 });
 
 test('approaching wind interrupts nesting and sends trout deeper into the stream',()=>{

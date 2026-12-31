@@ -257,7 +257,7 @@ For a quieter valley, turn **Waterfall** and **Weather** down to zero. Wildlife 
 
 ### Village life
 
-The valley starts with three villagers. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and up to twenty animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
+The valley starts with three villagers and 17 animals from ten species. Pip harvests and replants wheat, Rowan builds the second cottage, and Ash hunts game with a crossbow. Watch them carry baskets, timber or meat back to shelter. Those supplies enter the village stores on delivery. The population can grow to six people and 20 animals across twelve species. Fireflies gather around the stream and hedges on dry nights outside winter.
 
 **Journal → Village** shows the number of cottages and the village’s food, timber, iron and wheat stores. Select **Hen nests** to find the fullest nest.
 
@@ -383,7 +383,9 @@ At dawn, residents take turns being the first one out. When everyone is ready to
 
 At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Disabling lightning flashes hides the bolt and flash while keeping storm damage active.
 
-Animals killed by hunters or predators are replaced by migrants, including juveniles.
+Wild animals can wander out of either end of the valley or run off the map to escape danger. You can watch the whole trip in the full-valley view. Hens and sheep stay local, and trout stay in the stream. New arrivals, including juveniles, can fill vacancies after an animal leaves or dies.
+
+Deer and boar only enter at night, between **6:36 p.m. and 5:36 a.m.** on the valley clock. They walk in before settling down to sleep. If dawn catches them outside, they turn back. Animals already inside can stay and forage in daylight. A new valley locked to daytime will have rabbits to hunt, but no deer or boar until it gets dark.
 
 The founding villagers and local wildlife are already in the valley when you first open it. All monsters, new settlers and incoming wildlife enter from beyond the west or east edge, even in the whole-valley view. Watch for ospreys carrying trout over the stream. A fish that slips free can join the local population.
 

@@ -15,6 +15,7 @@ const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js'
 const {endpoint}=require('../mcp/http');
 const v=require('../src/world');
 const {creature}=require('../src/core');
+const {weatherSeeds}=require('./scenarios');
 const {visitorScore}=require('../src/frames');
 const {yearTicks,hungerAfter}=require('../src/work');
 const monster=require('./monster');
@@ -378,6 +379,8 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.equal(asleep.villager.secondsUntilExhaustion,480);
   assert.deepEqual(asleep.villager.completedCycles,{sleep:1});
   assert.equal(asleep.villager.delivered,undefined);
+  // Keep wandering monsters from interrupting the trip back to the field.
+  w.actors=w.actors.filter(a=>a.group!=='monster');
   const awake=await call('select_duty',{wait:false,duty:'harvest'});
   for(let i=0;i<awake.assignment.estimatedSeconds/v.step&&!p.cargo;i++)v.tick(w);
   assert.equal(p.task.job,'deliver');
@@ -387,7 +390,8 @@ test('an MCP visitor keeps sleeping at full rest until explicitly sent back to h
   assert.equal(list.duties.find(d=>d.id==='guard').state,'waiting');
   const queued=await call('select_duty',{wait:false,duty:'guard'});
   assert.equal(queued.assignment.state,'waiting');
-  for(let i=0;i<100&&p.cargo;i++)v.tick(w);
+  const delivery=list.duties.find(d=>d.id==='harvest');
+  for(let i=0;i<delivery.estimatedSeconds/v.step&&p.cargo;i++)v.tick(w);
   const delivered=await call('get_resources');
   assert.equal(delivered.villager.duty,'guard');
   assert.equal(delivered.villager.idle,false);
@@ -2070,7 +2074,7 @@ test('friendly fire interrupts a patrol with the shooter’s name and wounded vi
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Vale');
   const village=v.create(42);
-  const ranger=village.actors.find(p=>p.role==='Ranger'),deer=village.actors.find(p=>p.kind==='Deer');
+  const ranger=village.actors.find(p=>p.role==='Ranger'),deer=creature(village,'Deer',120);
   Object.assign(ranger,{id:w.next++,x:0});
   Object.assign(deer,{id:w.next++,x:120,home:120,goal:120,wait:20});
   w.actors=[ranger,deer];
@@ -3278,7 +3282,7 @@ test('a warning interrupts outdoor work ten seconds early and even a late visito
   const messages=collectNotices(client);
   const pending=call('select_duty',{duty:'guard'});
   await until(()=>a.order?.clientWaiting);
-  w.tick=9;w.forecast=10;w.nextRoofStrike=w.nextFire=1000;w.seed=v.create(21).seed;
+  w.tick=9;w.forecast=10;w.nextRoofStrike=w.nextFire=1000;w.seed=weatherSeeds.eastbound;
   run(1);
   const result=await pending;
   assert.equal(result.outcome,'interrupted');
@@ -3328,7 +3332,7 @@ test('an underground visitor gets advance notice and an all-clear if the warning
   await until(()=>a.order?.clientWaiting);
   run(9);
   assert.ok(a.depth>0);
-  w.forecast=10;w.seed=v.create(39).seed;
+  w.forecast=10;w.seed=weatherSeeds.westbound;
   run(1);
   const warned=await digging;
   assert.equal(warned.outcome,'in_progress');

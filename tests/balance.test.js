@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
 const {yearTicks}=require('../src/work');
+const {creature}=require('../src/core');
 const duties=require('../mcp/duties');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
@@ -167,7 +168,7 @@ test('a fleeing group fans out at either bank without teleporting or changing sl
 });
 
 test('a retreating boar does not make the hunter stutter at the edge of range',()=>{
-  const w=v.create(8),r=w.actors[2],prey=w.actors.find(p=>p.kind==='Boar');
+  const w=v.create(8),r=w.actors[2],prey=creature(w,'Boar',149);
   w.actors=[r,prey];r.x=0;r.hunger=0;w.food=12;
   let changes=0,last,fired=false,moved=false;
   for(let i=0;i<54;i++){

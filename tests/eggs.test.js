@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {creature}=require('../src/core');
 const backup=require('../src/backup');
 
 function yard(){
@@ -21,7 +22,7 @@ function advance(w,ticks){
 const eggs=w=>v.resources(w).eggsInNests;
 
 function raid(kind){
-  const w=v.create(1),nest=w.nests[0],a=w.actors.find(p=>p.kind===kind);
+  const w=v.create(5),nest=w.nests[0],a=creature(w,kind,nest.x-25);
   w.actors=[a];w.forecast=w.nextAttack=1e6;
   v.setTimeLock(w,true);
   a.home=a.x=nest.x-25;a.wait=a.cd=0;
@@ -112,8 +113,7 @@ test('losing the final apple to a squirrel releases the picker without crediting
 
 test('two hungry animals reaching the same last egg cause only one theft',()=>{
   const {w,nest,a}=raid('Squirrel');
-  const boar=v.create(1).actors.find(p=>p.kind==='Boar');
-  w.actors.push(boar);
+  const boar=creature(w,'Boar',nest.x);
   nest.eggs=1;
   a.x=boar.x=nest.x;boar.wait=boar.cd=0;
   advance(w,1);
