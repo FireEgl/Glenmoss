@@ -94,46 +94,8 @@ const Paint=(()=>{
     const image=cache[key]||get(key,Math.max(...rows.map(r=>r.length)),rows.length,()=>sprite(rows,colors));
     blit(image,x,y);
   }
-  function cloud(k){
-    return get('cloud'+k,164,70,()=>{
-      seed=1234+k*788;
-      const balls=[],x=int(56,107),h=int(13,26);
-      for(let j=0;j<10;j++){
-        const a=int(26,140);
-        balls.push([a,56-int(2,6),int(11,22),int(6,12)]);
-      }
-      balls.push([x-24,43,23,h*.7],[x+21,41,20,h*.78],[x,55-h,1.18*h,h]);
-      for(let j=0;j<16;j++){
-        const a=one(balls.slice(10,13));let dx=int(-16,16);
-        balls.push([a[0]+dx,a[1]+int(-9,12),int(7,16),int(6,13)]);
-      }
-      const shade=['#8297aa','#a8bdc2','#d7d9d2','#e4e5d5'];
-      for(let c=0;c<4;c++)for(let [a,b,r,s] of balls)oval(a-c*1.8,b-c*1.8,r-c*1.3,s*.93-c*.8,shade[c]);
-      for(let j=0;j<16;j++){
-        const a=int(20,140), b=int(50,58);
-        oval(a,b,int(7,20),int(2,6),one(shade.slice(1)));
-      }
-      for(let i=0;i<22;i++)rect(int(4,125),int(58,68),int(4,33),1,one(shade));
-    });
-  }
-  function clouds(cam,t,W,H,light){
-    ctx.save();ctx.globalAlpha=.16+.81*light;
-    for(let i=0;i<6;i++){
-      const span=942;
-      const x=(i*157+span*2+t*.76%span-cam*.22+85)%span-475-(i===1?26:0);
-      const scale=[.83,.68,.45,1.03,.46,.81][i];
-      const y=[.16,.014,.105,.013,.26,.12][i];
-      // Repeat beyond the camera edges so the wrap is invisible at Fit.
-      for(let u=W*.5+x-span;u<W;u+=span)if(u>-170)
-        ctx.drawImage(cloud(i),u,R(H*y),R(164*scale),R(70*scale));
-    }
-    seed=7782;ctx.fillStyle='#ffffff75';
-    for(let i=0;i<46;i++){
-      const x=(int(0,999)+t*.46%1000-cam*.19+2000)%1000-500+W*.5;
-      ctx.fillRect(x,int(R(H*.33),R(H*.56)),int(4,32),1);
-    }
-    ctx.restore();
-  }
+  const clouds=drawClouds(nextSeed);
+
   // Keep every other glint from the original lake. The quieter surface
   // lets the spray read clearly without moving the remaining reflections.
   function lakeGlints(){
@@ -271,8 +233,8 @@ const Paint=(()=>{
     ctx.globalAlpha=1;
     if(moon&&daylight<.45)meteor(w,t,W,H);
     const drift=w.windTravel+(t-w.tick*Glenmoss.step)*air.wind;
-    clouds(cam,drift/.32,W,H,daylight);
     if(air.severe)overcast(-drift,W,H,cam,air.severe*(.46+.54*daylight));
+    clouds(ctx,w.weather,air,cam,drift/.32,W,H,daylight,dusk);
     ctx.restore();
     // Snow clouds shade the sky only. Leave the village and its lamps clear.
     if(air.snow&&daylight){

@@ -17,6 +17,8 @@ function canvas(){
     translate(x,y){this.tx+=x;this.ty+=y},
     scale(){},rotate(angle){rotations.push(angle)},setTransform(){},clearRect(){},
     getTransform:()=>({a:1}),createLinearGradient:gradient,
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData({data}){this.pixels=data},
     createRadialGradient(...args){
       // Browsers throw on non-finite coordinates or negative radii.
       assert.ok(args.every(Number.isFinite)&&args[2]>=0&&args[5]>=0);
@@ -35,7 +37,7 @@ function canvas(){
   };
   return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
-const source=['monsters','highlands','waterfall','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
+const source=['monsters','highlands','waterfall','clouds','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
 function render(w,t=1){
   const screen=canvas();
@@ -433,6 +435,39 @@ test('the windmill turns a single cached rotor and snow redraws only when its de
   assert.equal(fills(rotor),angle);
 });
 
+const cloudLayers=screen=>screen.layers.filter(l=>l.image.getContext().pixels);
+
+test('clouds follow the forecast blend and reuse one bank across wet weather',()=>{
+  const w=Glenmoss.create(13);
+  Glenmoss.setTimeLock(w,true);w.timeLock.seconds=12*3600;
+  function sky(weather,from=weather,elapsed=70){
+    Object.assign(w,{weather,previousWeather:{weather:from,windDir:1},changed:100,tick:100+elapsed});
+    return cloudLayers(render(w,w.tick*Glenmoss.step));
+  }
+  const clear=sky('Clear'),wind=sky('Wind'),mist=sky('Mist'),rain=sky('Rain');
+  // At midday the wet bank has a second, darker tint over the same shapes.
+  assert.ok(clear.length&&wind.length&&mist.length);
+  assert.equal(rain.length,2*mist.length);
+  for(const [i,l] of mist.entries())assert.equal(rain[i*2].image,l.image);
+  const images=new Set([...clear,...wind,...mist].map(l=>l.image));
+  assert.equal(images.size,clear.length+wind.length+mist.length);
+  for(const image of images)assert.ok(image.getContext().pixels.some((v,i)=>i%4===3&&v>0));
+  function same(layers,expected,weight=1){
+    assert.equal(layers.length,expected.length);
+    for(const [i,l] of layers.entries()){
+      assert.equal(l.image,expected[i].image);
+      assert.equal(l.alpha,expected[i].alpha*weight);
+      assert.equal(l.left,expected[i].left);
+    }
+  }
+  same(sky('Wind','Clear',0),clear);
+  same(sky('Wind','Clear',35),[...clear,...wind],.5);
+  same(sky('Wind','Clear',70),wind);
+  same(sky('Snow','Rain',35),rain);
+  same(sky('Storm'),rain);
+  same(sky('Clear','Storm',70),clear);
+});
+
 test('clouds, solar position and blades change between ticks and the sky lock holds the sun',()=>{
   const w=Glenmoss.create(13);
   w.tick=10;w.actors=[];
@@ -440,7 +475,7 @@ test('clouds, solar position and blades change between ticks and the sky lock ho
     const screen=canvas();
     paint.render(screen,w,t,0);
     const x=width=>screen.layers.find(l=>l.image.width===width).args[0];
-    return {sun:x(128),cloud:x(164),angle:screen.rotations[0]};
+    return {sun:x(128),cloud:cloudLayers(screen)[0].left,angle:screen.rotations[0]};
   }
   const start=sample(1),next=sample(1.016);
   for(const key of ['sun','cloud']){
@@ -449,6 +484,9 @@ test('clouds, solar position and blades change between ticks and the sky lock ho
   assert.ok(next.angle<start.angle&&start.angle-next.angle<.1);
   Glenmoss.setTimeLock(w,true);
   assert.equal(sample(1.05).sun,start.sun);
+  assert.ok(sample(1.05).cloud>next.cloud);
+  w.windDir=-1;
+  assert.ok(sample(1.05).cloud<start.cloud);
   assert.ok(sample(1.05).angle<next.angle);
 });
 
