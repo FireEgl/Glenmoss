@@ -255,6 +255,13 @@
     cell.dataset.trend=trend;
     cell.setAttribute('aria-label',trend?text+', '+trend:text);
   }
+  function showMealMeter(cell,a){
+    if(cell.mealAverage===a.mealHungerAvg&&cell.title)return;
+    cell.mealAverage=a.mealHungerAvg;
+    const {average,text}=GlenmossFrames.mealMeter(a);
+    cell.style.setProperty('--average',average+'%');
+    cell.title=text;
+  }
   function showVisitTime(cell,minutes,seconds){
     const disconnected=seconds!==undefined;
     const text=disconnected?seconds+'s':minutes+'m';
@@ -291,6 +298,7 @@
       cells[2].classList.toggle('urgent',health<=3);
       cells[3].classList.toggle('urgent',hunger>=80);
       cells[4].classList.toggle('urgent',exhaustion>=80);
+      showMealMeter(cells[3],a);
       showEfficiency(cells[5],efficiency,trend);
       showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
@@ -1169,6 +1177,7 @@
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+GlenmossFrames.restPercent(p)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
+        if(p.agent)detail.append('\n'+GlenmossFrames.mealMeter(p).text);
         if(p.speech)detail.append('\n',captionLine('speech',' “'+p.speech+'”','Says'));
         return detail;
       };

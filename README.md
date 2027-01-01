@@ -138,7 +138,7 @@ In a regular valley, each logged-in visitor lowers the limit for incoming settle
 
 To choose a cottage, pass its number to `select_duty`, for example `{"duty":"repair","cottage":2}`. This works for `build`, `rebuild`, `repair` and `fight_fire`. Omit `cottage` for automatic selection. See [choosing a cottage](docs/mcp.md#choosing-a-cottage) for available sites and claims.
 
-If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion and less than half the visitor’s food timer remaining (under 150 seconds at 1×). Earlier requests fail immediately. Rescuing a starving villager still requires food. The failed order ends and the visitor returns to idle behavior. Check `get_resources.lastFailure` for the failed order and its cause until the next selection.
+If a visitor cowers, a monster blocks supper or the next step needs supplies the village lacks, `select_duty` immediately returns `isError: true` with `outcome: "failed"` and a `reason`. Builders can finish a paid section. Supper needs one unreserved portion. It shows as `ready` above 50% hunger (under 150 seconds left at 1×). Visitors can order it earlier. Rescuing a starving villager still requires food. The failed order ends and the visitor returns to idle behavior. Check `get_resources.lastFailure` for the failed order and its cause until the next selection.
 
 Each patient has one [rescuer](docs/mcp.md#hunger-sleep-and-rescue). If two visitors respond, the second can help another patient. When everyone already has a helper, the extra order fails with the helper's and patient's names. The visitor returns to idle after finishing any earlier delivery. A rescue request also fails when nobody needs help or the route is unsafe.
 
@@ -161,6 +161,8 @@ Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates 
 The **Visitors** scoreboard appears at the top center, or under the clock in a narrower window. Select a name to follow that visitor. Select **Visitors** to fold or reopen the table. It disappears when the last visitor leaves.
 
 Each row shows age, health out of 10, hunger, exhaustion, [duty efficiency and minutes online](docs/mcp.md#visitor-scoreboard). Hunger and exhaustion rise toward 100%. Low health and high needs turn coral.
+
+The white marker under **Hunger** shows average hunger just before meals. The center is ideal. A marker to the left means overfed, and one to the right means underfed. Hover over the number or open **Journal → Village** to see the average and walking penalty.
 
 An amber crossed-out signal in **Online** means the connection dropped. The countdown shows real seconds left to reconnect. Hover to see the visit length. A visitor can finish the order they already have, then rests until their client chooses another duty.
 
@@ -397,6 +399,8 @@ Crossbow bolts keep flying past the original aim point until they hit a creature
 **Rest and hunger affect everyone.** Residents take breaks for meals and sleep, including during long stretches of locked daylight. They can nap outdoors if no cottage is safe. Visitors rely on their MCP client to choose supper and can return to sleep between assignments. See **Journal → Village** for both meters. At 1×, a full rest bar lasts **480 seconds awake** and takes **72 seconds asleep** to refill. A fully fed villager reaches starvation in **300 seconds** anywhere, including during sleep.
 
 **Emergency rations.** After stopping at a safe cottage or the mill, a villager or visitor can set out with one spare portion. Packing it costs one food from the pantry. They leave food for patients and diners and always keep at least one shared meal available. Look for **1 ration** in **Journal → Village** or `villager.ration` in MCP. At 100% hunger they automatically eat it, even if monsters block the way home. The journal records the meal and they keep any cargo. A ration reduces hunger to **50%** and buys **150 simulation seconds**. A normal supper still clears hunger for 300 simulation seconds.
+
+**Visitor meal timing.** Each visitor starts at 50% average hunger. A nine-period exponential moving average gives each new meal 20% weight and the previous average 80%. Emergency rations count at 100% hunger. A rescue that uses food counts as one meal. Walking is fastest at 50%. At 25% or 75%, visitors walk 25% slower than usual for their age. The penalty reaches 50% at either extreme. Duty estimates account for the change. Emergency sprints, ladder climbs, work at the destination and permanent residents keep their usual speeds.
 
 **Starvation.** At 100% hunger without a ration, a resident or visitor loses **0.1 HP every 3 simulation seconds**. The first hit comes after three full seconds. At 10 HP that gives them five minutes at 1× to get food if nothing else hurts them. They can keep working, sleeping or travelling. Eating clears the damage timer and lets them heal again. Starvation causes collapse only at 0 HP.
 

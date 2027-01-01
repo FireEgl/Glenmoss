@@ -1,7 +1,7 @@
 /* Plan tasks, arbitrate claims and check orders against the current world. */
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {dutyJobs,exclusive,siteTask,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     game,huntingLimit,crossbowRange,dark,extended,nearbyFoe,
@@ -150,7 +150,6 @@ const GlenmossDuties = (() => {
     // finished elsewhere even while the visitor is on that trip.
     if(id==='rescue')return reviewRescue(w,a,dutyHold(a));
     const rule=catalog[id];
-    if(id==='eat_supper'&&!rule.canOrder(a))return unavailable(a,'Not hungry enough for supper.');
     const sites=rule.depleted?workSites(w,id,a):undefined;
     if(sites&&!sites.length){
       const frost=season(w)==='Winter'&&winterIssue(id);
@@ -229,7 +228,8 @@ const GlenmossDuties = (() => {
     }
     const home=nearestHome(w,a.x);
     if(home)jobs.sleep=sleepTask(home);
-    if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
+    // The hunger threshold is a listing hint. An explicit order can eat early.
+    if((!preview||a.hunger>mealTarget)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);

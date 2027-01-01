@@ -276,6 +276,12 @@ kbd{margin-left:auto;padding:3px 6px;border:1px solid #ffffff44;border-radius:5p
 #scores :is(th,td){border-top:1px solid #d5e3ff1a}
 #scores .visitor{display:grid;grid-template-columns:15px 1fr;align-items:center}
 #scores button{display:block;grid-column:2;overflow:hidden;text-align:left;text-overflow:ellipsis;color:#74f8eb}
+#scores td:nth-child(4){position:relative;padding-bottom:3px;cursor:help}
+#scores td:nth-child(4)::after{
+  content:"";position:absolute;inset:auto 12% 1px;height:3px;border-radius:1px;
+  background:linear-gradient(white,white) var(--average,50%) center/4px 100% no-repeat,
+    linear-gradient(90deg,#ca804d,#759388 38%,#49ccb3 50%,#759388 62%,#ca804d)
+}
 #scores td:nth-child(6){color:var(--gold);font-weight:750}
 #scores [data-trend] svg{width:1em;height:1em;vertical-align:-.13em;stroke-width:3.5;margin-left:2px}
 #scores [data-trend=""] svg{visibility:hidden}
@@ -553,7 +559,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <th scope="col"><button id="toggleScores" aria-expanded="true" aria-controls="scores">Visitors</button></th>
           <th scope="col">Age</th>
           <th scope="col" title="Health out of 10">HP</th>
-          <th scope="col" title="Hunger rises toward 100%">Hunger</th>
+          <th scope="col" title="Current hunger rises toward 100%. The marker shows average hunger before meals. The center is 50%.">Hunger</th>
           <th scope="col" title="Exhaustion rises toward 100%">Exhaustion</th>
           <th scope="col" title="Active duty time divided by time online. The arrow shows whether efficiency is rising or falling.">Efficiency</th>
           <th scope="col" title="Rounded simulation minutes since login. A crossed-out signal shows real seconds left to reconnect.">Online</th>
@@ -652,7 +658,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.80.1</footer>
+    <footer id="version">Glenmoss v1.81.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -786,8 +792,6 @@ const GlenmossCatalog=(()=>{
     },
     eat_supper:{
       job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
-      // Hunger rises from zero as the time left before starvation falls.
-      canOrder:a=>a.hunger>50,
       estimateFor:'one meal from the village pantry'
     }
   };
@@ -841,7 +845,9 @@ const GlenmossMotion=(()=>{
   for(let x=-entry;x<=entry;x++)grades[x+entry]=(height(x+3)-height(x-3))/6;
 
   const walkingPace=age=>1-Math.min(50,Math.max(0,age-30))/100;
-  const personSpeed=(age,rate)=>rate===speed.run?rate:rate*walkingPace(age);
+  const mealTarget=50;
+  const mealPace=(average=mealTarget)=>1-Math.abs(average-mealTarget)/100;
+  const personSpeed=(age,rate,average)=>rate===speed.run?rate:rate*walkingPace(age)*mealPace(average);
   // Stable across saves, jobs and changes of clothing. Don't consume RNG.
   const trait=(id,n)=>(Math.imul(id,n)>>>0)/4294967296;
   const paceFactor=id=>.94+.06*trait(id,0x9e3779b1);
@@ -905,7 +911,7 @@ const GlenmossMotion=(()=>{
     const person=a.group==='person',run=person&&rate===speed.run;
     const surface=!a.depth&&!a.alt&&a.kind!=='Trout'&&!run;
     const ease=person&&surface&&rate<30?company(w,a,dir):1;
-    const pace=person?personSpeed(a.age,rate):rate;
+    const pace=person?personSpeed(a.age,rate,a.mealHungerAvg):rate;
     const stride=advance(a.x,dir,remaining,a.vx||0,pace,run?1:paceFactor(a.id),surface,ease);
     a.dir=dir;
     a.vx=dir*stride;
@@ -923,7 +929,7 @@ const GlenmossMotion=(()=>{
     walk(w,a,prey.x,rate,0);
     return false;
   }
-  return {step,edge,valleyWidth,entry,speed,ground,walkingPace,personSpeed,
+  return {step,edge,valleyWidth,entry,speed,ground,walkingPace,personSpeed,mealTarget,mealPace,
     paceFactor,footLength,finishMove,company,advance,stopAt,walk,pursue};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossMotion;
@@ -934,14 +940,24 @@ if(typeof module!=='undefined')module.exports=GlenmossMotion;
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
   const {dutyJobs,exclusive}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,speed,walkingPace,personSpeed,advance,paceFactor,company}=
+  const {step,speed,walkingPace,personSpeed,mealTarget,mealPace,advance,paceFactor,company}=
     typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
   const restMax=1440,awakeSeconds=480,sleepSeconds=72,mealSeconds=300;
   const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
-  const hungerGain=100/(mealSeconds/step);
+  const hungerGain=100/(mealSeconds/step),rationHunger=50,slowHunger=99;
+  // Nine-meal EMA. Sample before replacing hunger, never on a mere order.
+  const nextMealAverage=(average=mealTarget,hunger)=>average+(hunger-average)*2/(9+1);
+  function eat(a,remaining=0){
+    if(a.agent)a.mealHungerAvg=nextMealAverage(a.mealHungerAvg,a.hunger);
+    a.hunger=remaining;
+  }
+  function mealStats(a){
+    const mealHungerAvg=Math.round((a.mealHungerAvg??mealTarget)*10)/10;
+    return {mealHungerAvg,mealSlowdownPercent:Math.round((1-mealPace(mealHungerAvg))*1000)/10};
+  }
   // Only ordinary rest is available for other work or shown in a meter.
   const unassistedRest=a=>a.bedWalk?.unassisted??a.rest;
   // A third of a hunger point per second and fractional energy use can
@@ -969,7 +985,7 @@ const GlenmossWork=(()=>{
   // A load takes about as long to break free as a round trip underground.
   const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
-  const workSpeed=(rate,hunger)=>rate*(hunger>=99?.81:1);
+  const workSpeed=(rate,hunger)=>rate*(hunger>=slowHunger?.81:1);
   const streamX=style=>16+(style%3-1)*9;
   const douseX=(fire,style)=>fire.x-Math.sign(fire.x)*(fire.size!==undefined?25:35+style%2*6);
   const extractionTicks=mine.firstStrike+(mine.extractionStrikes-1)*mine.strikePeriod;
@@ -994,17 +1010,27 @@ const GlenmossWork=(()=>{
     let age=a.age??visitorAge;
     // Birthdays are processed by nature() once per simulation second.
     let birthday=a.birthday===undefined?Infinity:Math.ceil((a.birthday+(age+1)*yearTicks)/10)*10;
-    let pace=personSpeed(age,rate);
-    const hungry=work?Math.ceil((99-a.hunger-1e-9)/hungerGain)-delay:Infinity;
+    let average=a.mealHungerAvg,pace=personSpeed(age,rate,average);
+    const until=level=>Math.ceil((level-a.hunger-1e-9)/hungerGain);
+    let hungry=work?until(slowHunger)-delay:Infinity;
+    // A carried ration is eaten after movement. It changes the next step
+    // and every later leg, including the trip home after working on site.
+    const ration=a.ration?Math.max(1,until(100))-delay:Infinity;
+    const afterRation=Math.max(1,ration+1);
     while((to-x)*dir>stop+1e-8){
       ticks++;
+      if(ticks===afterRation){
+        if(a.agent)average=nextMealAverage(average,100);
+        if(work)hungry=ration+Math.ceil((slowHunger-rationHunger)/hungerGain);
+        pace=personSpeed(age,rate,average);
+      }
       if(w.tick+delay+ticks>=birthday){
-        pace=personSpeed(++age,rate);
+        pace=personSpeed(++age,rate,average);
         birthday+=yearTicks;
       }
       const left=(to-x)*dir-stop;
       const nearby=ticks<12?ease+(1-ease)*ticks/12:1;
-      vx=dir*advance(x,dir,left,vx,ticks>=hungry?workSpeed(pace,99):pace,personal,surface,nearby);
+      vx=dir*advance(x,dir,left,vx,ticks>=hungry?workSpeed(pace,slowHunger):pace,personal,surface,nearby);
       x+=vx;
     }
     return ticks;
@@ -1032,7 +1058,8 @@ const GlenmossWork=(()=>{
     return ticks+workTicks.deliver;
   }
   return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
-    hungerGain,unassistedRest,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+    hungerGain,unassistedRest,afterAwake,hungerAfter,eat,rationHunger,mealStats,mealTarget,mealPace,
+    speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
     workPause,rebuildRate,rebuiltTicks,constructionTicks,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,travelTicks};
 })();
@@ -1785,7 +1812,7 @@ const GlenmossSurvival = (() => {
   function eatRation(w,a){
     rationTicks.set(a,w.tick);
     // Only consumed at 100% hunger. A ration lasts half as long as supper.
-    a.ration=false;a.hunger=50;
+    a.ration=false;Work.eat(a,Work.rationHunger);
     effect(w,a,'heart',23);
     log(w,a.kind+' ate their last ration to avoid starvation.','heart',a);
     // No second helping if the emergency meal overtook a supper order.
@@ -1800,9 +1827,8 @@ const GlenmossSurvival = (() => {
     a.rest=a.bedWalk.unassisted;
     delete a.bedWalk;
   }
-  // Even a very old walker on a crowded hill makes at least 30% of
-  // normal pace. Skip detailed forecasts while rest is comfortably above it.
-  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*step))*restLoss;
+  // Budget for age, slopes and crowds before applying the meal penalty.
+  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*Work.mealPace(a.mealHungerAvg)*step))*restLoss;
   // Recheck the remaining distance after each step. Store ordinary stamina
   // separately so the walking allowance cannot carry over to another job.
   function enterCottage(w,a,home,pace,toSleep){
@@ -1833,7 +1859,7 @@ const GlenmossSurvival = (() => {
     // sleepers still check their refuge and evacuate a fire or breach.
     if(a.fear&&a.rest<=sleepReserve(a))a.napping=true;
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
-    if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
+    if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;Work.eat(a)}
   }
   // A door behind us is a bad escape route if the funnel will get there
   // first. Use the same sprint and braking distance as the actual walk.
@@ -2060,11 +2086,14 @@ const GlenmossSurvival = (() => {
     delete p.struckBy;
     const cause=p.downCause||'wounds';
     delete p.downCause;
-    p.down=0;p.life=Math.max(p.life,4);p.hunger=Math.min(p.hunger,88);p.starvationTicks=0;
+    p.down=0;p.life=Math.max(p.life,4);p.starvationTicks=0;
     if(w.food&&(cause==='hunger'||mealAvailable(w))){
-      w.food--;p.hunger=Math.min(p.hunger,50);
-      if(mealAvailable(w)){w.food--;p.life=Math.max(p.life,8);p.hunger=Math.min(p.hunger,30)}
-    }
+      // Both portions are part of the same meal.
+      w.food--;
+      const extra=mealAvailable(w);
+      if(extra){w.food--;p.life=Math.max(p.life,8)}
+      Work.eat(p,Math.min(p.hunger,extra?30:50));
+    }else p.hunger=Math.min(p.hunger,88);
     p.rest=Math.max(p.rest,restMax/2);
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;
@@ -3032,7 +3061,7 @@ const GlenmossFamilies = (() => {
     const meal=a.hunger>60&&mealAvailable(w);
     if(meal&&!house){
       a.action='Going to the mill for supper';
-      if(walk(w,a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
+      if(walk(w,a,220,19,3)){w.food--;Work.eat(a);a.action='Eating supper'}
       return;
     }
     if(house&&(a.age<2||dark(w)||wet(w)||meal)){
@@ -4569,7 +4598,7 @@ const GlenmossActions = (() => {
     const duty=rule?.id;
     switch(t.job){
       case 'eat':
-        if(mealAvailable(w)){w.food--;a.hunger=0;effect(w,a,'heart',23);completed(w,a,'eat_supper')}
+        if(mealAvailable(w)){w.food--;Work.eat(a);effect(w,a,'heart',23);completed(w,a,'eat_supper')}
         else interrupt(a,'No food remains available for supper.');
         break;
       case 'fell':
@@ -5029,7 +5058,7 @@ if(typeof module!=='undefined')module.exports=GlenmossEnvironment;
 /* Plan tasks, arbitrate claims and check orders against the current world. */
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {dutyJobs,exclusive,siteTask,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     game,huntingLimit,crossbowRange,dark,extended,nearbyFoe,
@@ -5178,7 +5207,6 @@ const GlenmossDuties = (() => {
     // finished elsewhere even while the visitor is on that trip.
     if(id==='rescue')return reviewRescue(w,a,dutyHold(a));
     const rule=catalog[id];
-    if(id==='eat_supper'&&!rule.canOrder(a))return unavailable(a,'Not hungry enough for supper.');
     const sites=rule.depleted?workSites(w,id,a):undefined;
     if(sites&&!sites.length){
       const frost=season(w)==='Winter'&&winterIssue(id);
@@ -5257,7 +5285,8 @@ const GlenmossDuties = (() => {
     }
     const home=nearestHome(w,a.x);
     if(home)jobs.sleep=sleepTask(home);
-    if(catalog.eat_supper.canOrder(a)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
+    // The hunger threshold is a listing hint. An explicit order can eat early.
+    if((!preview||a.hunger>mealTarget)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);
@@ -5752,7 +5781,7 @@ const Glenmoss = (() => {
     // Set aside the patrol seed before the walk in. Wildlife and weather
     // can advance the world's random stream between an estimate and a job.
     a.route=newRoute(w,a);
-    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,
+    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,mealHungerAvg:Work.mealTarget,
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
     if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
@@ -5825,6 +5854,7 @@ const Glenmoss = (() => {
   }
   function restoreVisitor(a){
     a.dutyTicks??=0;
+    if(!Number.isFinite(a.mealHungerAvg)||a.mealHungerAvg<0||a.mealHungerAvg>100)a.mealHungerAvg=Work.mealTarget;
     if(!a.duty)return;
     // Before 1.60 the actor carried the duty and its bookkeeping in
     // separate fields. An idle visitor also had duty "sleep", but no
@@ -6072,7 +6102,7 @@ if(typeof module!=='undefined')module.exports=Glenmoss;
 // A viewer preference. The final slider stop follows every browser frame.
 const GlenmossFrames=(()=>{
   const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,restMax,unassistedRest,mealStats,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {displayedHealth}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
@@ -6142,6 +6172,12 @@ const GlenmossFrames=(()=>{
     const rest=unassistedRest(a);
     return rest>=restMax?100:Math.min(99,Math.ceil(100*rest/restMax));
   }
+  function mealMeter(a){
+    const {mealHungerAvg:average,mealSlowdownPercent:loss}=mealStats(a);
+    const label=average<mealTarget?'Overfed':average>mealTarget?'Underfed':'Balanced';
+    const pace=loss?'Walks '+loss+'% slower':'No meal penalty';
+    return {average,text:'Avg. hunger before meals '+average+'% · '+label+' · '+pace};
+  }
   // Use the same clock as survivedSeconds. Waiting at a paused world
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
@@ -6188,7 +6224,7 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,interpolate,restPercent,visitorScore,visitorCaption,placeNames};
+  return {rates,pace,interpolate,restPercent,mealMeter,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;
 
@@ -10915,6 +10951,13 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     cell.dataset.trend=trend;
     cell.setAttribute('aria-label',trend?text+', '+trend:text);
   }
+  function showMealMeter(cell,a){
+    if(cell.mealAverage===a.mealHungerAvg&&cell.title)return;
+    cell.mealAverage=a.mealHungerAvg;
+    const {average,text}=GlenmossFrames.mealMeter(a);
+    cell.style.setProperty('--average',average+'%');
+    cell.title=text;
+  }
   function showVisitTime(cell,minutes,seconds){
     const disconnected=seconds!==undefined;
     const text=disconnected?seconds+'s':minutes+'m';
@@ -10951,6 +10994,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       cells[2].classList.toggle('urgent',health<=3);
       cells[3].classList.toggle('urgent',hunger>=80);
       cells[4].classList.toggle('urgent',exhaustion>=80);
+      showMealMeter(cells[3],a);
       showEfficiency(cells[5],efficiency,trend);
       showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
@@ -11829,6 +11873,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
         if(p.conflict)detail.append('\n'+Glenmoss.claimText(p.conflict));
         detail.append('\nRest '+GlenmossFrames.restPercent(p)+'% · Hunger '+Math.floor(p.hunger)+'%'+
           (p.ration?' · 1 ration':''));
+        if(p.agent)detail.append('\n'+GlenmossFrames.mealMeter(p).text);
         if(p.speech)detail.append('\n',captionLine('speech',' “'+p.speech+'”','Says'));
         return detail;
       };

@@ -404,7 +404,7 @@ const GlenmossFamilies = (() => {
     const meal=a.hunger>60&&mealAvailable(w);
     if(meal&&!house){
       a.action='Going to the mill for supper';
-      if(walk(w,a,220,19,3)){w.food--;a.hunger=0;a.action='Eating supper'}
+      if(walk(w,a,220,19,3)){w.food--;Work.eat(a);a.action='Eating supper'}
       return;
     }
     if(house&&(a.age<2||dark(w)||wet(w)||meal)){

@@ -96,7 +96,7 @@ function cycleDescription(w,{id,target,cottage}){
       const lamp=selected(v.lanterns(w));
       return lamp?'Light the '+lamp.name.toLowerCase():'Light one path or porch lantern';
     }
-    case 'eat_supper':return 'Eat one pantry meal. Max '+mealSeconds+'s until starvation at 1×.';
+    case 'eat_supper':return 'Eat one pantry meal. Max '+mealSeconds+'s until starvation at 1×. Ready above 50% hunger. Early orders allowed.';
   }
 }
 

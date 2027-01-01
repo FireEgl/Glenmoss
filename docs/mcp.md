@@ -120,6 +120,7 @@ The Node.js viewer shows each logged-in visitor in login order. Select a name to
 - A green **↑** means efficiency is rising and a red **↓** means it is falling. The arrow follows the latest simulation tick, even when the rounded percentage stays the same. It disappears while paused or when efficiency holds steady at exactly 0% or 100%.
 - Travel to a job, work, combat on guard duty and deliveries count, including work after an early reply. An explicit `auto` break or `sleep` order counts through completion. For ordered sleep, this includes the walk to bed and ends at full rest. Idle reading, automatic trips to bed and automatic sleep earn no duty time. The initial walk into the valley, failed selections, fleeing, hiding and time spent down are also excluded.
 - **HP** is health out of 10. **Hunger** and **Exhaustion** increase toward 100%. Coral marks HP at 3 or below or either need at 80% or above.
+- The marker under **Hunger** shows average hunger before meals, with 50% in the center. Hover over the cell or open **Journal → Village** for the value and its effect on walking.
 
 ### Talking to other visitors
 
@@ -500,7 +501,11 @@ Compare both with `estimatedSeconds` directly. All three already use real second
 
 Allow time for the walk home and interruptions. A queued order underground starts after the trip back to the surface and delivery. A client can interrupt construction to sleep. Work already paid for on a repair or rebuild stays with the cottage.
 
-Residents manage their own meals. Visitors need an explicit `{"duty":"eat_supper"}` order for regular meals. Supper stays listed as `waiting` until less than half the food timer remains. At 1×, exactly 150 seconds is still too early. At 10×, the same cutoff is 15 real seconds. An early order fails immediately with `Not hungry enough for supper.` and consumes no food. It takes a fresh order to eat later.
+Residents manage their own meals. Visitors order regular meals with `{"duty":"eat_supper"}`. With food available, supper shows as `ready` above 50% hunger. At exactly 150 seconds left at 1× or 15 seconds at 10× it still shows as `waiting`. An explicit order can start earlier and costs one unreserved portion when the visitor eats.
+
+**Meal timing.** `villager.mealHungerAvg` starts at 50%. Each meal updates this nine-period exponential moving average with 80% of the previous average and 20% of hunger immediately before eating. A ration counts at 100%. Rescue food counts once even if the helper uses two portions. Selecting or cancelling a duty alone leaves the average unchanged.
+
+`villager.mealSlowdownPercent` is the walking speed lost relative to the visitor’s usual pace at their age. Each percentage point away from 50% costs 1% of that pace, up to 50%. Nine consecutive rations from a fresh start give a 93.3% average and a 43.3% slowdown. Both fields are rounded to one decimal place. Travel estimates include the penalty and account for a carried ration coming due during the trip. Reconnecting to the same visitor keeps their average.
 
 **Emergency food.** A visitor starts with `villager.ration: false`. On departure after a stop at the mill or a safe cottage, they pack one portion if the pantry can spare it. Packing costs one food immediately. It leaves a shared meal and protects food for patients and current diners. Packed food travels separately from `villager.carrying`. Logout or a server restart returns unused visitor rations to storage.
 

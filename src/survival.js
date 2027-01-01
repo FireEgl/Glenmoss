@@ -25,7 +25,7 @@ const GlenmossSurvival = (() => {
   function eatRation(w,a){
     rationTicks.set(a,w.tick);
     // Only consumed at 100% hunger. A ration lasts half as long as supper.
-    a.ration=false;a.hunger=50;
+    a.ration=false;Work.eat(a,Work.rationHunger);
     effect(w,a,'heart',23);
     log(w,a.kind+' ate their last ration to avoid starvation.','heart',a);
     // No second helping if the emergency meal overtook a supper order.
@@ -40,9 +40,8 @@ const GlenmossSurvival = (() => {
     a.rest=a.bedWalk.unassisted;
     delete a.bedWalk;
   }
-  // Even a very old walker on a crowded hill makes at least 30% of
-  // normal pace. Skip detailed forecasts while rest is comfortably above it.
-  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*step))*restLoss;
+  // Budget for age, slopes and crowds before applying the meal penalty.
+  const tripReserve=(a,x,rate)=>(8+Math.abs(x-a.x)/(.30*rate*Work.mealPace(a.mealHungerAvg)*step))*restLoss;
   // Recheck the remaining distance after each step. Store ordinary stamina
   // separately so the walking allowance cannot carry over to another job.
   function enterCottage(w,a,home,pace,toSleep){
@@ -73,7 +72,7 @@ const GlenmossSurvival = (() => {
     // sleepers still check their refuge and evacuate a fire or breach.
     if(a.fear&&a.rest<=sleepReserve(a))a.napping=true;
     a.action=sleepingIndoors(w,a)?'Sleeping':a.fear?'Hiding from the '+a.fear.kind.toLowerCase():'Sheltering';
-    if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;a.hunger=0}
+    if(!a.agent&&a.hunger>55&&mealAvailable(w)){w.food--;Work.eat(a)}
   }
   // A door behind us is a bad escape route if the funnel will get there
   // first. Use the same sprint and braking distance as the actual walk.
@@ -300,11 +299,14 @@ const GlenmossSurvival = (() => {
     delete p.struckBy;
     const cause=p.downCause||'wounds';
     delete p.downCause;
-    p.down=0;p.life=Math.max(p.life,4);p.hunger=Math.min(p.hunger,88);p.starvationTicks=0;
+    p.down=0;p.life=Math.max(p.life,4);p.starvationTicks=0;
     if(w.food&&(cause==='hunger'||mealAvailable(w))){
-      w.food--;p.hunger=Math.min(p.hunger,50);
-      if(mealAvailable(w)){w.food--;p.life=Math.max(p.life,8);p.hunger=Math.min(p.hunger,30)}
-    }
+      // Both portions are part of the same meal.
+      w.food--;
+      const extra=mealAvailable(w);
+      if(extra){w.food--;p.life=Math.max(p.life,8)}
+      Work.eat(p,Math.min(p.hunger,extra?30:50));
+    }else p.hunger=Math.min(p.hunger,88);
     p.rest=Math.max(p.rest,restMax/2);
     p.action='Back on their feet';p.wait=1;
     a.task=null;a.action='Checking on '+p.kind;a.wait=1;

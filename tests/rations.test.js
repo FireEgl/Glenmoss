@@ -37,6 +37,7 @@ for(const visitor of [false,true])test((visitor?'a visitor':'a resident')+' pack
   assert.ok(a.hunger>99.95);
   v.tick(w);
   assert.equal(a.hunger,50);
+  assert.equal(a.mealHungerAvg,visitor?60:undefined);
   assert.equal(w.food,9);
   assert.ok(a.fear&&!a.ration&&!a.down);
   assert.ok(w.events.some(e=>e.person&&e.msg.includes('ration')));
@@ -52,6 +53,20 @@ for(const visitor of [false,true])test((visitor?'a visitor':'a resident')+' pack
   w.actors=[a];
   run(w,30);
   assert.equal(a.life,9.9);
+});
+
+test('food used during rescue counts as one meal even with two portions, and unaided hunger relief does not',()=>{
+  for(const food of [0,1,2]){
+    const {w,a}=homestead(true),helper=v.joinVillage(w,'Pine');
+    Object.assign(a,{down:v.woundTicks,life:0,hunger:100,inside:false});
+    Object.assign(helper,{x:a.x,travel:undefined});
+    w.food=food;
+    assert.ok(v.selectDuty(w,helper,'rescue'));
+    for(let i=0;i<60&&a.down;i++)v.tick(w);
+    assert.equal(a.down,0);
+    assert.equal(a.mealHungerAvg,food?60:50);
+    assert.equal(w.food,0);
+  }
 });
 
 test('the last shared meal and reserved aid cannot be taken as a ration',()=>{
@@ -97,6 +112,49 @@ test('a stored ration survives export, and older worlds start with empty pockets
   assert.equal(saved.food,9);
 });
 
+test('supper averages hunger on the final bite, including early meals, and skips cancelled orders',()=>{
+  const {w,a}=homestead(true);
+  assert.equal(a.mealHungerAvg,50);
+  assert.ok(v.selectDuty(w,a,'eat_supper'));
+  run(w,5);
+  assert.ok(v.selectDuty(w,a,'auto'));
+  assert.equal(a.mealHungerAvg,50);
+  let expected=50;
+  for(const hunger of [10,25,60,80,50,65,70,49,52,100]){
+    a.hunger=hunger-v.workTicks.eat/30;
+    assert.ok(v.selectDuty(w,a,'eat_supper'));
+    run(w,v.workTicks.eat-1);
+    assert.ok(Math.abs(a.mealHungerAvg-expected)<1e-9);
+    v.tick(w);
+    expected=.8*expected+.2*hunger;
+    assert.ok(Math.abs(a.mealHungerAvg-expected)<1e-9);
+    assert.equal(a.hunger,0);
+  }
+  assert.equal(w.food,0);
+  assert.equal(a.completedCycles.eat_supper,10);
+  assert.equal(v.selectDuty(w,a,'eat_supper'),false);
+  assert.ok(Math.abs(a.mealHungerAvg-expected)<1e-9);
+});
+
+test('ration-only visitors approach the underfed limit, then recover with balanced meals',()=>{
+  const {w,a}=homestead(true);
+  for(let i=0;i<9;i++){
+    a.ration=true;a.hunger=99.99;
+    v.tick(w);
+  }
+  const avg=100-50*.8**9;
+  assert.ok(Math.abs(a.mealHungerAvg-avg)<1e-9);
+  const copy=v.restore(structuredClone(w));
+  const guest=copy.actors[0];
+  assert.equal(guest.mealHungerAvg,a.mealHungerAvg);
+  guest.hunger=50-v.workTicks.eat/30;
+  assert.ok(v.selectDuty(copy,guest,'eat_supper'));
+  run(copy,v.workTicks.eat);
+  assert.ok(Math.abs(guest.mealHungerAvg-(avg*.8+10))<1e-9);
+  delete a.mealHungerAvg;
+  assert.equal(v.restore(w).actors[0].mealHungerAvg,50);
+});
+
 test('an emergency meal satisfies a pending supper order once without paying twice',()=>{
   const {w,a}=homestead(true);
   setOff(w,a);
@@ -106,9 +164,9 @@ test('an emergency meal satisfies a pending supper order once without paying twi
   assert.equal(a.completedCycles.eat_supper,1);
   assert.equal(a.hunger,50);
   assert.equal(a.order,undefined);
-  assert.equal(v.selectDuty(w,a,'eat_supper'),false);
-  assert.match(a.failedDuty.reason,/not hungry enough/i);
+  assert.equal(a.mealHungerAvg,60);
   run(w,400);
+  assert.equal(a.mealHungerAvg,60);
   assert.equal(a.ration,false);
   assert.equal(w.food,9);
   assert.equal(a.completedCycles.eat_supper,1);

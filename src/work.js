@@ -2,14 +2,24 @@
    Positions are world pixels. Durations stay in ticks until the MCP boundary. */
 const GlenmossWork=(()=>{
   const {dutyJobs,exclusive}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,speed,walkingPace,personSpeed,advance,paceFactor,company}=
+  const {step,speed,walkingPace,personSpeed,mealTarget,mealPace,advance,paceFactor,company}=
     typeof module!=='undefined'?require('./motion'):GlenmossMotion;
   const yearTicks=216/step,visitorAge=25;
   // Keep the energy scale of existing saves. These are simulation seconds
   // to drain or refill a complete bar, independent of the calendar clock.
   const restMax=1440,awakeSeconds=480,sleepSeconds=72,mealSeconds=300;
   const restLoss=restMax/(awakeSeconds/step),restGain=restMax/(sleepSeconds/step);
-  const hungerGain=100/(mealSeconds/step);
+  const hungerGain=100/(mealSeconds/step),rationHunger=50,slowHunger=99;
+  // Nine-meal EMA. Sample before replacing hunger, never on a mere order.
+  const nextMealAverage=(average=mealTarget,hunger)=>average+(hunger-average)*2/(9+1);
+  function eat(a,remaining=0){
+    if(a.agent)a.mealHungerAvg=nextMealAverage(a.mealHungerAvg,a.hunger);
+    a.hunger=remaining;
+  }
+  function mealStats(a){
+    const mealHungerAvg=Math.round((a.mealHungerAvg??mealTarget)*10)/10;
+    return {mealHungerAvg,mealSlowdownPercent:Math.round((1-mealPace(mealHungerAvg))*1000)/10};
+  }
   // Only ordinary rest is available for other work or shown in a meter.
   const unassistedRest=a=>a.bedWalk?.unassisted??a.rest;
   // A third of a hunger point per second and fractional energy use can
@@ -37,7 +47,7 @@ const GlenmossWork=(()=>{
   // A load takes about as long to break free as a round trip underground.
   const mine={ladderStep:1.65,strikePeriod:6,firstStrike:4,extractionStrikes:60,load:3};
   const patrol={minWalk:66,extraWalk:122,minSpeed:15,extraSpeed:6};
-  const workSpeed=(rate,hunger)=>rate*(hunger>=99?.81:1);
+  const workSpeed=(rate,hunger)=>rate*(hunger>=slowHunger?.81:1);
   const streamX=style=>16+(style%3-1)*9;
   const douseX=(fire,style)=>fire.x-Math.sign(fire.x)*(fire.size!==undefined?25:35+style%2*6);
   const extractionTicks=mine.firstStrike+(mine.extractionStrikes-1)*mine.strikePeriod;
@@ -62,17 +72,27 @@ const GlenmossWork=(()=>{
     let age=a.age??visitorAge;
     // Birthdays are processed by nature() once per simulation second.
     let birthday=a.birthday===undefined?Infinity:Math.ceil((a.birthday+(age+1)*yearTicks)/10)*10;
-    let pace=personSpeed(age,rate);
-    const hungry=work?Math.ceil((99-a.hunger-1e-9)/hungerGain)-delay:Infinity;
+    let average=a.mealHungerAvg,pace=personSpeed(age,rate,average);
+    const until=level=>Math.ceil((level-a.hunger-1e-9)/hungerGain);
+    let hungry=work?until(slowHunger)-delay:Infinity;
+    // A carried ration is eaten after movement. It changes the next step
+    // and every later leg, including the trip home after working on site.
+    const ration=a.ration?Math.max(1,until(100))-delay:Infinity;
+    const afterRation=Math.max(1,ration+1);
     while((to-x)*dir>stop+1e-8){
       ticks++;
+      if(ticks===afterRation){
+        if(a.agent)average=nextMealAverage(average,100);
+        if(work)hungry=ration+Math.ceil((slowHunger-rationHunger)/hungerGain);
+        pace=personSpeed(age,rate,average);
+      }
       if(w.tick+delay+ticks>=birthday){
-        pace=personSpeed(++age,rate);
+        pace=personSpeed(++age,rate,average);
         birthday+=yearTicks;
       }
       const left=(to-x)*dir-stop;
       const nearby=ticks<12?ease+(1-ease)*ticks/12:1;
-      vx=dir*advance(x,dir,left,vx,ticks>=hungry?workSpeed(pace,99):pace,personal,surface,nearby);
+      vx=dir*advance(x,dir,left,vx,ticks>=hungry?workSpeed(pace,slowHunger):pace,personal,surface,nearby);
       x+=vx;
     }
     return ticks;
@@ -100,7 +120,8 @@ const GlenmossWork=(()=>{
     return ticks+workTicks.deliver;
   }
   return {step,yearTicks,visitorAge,restMax,restLoss,restGain,awakeSeconds,sleepSeconds,mealSeconds,
-    hungerGain,unassistedRest,afterAwake,hungerAfter,speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
+    hungerGain,unassistedRest,afterAwake,hungerAfter,eat,rationHunger,mealStats,mealTarget,mealPace,
+    speed,workTicks,mine,patrol,dutyJobs,exclusive,siteTask,
     workPause,rebuildRate,rebuiltTicks,constructionTicks,
     walkingPace,personSpeed,workSpeed,streamX,douseX,extractionTicks,climbTicks,mineTripTicks,travelTicks};
 })();

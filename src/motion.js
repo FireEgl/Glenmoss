@@ -23,7 +23,9 @@ const GlenmossMotion=(()=>{
   for(let x=-entry;x<=entry;x++)grades[x+entry]=(height(x+3)-height(x-3))/6;
 
   const walkingPace=age=>1-Math.min(50,Math.max(0,age-30))/100;
-  const personSpeed=(age,rate)=>rate===speed.run?rate:rate*walkingPace(age);
+  const mealTarget=50;
+  const mealPace=(average=mealTarget)=>1-Math.abs(average-mealTarget)/100;
+  const personSpeed=(age,rate,average)=>rate===speed.run?rate:rate*walkingPace(age)*mealPace(average);
   // Stable across saves, jobs and changes of clothing. Don't consume RNG.
   const trait=(id,n)=>(Math.imul(id,n)>>>0)/4294967296;
   const paceFactor=id=>.94+.06*trait(id,0x9e3779b1);
@@ -87,7 +89,7 @@ const GlenmossMotion=(()=>{
     const person=a.group==='person',run=person&&rate===speed.run;
     const surface=!a.depth&&!a.alt&&a.kind!=='Trout'&&!run;
     const ease=person&&surface&&rate<30?company(w,a,dir):1;
-    const pace=person?personSpeed(a.age,rate):rate;
+    const pace=person?personSpeed(a.age,rate,a.mealHungerAvg):rate;
     const stride=advance(a.x,dir,remaining,a.vx||0,pace,run?1:paceFactor(a.id),surface,ease);
     a.dir=dir;
     a.vx=dir*stride;
@@ -105,7 +107,7 @@ const GlenmossMotion=(()=>{
     walk(w,a,prey.x,rate,0);
     return false;
   }
-  return {step,edge,valleyWidth,entry,speed,ground,walkingPace,personSpeed,
+  return {step,edge,valleyWidth,entry,speed,ground,walkingPace,personSpeed,mealTarget,mealPace,
     paceFactor,footLength,finishMove,company,advance,stopAt,walk,pursue};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossMotion;

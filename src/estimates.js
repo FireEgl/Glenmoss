@@ -122,7 +122,7 @@ function duration(w,a,id,t,hauling,delay=0){
   }
   if(id==='eat_supper'||id==='light_lantern'){
     const meal=id==='eat_supper',rate=meal?speed.walk:speed.lantern;
-    // The dining spot is known even before the visitor is hungry enough.
+    // Early supper is still selectable while its listing says waiting.
     if(meal&&!t)t=supperTask(nearestHome(w,a.x));
     const travel=t?walk(a.x,t.x,rate,{stop:meal?3:0,work:meal}):walk(-entry,entry,rate,{work:meal});
     return travel+Math.max(0,workTicks[dutyJobs[id]]-done);

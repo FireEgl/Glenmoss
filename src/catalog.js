@@ -108,8 +108,6 @@ const GlenmossCatalog=(()=>{
     },
     eat_supper:{
       job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
-      // Hunger rises from zero as the time left before starvation falls.
-      canOrder:a=>a.hunger>50,
       estimateFor:'one meal from the village pantry'
     }
   };

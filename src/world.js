@@ -41,7 +41,7 @@ const Glenmoss = (() => {
     // Set aside the patrol seed before the walk in. Wildlife and weather
     // can advance the world's random stream between an estimate and a job.
     a.route=newRoute(w,a);
-    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,
+    Object.assign(a,{kind:name,role:'AI villager',look:7,agent:true,dutyTicks:0,mealHungerAvg:Work.mealTarget,
       travel:side*edge,delivered:{food:0,grain:0,wood:0,ore:0},completedCycles:{},hunger:0});
     if(w.visitorsOnly)setPaused(w);
     beginStory(w,a,'Joined Glenmoss as a visiting worker.','home');
@@ -114,6 +114,7 @@ const Glenmoss = (() => {
   }
   function restoreVisitor(a){
     a.dutyTicks??=0;
+    if(!Number.isFinite(a.mealHungerAvg)||a.mealHungerAvg<0||a.mealHungerAvg>100)a.mealHungerAvg=Work.mealTarget;
     if(!a.duty)return;
     // Before 1.60 the actor carried the duty and its bookkeeping in
     // separate fields. An idle visitor also had duty "sleep", but no

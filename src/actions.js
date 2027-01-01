@@ -89,7 +89,7 @@ const GlenmossActions = (() => {
     const duty=rule?.id;
     switch(t.job){
       case 'eat':
-        if(mealAvailable(w)){w.food--;a.hunger=0;effect(w,a,'heart',23);completed(w,a,'eat_supper')}
+        if(mealAvailable(w)){w.food--;Work.eat(a);effect(w,a,'heart',23);completed(w,a,'eat_supper')}
         else interrupt(a,'No food remains available for supper.');
         break;
       case 'fell':

@@ -587,11 +587,12 @@ test('all duties stay listed at night but only real work starts, even with a ful
   const before=JSON.stringify(w),catalog=duties(w,a);
   assert.equal(JSON.stringify(w),before);
   assert.equal(catalog.length,19);
+  assert.equal(catalog.find(job=>job.id==='eat_supper').state,'waiting');
   for(const job of catalog){
-    const ready=job.state==='ready';
-    assert.equal(v.selectDuty(w,a,job.id),ready,job.id);
-    assert.equal(a.order?.duty,ready?job.id:undefined);
-    if(!ready)assert.ok(a.failedDuty.reason,job.id);
+    const allowed=job.state==='ready'||job.id==='eat_supper';
+    assert.equal(v.selectDuty(w,a,job.id),allowed,job.id);
+    assert.equal(a.order?.duty,allowed?job.id:undefined);
+    if(!allowed)assert.ok(a.failedDuty.reason,job.id);
     assert.ok(job.estimatedSeconds>0);
   }
   for(const id of ['harvest','chop_wood','mine']){

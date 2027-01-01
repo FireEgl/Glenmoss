@@ -1,7 +1,7 @@
 // A viewer preference. The final slider stop follows every browser frame.
 const GlenmossFrames=(()=>{
   const {catalog}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {step,restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {step,restMax,unassistedRest,mealStats,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {displayedHealth}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const rates=[15,20,24,30,40,45,48,50,60,72,75,90,100,120,144,165,180,200,240,0];
   function pace(limit){
@@ -71,6 +71,12 @@ const GlenmossFrames=(()=>{
     const rest=unassistedRest(a);
     return rest>=restMax?100:Math.min(99,Math.ceil(100*rest/restMax));
   }
+  function mealMeter(a){
+    const {mealHungerAvg:average,mealSlowdownPercent:loss}=mealStats(a);
+    const label=average<mealTarget?'Overfed':average>mealTarget?'Underfed':'Balanced';
+    const pace=loss?'Walks '+loss+'% slower':'No meal penalty';
+    return {average,text:'Avg. hunger before meals '+average+'% · '+label+' · '+pace};
+  }
   // Use the same clock as survivedSeconds. Waiting at a paused world
   // changes neither the visitor's minutes nor their efficiency.
   function visitorScore(w,a){
@@ -117,6 +123,6 @@ const GlenmossFrames=(()=>{
       boxes.sort((a,b)=>b.top-a.top);
     }
   }
-  return {rates,pace,interpolate,restPercent,visitorScore,visitorCaption,placeNames};
+  return {rates,pace,interpolate,restPercent,mealMeter,visitorScore,visitorCaption,placeNames};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossFrames;

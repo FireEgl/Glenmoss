@@ -760,6 +760,7 @@ test('a same-IP reconnect resumes work without spending or resetting the login c
   const first=await connect(t,url,false,forwarded('192.0.2.41'));
   await first.call('login',{name:'Étoile Vale'});
   const actor=w.actors[0];
+  actor.mealHungerAvg=71.5;
   const {orderId}=await first.call('select_duty',{duty:'mine',wait:false});
   assert.ok(orderId);
   now=1000;
@@ -774,6 +775,7 @@ test('a same-IP reconnect resumes work without spending or resetting the login c
   const resumed=await next.call('login',{name:' e\u0301toile  VALE '});
   assert.equal(resumed.resumed,true);
   assert.equal(resumed.orderId,orderId);
+  assert.equal(resumed.villager.mealHungerAvg,71.5);
   assert.equal(w.actors[0],actor);
   assert.ok(!reconnecting(snapshot));
   await next.call('get_resources');
@@ -1874,28 +1876,22 @@ test('visitor time left uses the duty clock, including pauses, shelter and the l
 });
 
 for(const [stdio,speed] of [[false,1],[true,10]]){
-  test('supper needs less than half the food timer at '+speed+'×',{timeout:7000},async t=>{
+  test('supper is listed above half hunger but accepts early orders at '+speed+'×',{timeout:7000},async t=>{
     const {w,join,run}=await manualValley(t);
     w.speed=speed;
     const {a,call,client}=await join('Sprig',stdio);
     const duty='eat_supper',food=w.food;
     const supper=async()=>(await call('list_duties')).duties.find(d=>d.id===duty);
-    const tooEarly=async wait=>{
-      const rejected=failedDuty(await client.callTool({name:'select_duty',arguments:{duty,wait}}),duty);
-      assert.match(rejected.reason,/not hungry enough/i);
-      assert.equal(rejected.elapsedSeconds,0);
-      assert.equal(rejected.clock.tick,w.tick);
-      assert.equal(a.order,undefined);
-    };
     const first=await supper();
     assert.equal(first.state,'waiting');
     assert.match(first.description,/one pantry meal.*300s until starvation at 1×/);
-    await tooEarly(false);
+    assert.match(first.description,/early orders allowed/i);
+    assert.match(client.getInstructions(),/mealHungerAvg/);
+    assert.equal((await call('get_resources')).villager.mealHungerAvg,50);
     run(1500);
     assert.equal((await call('get_resources')).villager.secondsUntilStarvation,150/speed);
     const half=await supper();
     assert.equal(half.state,'waiting');
-    await tooEarly(true);
     run(1);
     const ready=await supper();
     assert.equal(ready.state,'ready');
@@ -1915,8 +1911,15 @@ for(const [stdio,speed] of [[false,1],[true,10]]){
     assert.equal(villager.activity,'Reading a book');
     assertNoOrder({villager,assignment});
     assert.equal((await supper()).state,'waiting');
-    await tooEarly(false);
     assert.equal(w.food,food-1);
+    const early=await call('select_duty',{duty,wait:false});
+    assert.equal(early.assignment.state,'active');
+    assert.equal(early.villager.mealHungerAvg,villager.mealHungerAvg);
+    run(v.workTicks.eat);
+    const fed=(await call('get_resources')).villager;
+    assert.ok(fed.mealHungerAvg<50&&fed.mealSlowdownPercent>0);
+    assert.equal(fed.completedCycles.eat_supper,2);
+    assert.equal(w.food,food-2);
     run(1);
     assert.ok(a.inside&&a.resting);
     await call('select_duty',{duty:'mine',wait:false});
@@ -2977,7 +2980,7 @@ for(const stdio of [false,true]){
     run(500);
     await until(()=>messages.length===2);
     assert.deepEqual(messages[1].data,{completedDuty:'sleep',orderId:sleep.orderId,
-      secondsUntilExhaustion:480,secondsUntilStarvation:messages[0].data.secondsUntilStarvation-50});
+      secondsUntilExhaustion:480,secondsUntilStarvation:(3000-w.tick+fedAt)/10});
     run(30);
     await delay(130);
     assert.equal(messages.length,2);
@@ -4724,6 +4727,8 @@ test('hunger warns during ordered sleep, wakes a continued wait on ration use an
   run(1);
   const fed=await next;
   assert.deepEqual(fed.alerts,[{type:'ration_eaten',tick:601,secondsUntilStarvation:150}]);
+  assert.equal(fed.villager.mealHungerAvg,60);
+  assert.equal(fed.villager.mealSlowdownPercent,10);
   assert.equal(fed.villager.secondsUntilStarvation,150);
   assert.equal(fed.villager.ration,false);
   assert.ok(fed.villager.sleeping);

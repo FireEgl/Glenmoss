@@ -52,6 +52,20 @@ test('hill direction changes walking time, tunnels and emergency sprints ignore 
   assert.ok(trip(155,190,speed.walk)>run*3);
 });
 
+test('both extremes of meal timing slow normal walking equally at every age, never sprints',()=>{
+  for(const age of [25,55,80]){
+    function pace(mealHungerAvg,rate=speed.walk){
+      const a={...walker(3,80),agent:true,age,mealHungerAvg},w={actors:[a]};
+      for(let i=0;i<5;i++)stride(w,a,150,rate);
+      return a.vx;
+    }
+    for(const avg of [0,10,25,50,75,90,100]){
+      assert.ok(Math.abs(pace(avg)-pace(50)*(1-Math.abs(avg-50)/100))<1e-9);
+      assert.equal(pace(avg,speed.run),pace(50,speed.run));
+    }
+  }
+});
+
 test('a companion ahead makes a walker ease up, without blocking passage or a rescue',()=>{
   const a=walker(16,90),b=walker(17,102),w={actors:[a,b]};
   b.move=true;
@@ -148,6 +162,24 @@ for(const job of ['harvest','mine','fight_fire','rescue','light_lantern','build'
     assert.equal(w.tick,expected);
   });
 }
+
+test('the mining estimate follows meal pace through a birthday and a ration mid-trip',()=>{
+  const {w,a}=valley(0,53);
+  const initial=plans(w,a,'mine')[0].ticks;
+  Object.assign(a,{hunger:95,ration:true,mealHungerAvg:75});
+  const forecast=()=>w.tick+plans(w,a,'mine')[0].ticks;
+  const expected=forecast();
+  assert.ok(expected>initial);
+  assert.ok(sim.selectDuty(w,a,'mine'));
+  while(!a.completedCycles.mine&&w.tick<3000){
+    if(w.tick%71===0)assert.equal(forecast(),expected,'tick '+w.tick+' · '+a.action);
+    sim.tick(w);
+  }
+  assert.equal(a.mealHungerAvg,80);
+  assert.equal(a.age,54);
+  assert.equal(w.tick,expected);
+  assert.equal(a.completedCycles.mine,1);
+});
 
 test('an older save without motion fields starts normally, and a mid-stride reload preserves the gait',()=>{
   const {w,a}=valley(1);

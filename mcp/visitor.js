@@ -1,6 +1,7 @@
 'use strict';
 const v=require('../src/world');
 const {condition,displayedHealth,sleeping}=require('../src/villagers');
+const {mealStats}=require('../src/work');
 const {fullBucket}=require('../src/construction');
 const duties=require('./duties');
 const needs=require('./needs');
@@ -23,7 +24,7 @@ function status(a,w){
     ...(a.down?{cause:a.downCause||'wounds',...v.rescueTimers(a,w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.order?.duty??'idle',activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),
-    ...needs(w,a),
+    ...needs(w,a),...mealStats(a),
     idle:!a.order&&!v.dutyHold(a),
     sleeping:sleeping(w,a),
     lastCompletedDuty:a.lastCompletedDuty??null,completedCycles:{...a.completedCycles},

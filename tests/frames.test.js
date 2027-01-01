@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {rates,pace,interpolate,visitorScore,visitorCaption,placeNames}=require('../src/frames');
+const {rates,pace,interpolate,mealMeter,visitorScore,visitorCaption,placeNames}=require('../src/frames');
 const sim=require('../src/world');
 const backup=require('../src/backup');
 
@@ -41,6 +41,15 @@ test('turning around mid-crossing keeps the current pose and a collapse removes 
   assert.equal(p.door.open,1);
   h.build=0;
   assert.equal(frame(5),undefined);
+});
+
+test('the hunger marker reports the meal average and walking loss independently of current hunger',()=>{
+  assert.match(mealMeter({hunger:94}).text,/50% · Balanced · No meal penalty/);
+  for(const [mealHungerAvg,label] of [[26.71,'Overfed'],[73.29,'Underfed']]){
+    const {average,text}=mealMeter({mealHungerAvg,hunger:50});
+    assert.equal(average,Math.round(mealHungerAvg*10)/10);
+    assert.ok(text.includes(label+' · Walks 23.3% slower'));
+  }
 });
 
 test('frame limits follow browser refresh and keep fractional time across rounded timestamps',()=>{
