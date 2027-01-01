@@ -37,7 +37,7 @@ function canvas(){
   };
   return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
-const source=['monsters','highlands','waterfall','clouds','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
+const source=['monsters','highlands','waterfall','clouds','sun-moon','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
 function render(w,t=1){
   const screen=canvas();
@@ -435,7 +435,35 @@ test('the windmill turns a single cached rotor and snow redraws only when its de
   assert.equal(fills(rotor),angle);
 });
 
-const cloudLayers=screen=>screen.layers.filter(l=>l.image.getContext().pixels);
+// Clouds scale to the sky height. The sun and moon draw at native size.
+const cloudLayers=screen=>screen.layers.filter(l=>l.args.length===4&&l.image.getContext().pixels);
+const discLayers=screen=>screen.layers.filter(l=>l.args.length===2&&l.image.getContext().pixels);
+
+test('Highland light warms both discs near the hills and keeps their artwork behind clouds',()=>{
+  const w=Glenmoss.create(13);
+  Glenmoss.setTimeLock(w,true);
+  function at(hour){
+    w.timeLock.seconds=hour*3600;
+    const screen=render(w),discs=discLayers(screen);
+    assert.ok(discs.every(l=>l.smooth&&screen.layers.indexOf(l)<screen.layers.indexOf(cloudLayers(screen)[0])));
+    return discs;
+  }
+  const day=at(12),night=at(0);
+  assert.equal(day.length,1);
+  assert.equal(night.length,1);
+  assert.notEqual(day[0].image,night[0].image);
+  for(const [high,rise,set] of [[day,at(8),at(16.5)],[night,at(20.5),at(4)]]){
+    const [normal,warm]=rise;
+    assert.equal(normal.image,high[0].image);
+    assert.equal(warm.image,set[1].image);
+    assert.notEqual(warm.image,normal.image);
+    assert.deepEqual(warm.args,normal.args);
+    assert.ok(warm.alpha>0&&warm.alpha<1);
+    assert.ok(Math.abs(warm.alpha-set[1].alpha)<1e-10);
+    const centerBlue=image=>image.getContext().pixels[4*(image.width*image.height/2+image.width/2)+2];
+    assert.ok(centerBlue(warm.image)<centerBlue(normal.image));
+  }
+});
 
 test('clouds follow the forecast blend and reuse one bank across wet weather',()=>{
   const w=Glenmoss.create(13);
@@ -474,8 +502,7 @@ test('clouds, solar position and blades change between ticks and the sky lock ho
   function sample(t){
     const screen=canvas();
     paint.render(screen,w,t,0);
-    const x=width=>screen.layers.find(l=>l.image.width===width).args[0];
-    return {sun:x(128),cloud:cloudLayers(screen)[0].left,angle:screen.rotations[0]};
+    return {sun:discLayers(screen)[0].left,cloud:cloudLayers(screen)[0].left,angle:screen.rotations[0]};
   }
   const start=sample(1),next=sample(1.016);
   for(const key of ['sun','cloud']){

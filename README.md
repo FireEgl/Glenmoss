@@ -432,6 +432,8 @@ Residents finish their trip to supper before starting a lantern round.
 
 **Watching the sky.** Clear skies bring billowing sunlit clouds. In windy weather, high wisps drift over the hills. Low banks roll in with mist, rain, snow and storms. The clouds change color at dusk and by moonlight, and fade between shapes over the same seven simulation seconds as the weather.
 
+The sun casts a soft golden glow. Look for blue-grey seas and bright crater rims on the silver full moon. Both take on warmer colors as they approach the hills.
+
 Raindrops and snowflakes follow the wind over the landscape as you pan. Pause and drag the view to see them suspended over the same trees and rooftops. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
 
 **Severe weather.** Thunderstorms can bring hail and more frequent lightning. In winter, blizzards drive snow across the valley and residents seek shelter. Regular wind still turns the mill and carries embers. Only a tornado deals direct wind damage to cottages.

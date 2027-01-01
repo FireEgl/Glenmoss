@@ -134,13 +134,8 @@ const Paint=(()=>{
       rect(g.x+3*S(g.phase+t*.7),g.y,g.width,1,g.color);
     }
   }
-  function disk(moon,sunX,sunY){
-    const sun=moon?'#d6eeff':'#fff89c';
-    glow(sunX,sunY,63,sun+'72');
-    for(let [r,a] of [[25,'22'],[19,'44'],[16,'55']])oval(sunX,sunY,r,r,sun+a);
-    oval(sunX,sunY,13,13,moon?'#d5efff':'#fff399');oval(sunX,sunY-1,12,12,moon?'#fffcea':'#fffedf');
-    if(moon){oval(sunX+4,sunY-5,3,3,'#cde3f3');oval(sunX-3,sunY+5,2,2,'#cde3f3')}
-  }
+  const paintDisc=drawSunAndMoon({buffer,ease});
+
   // A low ceiling of ragged clouds, in two banks moving at different speeds.
   function stormCloud(){
     return get('stormCloud',330,92,()=>{
@@ -227,10 +222,7 @@ const Paint=(()=>{
     const transform=ctx.getTransform();
     // Allow fractional motion only on the distant, softly lit sky layers.
     ctx.save();ctx.imageSmoothingEnabled=true;
-    ctx.globalAlpha=ease(Math.min(p,1-p)*15);
-    ctx.drawImage(get(moon?'moon':'sun',128,128,()=>disk(moon,64,64)),sunX-64,sunY-64);
-    if(moon)glow(sunX,sunY,34,'#bedaed7b');
-    ctx.globalAlpha=1;
+    paintDisc(ctx,moon,sunX,sunY,p);
     if(moon&&daylight<.45)meteor(w,t,W,H);
     const drift=w.windTravel+(t-w.tick*Glenmoss.step)*air.wind;
     if(air.severe)overcast(-drift,W,H,cam,air.severe*(.46+.54*daylight));
