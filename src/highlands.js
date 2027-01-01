@@ -238,11 +238,6 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
       }
       if(rand()<.62)stone(x,y+int(-1,4),int(2,6),int(2,4),[rock[0],rock[2],snow?rock[5]:rock[4]]);
     }
-    for(let j=0;j<9;j++){
-      const dx=R(4*(1-j/8)*S(.7*j)),w=3+R(j*.49);
-      rect(18+dx-w,-61+j,2*w,1,'#91c3c8');
-      if(j===0||j===6||j===4)rect(18+dx-w,-61+j,w,1,'#c9deda');
-    }
     for(const s of [-1,1])for(let n=0;n<3;n++){
       const x=18+s*(12+6*n),y=-49+int(-1,2);
       stone(x,y,5,4,[rock[0],rock[2],rock[4]]);

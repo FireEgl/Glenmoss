@@ -554,3 +554,7 @@ Supper can use the last pantry portion. MCP dropped `reservedForAid`. [Dispatch 
 **1.85.0 · Highland hills.** The old row of pines and repeated white peaks looked out of place behind the rustic cottages. The chosen [Highland hills artwork](../src/highlands.js) uses grass-covered crags, mixed woodland and a rocky bank around the falls. The trees in the backdrop are scenery. The living trees, waterfall animation and village keep their original positions.
 
 The [painter](../src/paint.js) caches each of the three layers by season. Spring and summer share the same distant hills. The rock contours are computed once so a change in foliage or snow cover leaves the skyline in place. [Highlands tests](../tests/highlands.test.js) check seasonal colors, parallax and cache reuse.
+
+**1.86.0 · Twin falls.** The bright, straight waterfall stood out against the new wooded bank. [Twin falls](../src/waterfall.js) splits the stream around an outcrop, with smaller strands along the edges. The same curves shape the water and guide the foam as it accelerates down the cliff. The pool and ripples beneath the bridge use softer blues and greens.
+
+The rocks and base water colors share a cached image in spring and summer. Autumn recolors the moss and winter adds frost. The [painter](../src/paint.js) animates the current and spray only while the falls are in view. [Artwork tests](../tests/highlands.test.js) check that the water and cliff stay together during camera pans and that both streams keep flowing across seasons.

@@ -134,28 +134,40 @@ const Paint=(()=>{
     }
     ctx.restore();
   }
-  // The glints move independently, but their starting points and hues
-  // are fixed. Retain the same seeded order where glints overlap.
+  // Keep every other glint from the original lake. The quieter surface
+  // lets the spray read clearly without moving the remaining reflections.
   function lakeGlints(){
-    const saved=seed;
+    const saved=seed,glints=[];
     seed=124;
-    const colors=['#d1f9f5','#9eeced','#55bace','#75d3d7'];
-    const glints=Array.from({length:330},(_,i)=>({x:int(-380,380),y:int(-19,4),
-      width:int(1,12),color:one(colors),phase:i}));
+    for(let phase=0;phase<330;phase++){
+      const x=int(-380,380),y=int(-19,4),width=int(1,12);
+      rand(); // Preserve the old palette draw in the sequence.
+      if(phase%2)glints.push({x,y,width,phase,color:phase%3?'#a9c8bd77':'#d2e7d682'});
+    }
     seed=saved;
     return glints;
   }
   const glints=lakeGlints();
-  function lake(t,left,right){
-    const x=11,y=-53;
-    rect(x-1,y,15,38,'#64bfd6');rect(x+1,y,9,38,'#a2e7f2');
-    for(let i=0;i<17;i++){
-      let a=x+(i*11)%14;
-      rect(a,y+(t*(18+i%6)+i*3)%28,1,4+i%5,'#ebffffaf');
+  const waterfall=drawTwinFalls({rect,dot,poly,stone,grad,oval,glow,streak,rand,int});
+  function lake(t,left,right,season){
+    grad(-19,29,['#58797e','#77a3a2','#528790']);
+    // The lip sits at (18,-53) on the woodland layer. Only the flow and
+    // rising spray change each frame. Spring and summer share the moss.
+    if(left<81&&right>-45){
+      const cliff=get('falls'+(season==='Summer'?'Spring':season),126,72,()=>{
+        seed=5999;ctx.translate(63,10);waterfall.cliff(season);
+      });
+      ctx.save();ctx.translate(18,-53);
+      blit(cliff,-63,-10);
+      waterfall.flow(t);
+      const spray=get('riverMist',26,20,()=>glow(13,10,10,'#e0f4e74b'));
+      for(let i=0;i<5;i++){
+        const age=(t*(.46+i*.031)+.618*i)%1;
+        ctx.globalAlpha=S(PI*age);
+        blit(spray,-28+i*7+age*3,24+S(i)-7*age);
+      }
+      ctx.restore();
     }
-    for(let i=0;i<19;i++)oval(x-3+i,y-1+S(t*1.8+i)*.7,2,1,'#c4f7f3');
-    for(let i=0;i<27;i++)oval(x-8+i,-20+S(t*3+i)*1.6,4,2,'#c5f7f3');
-    grad(-19,27,['#85e4e8','#53c4d2','#389eb8']);
     for(const g of glints)if(g.x>left-16&&g.x<right+4){
       rect(g.x+3*S(g.phase+t*.7),g.y,g.width,1,g.color);
     }
@@ -272,7 +284,7 @@ const Paint=(()=>{
     ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);
     ctx.scale(1,clamp(H/325,.66,1.46));hills(season);ctx.restore();
     const offset=R((W/2-cam*.42)*scale)/scale;
-    ctx.save();ctx.translate(offset,Y);woodland(season);lake(t,-offset,W-offset);ctx.restore();
+    ctx.save();ctx.translate(offset,Y);woodland(season);lake(t,-offset,W-offset,season);ctx.restore();
     if(daylight<1){
       ctx.globalAlpha=(1-daylight)*.81;
       grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
@@ -549,7 +561,7 @@ const Paint=(()=>{
         const bottom=R(9+31*Math.pow(Math.max(0,1-((i-16)/32)**2),.46)+S(i*.55)*2);
         ctx.clearRect(i,-18,1,18+bottom);
         rect(i,bottom,1,3,'#402b37');
-        grad(9,bottom-6,['#84f1ee','#29c0d0','#1484ac','#13567d','#1c3651'],i,1);
+        grad(9,bottom-6,['#79abae','#43858c','#296274','#22485d','#203549'],i,1);
         rect(i,bottom-2,1,6,'#353042');
       }
       for(let i=0;i<53;i++){
@@ -558,7 +570,7 @@ const Paint=(()=>{
       }
       for(let i=0;i<25;i++){
         const a=int(-8,38),y=R(9+28*Math.pow(Math.max(0,1-((a-16)/32)**2),.46));
-        for(let j=0;j<int(3,10);j++)dot(a+S(j),y-j,'#218474');
+        for(let j=0;j<int(3,10);j++)dot(a+S(j),y-j,'#3e7567');
       }
     });
   }
@@ -750,7 +762,13 @@ const Paint=(()=>{
   }
   function bridge(t){
     blit(get('bridge',80,40,()=>{ctx.translate(24,24);bridgeArt()}),-24,-24);
-    for(let j=0;j<10;j++)rect(15+S(j*42+t*.65)*26,10+j%4,5,1,j%2?'#72d9dc':'#e0ffff');
+    // The near ripples follow the bridge as the camera moves.
+    for(let j=0;j<15;j++){
+      const x=(j*19)%33-1+S(j*8+t*.92)*3;
+      rect(x,1+(j*3)%8,3+j%4,1,j%2?'#5a969c92':'#34576a55');
+    }
+    for(let j=0;j<6;j++)rect(14+S(j*42+t*.65)*24,10+j%4,4+j%4,1,j%2?'#77adae':'#c5e1d6');
+    for(let j=0;j<10;j++)rect(-11+(j*13+t*6)%54,10+j%3,2,1,'#dcf2e9b8');
   }
 
   const wood=['#2a1922','#45262a','#754435','#97613f','#c98141','#f4bb64'];
@@ -2780,7 +2798,6 @@ const Paint=(()=>{
     for(const n of w.nests)if(n.x>=left-10&&n.x<=right+10)nest(n);
     for(const g of w.family.graves)grave(g);
     mine(w.mine,t,left,right);
-    for(let j=0;j<17;j++)rect(-14+(j*13+t*9)%57,11+j%3,2,1,'#dfffffb8');
     flock(w,t,cam,W,Y,light);
     ctx.restore();
     const torches=light<1?nightShade(w,t,positions,left,Y,W,H,1-light,homes,flash):null;

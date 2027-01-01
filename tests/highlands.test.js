@@ -35,7 +35,7 @@ function canvas(){
   };
   return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
-const source=['monsters','highlands','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
+const source=['monsters','highlands','waterfall','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
 function render(w,t=1){
   const screen=canvas();
@@ -210,12 +210,47 @@ test('Highland hills, woods and riverside trees pan at different speeds and reus
   assert.ok(spring[0].image.colors.has('#a5b863'));
   assert.ok(autumn[0].colors.has('#cca071'));
   assert.ok(winter[0].colors.has('#ebede2'));
-  assert.ok(winter[1].colors.has('#91c3c8'),'the stream still feeds the falls');
   for(let i=0;i<3;i++){
     assert.equal(again[i],spring[i].image);
     assert.notDeepEqual([...summer[i].colors],[...autumn[i].colors]);
     assert.notDeepEqual([...autumn[i].colors],[...winter[i].colors]);
   }
+});
+
+test('Twin falls animate both streams over cached rock and pan with the wooded bank',()=>{
+  const w=Glenmoss.create(234);
+  const currents=new Set(['#456c804c','#e0efea72','#f6f7e495']);
+  function scene(t,cam=0,width=528){
+    const screen=canvas(),ctx=screen.getContext(),foam=[];
+    screen.width=width;
+    const fill=ctx.fillRect.bind(ctx);
+    ctx.fillRect=(x,y,...size)=>{
+      if(currents.has(ctx.fillStyle))foam.push([x+ctx.tx,y+ctx.ty]);
+      fill(x,y,...size);
+    };
+    paint.render(screen,w,t,cam);
+    const bank=screen.layers.find(l=>l.args[1]===-143);
+    const cliff=screen.layers.find(l=>l.image.colors.has('#578590'));
+    return {cliff,bank,foam};
+  }
+  const start=scene(1),later=scene(1.05),panned=scene(1,100);
+  const lip=528/2+18;
+  assert.ok(start.foam.some(([x])=>x<lip-4)&&start.foam.some(([x])=>x>lip+4));
+  assert.notDeepEqual(later.foam,start.foam);
+  assert.equal(later.cliff.image,start.cliff.image);
+  const shift=panned.bank.left-start.bank.left;
+  assert.equal(panned.cliff.left-start.cliff.left,shift);
+  assert.deepEqual(panned.foam,start.foam.map(([x,y])=>[x+shift,y]));
+  Glenmoss.setSeasonMode(w,'north',new Date(2026,5,15));
+  assert.equal(scene(1).cliff.image,start.cliff.image);
+  Glenmoss.setSeasonMode(w,'north',new Date(2026,11,15));
+  const winter=scene(1);
+  assert.notEqual(winter.cliff.image,start.cliff.image);
+  assert.ok(winter.cliff.image.colors.has('#bfd8cf'),'the stream still feeds the falls');
+  assert.deepEqual(winter.foam,start.foam);
+  const distant=scene(1,490,168);
+  assert.equal(distant.cliff,undefined);
+  assert.equal(distant.foam.length,0);
 });
 
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
