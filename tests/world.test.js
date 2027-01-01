@@ -56,7 +56,7 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
   // This valley sees an injury before the first founder reaches old age.
-  const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
+  const w=v.create(13), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -145,8 +145,8 @@ test('the viewer keeps mine access without a dedicated toolbar button',()=>{
 });
 
 test('the opening raids leave time for work, a hunt, defense, damage and repair',()=>{
-  // The first raider here reaches the wall before the ranger can stop it.
-  const w=v.create(8);
+  // A sporeling reaches the wall while the ranger is still running into range.
+  const w=v.create(27);
   assert.equal(w.actors.filter(a=>a.group==='person').length,3);
   assert.equal(w.actors.filter(a=>a.group==='animal').length,17);
   assert.equal(new Set(w.actors.filter(a=>a.group==='animal').map(a=>a.kind)).size,10);

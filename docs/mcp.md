@@ -211,7 +211,7 @@ Copy the positive integer `monsterId` from a `monster` or `cottage_attack` alert
 
 The visitor pursues the selected monster across the valley, shooting the nearest monster in the way first. `assignment.monsterId` and `assignment.x` keep tracking the selected monster. Killing another monster along the way leaves the order active and any follow-up queued. Retry with the same ID to keep pursuing it. A different ID switches targets. An order with `monsterId` skips hunting. Omit the ID to return to patrol and hunting.
 
-Guards back up slowly while reloading. If pressed, they turn and run to open a gap of 36 world pixels before turning back to shoot. They can shoot from closer if cornered, surrounded or unable to outrun a charge. They still check for a clear shot. Anyone crossing the path of a bolt in flight can still get hurt.
+Guards back up at half their base sprint speed while reloading. If pressed, they turn and run to open a gap of 36 world pixels before turning back to shoot. They can shoot from closer if cornered, surrounded or unable to outrun a charge. They still check for a clear shot. Anyone crossing the path of a bolt in flight can still get hurt.
 
 In 1.68.0, a wounded monster runs toward the edge of the valley. You can still target it or retry the current order with the same ID while it flees. The guard chases it and keeps firing when the path is clear. A blocked monster can turn and fight. A monster that reaches the exit leaves permanently.
 

@@ -169,13 +169,13 @@ test('the ranger closes the distance before firing, including near the valley ed
   }
 });
 
-test('a reloading guard backs up at a tenth of sprint speed, then turns to run until safe',()=>{
+test('a reloading guard backs up at half sprint speed, then turns to run until safe',()=>{
   const {speed,step,paceFactor}=require('../src/motion');
   const {guardReload}=require('../src/combat');
-  for(const side of [-1,1]){
-    const {w,guard,target}=scene('Stone brute',100+side*40);
+  for(const side of [-1,1])for(const start of [34,43]){
+    const {w,guard,target}=scene('Stone brute',100+side*start);
     guard.x=100;guard.age=25;guard.cd=guardReload; // Flat ground in both directions.
-    const backstep=speed.run*.1*step*paceFactor(guard.id);
+    const backstep=speed.run*.5*step*paceFactor(guard.id);
     target.attacker=guard.id;
     let backing=0,running=0;
     for(let i=0;i<60;i++){
@@ -189,7 +189,11 @@ test('a reloading guard backs up at a tenth of sprint speed, then turns to run u
       }
       assert.ok(guard.vx*side<0);
       if(guard.sprinting){
-        if(!running)assert.ok(gap<=24);
+        // The closer brute forces a turn before the reload finishes.
+        if(!running){
+          if(start===34)assert.ok(gap<=24&&guard.cd>0);
+          else assert.ok(gap>24&&gap<36&&guard.cd<=0);
+        }
         assert.equal(guard.dir,-side);
         running++;
       }else{

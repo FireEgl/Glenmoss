@@ -213,7 +213,7 @@ const GlenmossCombat = (() => {
     // Backstep slowly while loading. If pressed, face the escape route
     // until there's room to turn back and fire.
     const run=gap<=turnGap||a.cd<=0||(withdrawing&&a.sprinting);
-    walk(w,a,a.x-dir*room,run?Work.speed.run:Work.speed.run*.1,0);
+    walk(w,a,a.x-dir*room,run?Work.speed.run:Work.speed.run*.5,0);
     if(!run)a.dir=dir;
     return true;
   }
