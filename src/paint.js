@@ -134,92 +134,6 @@ const Paint=(()=>{
     }
     ctx.restore();
   }
-  // A broken ridge with sunward faces and branching snowfields.
-  function peak(x,y,r,h,p,snow=true){
-    const [base,lit,blue,deep,ice,shadow]=p;
-    const slopes=[];
-    let jitter=0;
-    for(let i=-r;i<=r;i++){
-      jitter=clamp(jitter+int(-1,1),-4,4);
-      const k=i/r;
-      // Round the summit into broad shoulders, keeping the broken rock
-      // and snowfields along each flank.
-      const u=Math.abs(k),rise=u<.48?u*u/.96:u-.24;
-      const detail=jitter+S(k*22)*2.5+S(k*36)*1.8+S(k*7)*5;
-      slopes.push([x+i,y+R(6+rise*(h-6)/.76+u*8*S(k*16)+detail*(.24+.76*u))]);
-    }
-    for(let [a,b] of slopes)rect(a,b,1,Math.max(1,y+h+20-b),a<x?lit:blue);
-    let ridge=x;
-    for(let i=0;i<h;i++){
-      let a=x+R(i*(.18+.17*S(i/19)));
-      ridge+=int(-1,1);ridge=R(ridge*.7+a*.3);
-      const l=slopes.find(q=>q[1]<=y+i);
-      if(l)rect(l[0],y+i,Math.max(0,ridge-l[0]),1,lit);
-    }
-    for(let j=0;j<70;j++){
-      let i=int(1,2*r-1),[a,b]=slopes[i],s=a<x?-1:1;
-      let len=int(9,45),d=s*len*rand();
-      poly([[a,b],[a-s*int(1,8),b+int(3,10)],[a+d,b+len],[a+d*.7,b+len*.5]],s<0?one([base,lit,lit,blue]):one([base,deep,deep,blue]));
-    }
-    if(!snow)return;
-    const midpoint=slopes[r][1];
-    for(let i=0;i<slopes.length;i++){
-      const [a,b]=slopes[i],k=a-x;
-      let len=R(h*.275-Math.abs(k)*.58+S(k*.29)*3+S(k*.67)*2+int(-2,2));
-      if(len<=0)continue;
-      const sign=k>0?1:-1;
-      for(let j=0;j<len;j++){
-        const off=R(j*.56*sign+j*.18*S(k*.11));
-        rect(a+off,b+j,2,1,(k+off>(b+j-midpoint)*.18||S(k*.35+j*.04)>.72&&j>3)?shadow:ice);
-      }
-      if(rand()>.5)line(a+R(len*.6*sign),b+len+2,a+R(len*.86*sign),b+len+int(3,8),shadow);
-    }
-  }
-  function pine(x,y,h,c,light){
-    const w=h*.22;
-    rect(x,y-h,1,h,c);
-    for(let j=1;j<h*.91;j++){
-      let r=R((.6+.4*((j%(h*.21))/(h*.21)))*(w*j/h)+rand()*.95);
-      rect(x-r,y-h+j,2*r+1,1,c);
-      if(light)rect(x-r,y-h+j,R(.8*r),1,light);
-    }
-  }
-  function mountains(){
-    return get('summits',1540,290,()=>{
-      seed=27298;ctx.translate(770,252);
-      const far=['#7593ae','#b2c5ce','#9ab4c2','#7592a9','#e6e7df','#a1b5c6'];
-      const near=['#486480','#789396','#516b87','#415873','#efe6d9','#98b1c9'];
-      for(let x=-800;x<820;x+=62)peak(x,int(-146,-108),int(70,115),122,far);
-      for(let [x,y,r] of [[-410,-164,154],[-252,-160,144],[-174,-129,108],[-55,-140,124],[-81,-156,132],[6,-110,81],[144,-146,132],[118,-131,96],[303,-171,145],[423,-137,127]])peak(x,y,r,134,near);
-      grad(-118,90,['#f0cca600','#f6d1a177','#ffeccc']);
-    });
-  }
-  function forest(){
-    return get('forest',1540,245,()=>{
-      seed=713;ctx.translate(770,215);
-      const palettes=[['#66869d','#7598a2'],['#426279','#567682'],['#294a5a','#3f6572'],['#1e3d48','#345c5a']];
-    for(let j=0;j<4;j++){
-        const [d,l]=palettes[j];
-        function hill(x){return R(-60+j*13+13*S(.019*x+j*1.6)+8*C(x*.038+j*2)+S(x*.073)*1.8-Math.min(32,Math.abs(x-12)*.17))}
-        for(let x=-770;x<770;x++) rect(x,hill(x),1,164,d);
-        for(let x=-770;x<770;x+=int(2,5+j))pine(x,hill(x)+6,int(7,18+j*5),d,l);
-        grad(-85+j*12,64,['#f2e1ce00','#fff5c858']);
-      }
-      // Basalt cliffs around a gap overlooking the falls.
-      for(const s of [-1,1]){
-        for(let i=0;i<175;i++){
-          const off=int(5,395),x=18+s*off;
-          const y=-Math.min(71,45+off*.22+S(x/20)*6)+int(-4,7);
-          const w=int(4,16);
-          rect(x,y,w,100,one(['#436271','#486875','#537681','#456a74']));
-          rect(x,y,w,int(3,9),'#486f5c');
-          rect(x,y,w,2,'#76b99a');
-          if(rand()<.24)pine(x+3,y,int(11,35),'#367787','#40918d');
-        }
-      }
-      grad(-68,60,['#93b0ba00','#6eaeb873','#8cbcbf']);
-    });
-  }
   // The glints move independently, but their starting points and hues
   // are fixed. Retain the same seeded order where glints overlap.
   function lakeGlints(){
@@ -321,8 +235,8 @@ const Paint=(()=>{
     }
     ctx.globalAlpha=1;
   }
-  function sky(w,t,cam,W,H,Y,daylight,dusk,h,air){
-    const day=landscape[Glenmoss.season(w)].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
+  function sky(w,t,cam,W,H,Y,daylight,dusk,h,air,season){
+    const day=landscape[season].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
     grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
     if(daylight<.88){
       seed=8417;
@@ -355,9 +269,10 @@ const Paint=(()=>{
       ctx.globalAlpha=1;
     }
     const scale=transform.a;
-    ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);ctx.scale(1,clamp(H/325,.66,1.46));blit(mountains(),-770,-252);ctx.restore();
+    ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);
+    ctx.scale(1,clamp(H/325,.66,1.46));hills(season);ctx.restore();
     const offset=R((W/2-cam*.42)*scale)/scale;
-    ctx.save();ctx.translate(offset,Y);blit(forest(),-770,-215);lake(t,-offset,W-offset);ctx.restore();
+    ctx.save();ctx.translate(offset,Y);woodland(season);lake(t,-offset,W-offset);ctx.restore();
     if(daylight<1){
       ctx.globalAlpha=(1-daylight)*.81;
       grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
@@ -647,39 +562,24 @@ const Paint=(()=>{
       }
     });
   }
-  function spruce(x,y,h,snow){
-    const p=snow?['#243b4d','#355263','#517385','#6f8895','#a2b8bf']:['#1e3744','#2a4853','#355963','#4b706d','#5b8078'];
-    rect(x,y-h,2,h,p[0]);
-    for(let k=12;k>=1;k--){
-      const ht=k*h*.065,w=ht*.21;
-      const dy=y-h+ht-7;
-      for(const dir of [-1,1]){
-        const width=R((w+1)*(.85+rand()*.35));
-        for(let j=0;j<width;j++){
-          const u=x+j*dir,v=dy+j*.57+S(j*.6)*.9+int(-1,1);
-          const len=R(4+(1-j/width)*9+rand()*3);
-          rect(u,v,1,len,p[dir<0?1:0]);
-          rect(u,v-1,1,R(len*.5),p[dir<0?2:1]);
-          if(dir<0)rect(u,v-2,1,int(1,3),p[4]);
-        }
-      }
-    }
-    for(let j=0;j<10;j++)rect(x-R(j*.22),y-h+j,1+R(j*.22)*2,1,p[2]);
+  // Cache only the painted strip of each layer, with a small margin at Fit.
+  // A fixed seed keeps the trees in place when their foliage changes.
+  function scenery(key,above,below,start,draw){
+    const half=Glenmoss.valleyWidth/2+8;
+    return season=>{
+      const image=get(key+season,half*2,above+below,()=>{
+        seed=start;ctx.translate(half,above);
+        draw(season);
+      });
+      blit(image,-half,-above);
+    };
   }
-  function ridges(season){
-    const snow=season==='Winter';
-    return get('copse'+snow,1400,181,()=>{
-      seed=4498;ctx.translate(700,148);
-      const places=[-262,-206,-184,-125,-81,-54,-37,78,90,143,168,211,248,
-        -587,-538,-490,-423,-374,-317,303,353,367,437,452,501,553,612];
-      for(const x of places){
-        for(let k=0;k<2;k++){
-          const u=x+int(-11,11),h=int(56,113);
-          spruce(u,G(u)+2,h,snow);
-        }
-      }
-    });
-  }
+  const highlands=drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,rand,int,one});
+  const hillLayer=scenery('hills',180,28,4392,highlands.hills);
+  const hills=season=>hillLayer(season==='Summer'?'Spring':season);
+  const woodland=scenery('woodland',143,12,1571,highlands.woodland);
+  const copse=scenery('copse',128,32,12259,highlands.copse);
+
   function fence(a,b){
     for(let x=a;x<b;x+=16){
       const y=G(x),u=Math.min(b,x+17),v=G(u),tilt=int(-1,1);
@@ -2761,20 +2661,19 @@ const Paint=(()=>{
     const h=(Glenmoss.time(w)+(w.timeLock||w.localClock?0:elapsed/Glenmoss.hour))%24;
     const light=ease((7.6-Math.abs(h-12.1))/4);
     const dusk=ease(1-Math.abs(Math.abs(h-12.25)-5.9)/2.2);
-    const air=Glenmoss.weatherBlend(w,t);
+    const air=Glenmoss.weatherBlend(w,t),season=Glenmoss.season(w);
     // Keep the horizon above the treetops in the overview. The foreground stays at
     // one canvas pixel per landscape pixel, including in tall, narrow windows.
     const skyHeight=Math.max(130,Y/.741);
     const backdrop=Math.max(1,skyHeight/455);
     ctx.save();ctx.scale(backdrop,backdrop);
-    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h,air);
+    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h,air,season);
     ctx.restore();
     rect(0,Y+180,W,Math.max(0,H-Y-180),'#171727');
     ctx.save();ctx.translate(origin,Y);
-    const season=Glenmoss.season(w);
     const snow=clamp((w.snow||0)*2,season==='Winter' ? .45 : 0,1);
     blit(garden(season),-700,-107);
-    blit(ridges(season),-700,-148);
+    copse(season);
     trees(w,t,left,right,season);
     if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow,t,air.wind);
     blit(soil(season),-700,-70);

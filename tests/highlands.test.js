@@ -31,11 +31,11 @@ function canvas(){
       const side=x<10?'roof':'chimney';
       if(y<tops[side])tops[side]=y;
     },
-    drawImage(image,...args){layers.push({image,args,smooth:this.imageSmoothingEnabled,alpha:this.globalAlpha})}
+    drawImage(image,...args){layers.push({image,args,left:this.tx+args[0],smooth:this.imageSmoothingEnabled,alpha:this.globalAlpha})}
   };
   return {width:528,height:237,colors,layers,tops,rotations,getContext:()=>ctx};
 }
-const source=['monsters','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
+const source=['monsters','highlands','paint'].map(name=>fs.readFileSync(require.resolve('../src/'+name),'utf8')).join('\n');
 const paint=vm.compileFunction(source+'\nreturn Paint;',['Glenmoss','document'])(Glenmoss,{createElement:canvas});
 function render(w,t=1){
   const screen=canvas();
@@ -185,6 +185,38 @@ function treeAt(scene,root){
       Math.abs(y+(height??image.height)-3*scale-Glenmoss.ground(root))<1e-9;
   });
 }
+
+test('Highland hills, woods and riverside trees pan at different speeds and reuse seasonal art',()=>{
+  const w=Glenmoss.create(234);
+  function backdrop(cam){
+    const screen=canvas();
+    paint.render(screen,w,1,cam);
+    return [-180,-143,-128].map(y=>screen.layers.find(l=>l.image.width>=Glenmoss.valleyWidth&&l.args[1]===y));
+  }
+  const spring=backdrop(0),counts=spring.map(l=>l.image.getContext().fills);
+  const panned=backdrop(100);
+  assert.deepEqual(panned.map((l,i)=>spring[i].left-l.left),[22,42,100]);
+  for(const [i,layer] of panned.entries()){
+    assert.equal(layer.image,spring[i].image);
+    assert.equal(layer.image.getContext().fills,counts[i]);
+    assert.equal(layer.smooth,false);
+  }
+  const season=month=>{
+    Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
+    return backdrop(0).map(l=>l.image);
+  };
+  const summer=season(5),autumn=season(8),winter=season(11),again=season(2);
+  assert.equal(summer[0],spring[0].image);
+  assert.ok(spring[0].image.colors.has('#a5b863'));
+  assert.ok(autumn[0].colors.has('#cca071'));
+  assert.ok(winter[0].colors.has('#ebede2'));
+  assert.ok(winter[1].colors.has('#91c3c8'),'the stream still feeds the falls');
+  for(let i=0;i<3;i++){
+    assert.equal(again[i],spring[i].image);
+    assert.notDeepEqual([...summer[i].colors],[...autumn[i].colors]);
+    assert.notDeepEqual([...autumn[i].colors],[...winter[i].colors]);
+  }
+});
 
 test('the four seasons repaint foliage while the same cottages stay put',()=>{
   const w=Glenmoss.create(234);

@@ -296,7 +296,9 @@ Turn on **Settings → Real-world seasons** to follow the calendar. Choose **Nor
 
 With the time zone set to **Automatic**, seasons use your device’s local date in the standalone edition and the server’s local date in Node.js. Seasons update even when paused or reopened and affect trees, crops, wildlife and weather. Switch real-world seasons off to return to the season for the current valley day.
 
-The Highlands scenery follows either calendar. Look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Both timber and stone cottages keep the same low roof pitch year-round, with their chimneys above the gables.
+The Highland hills follow either calendar. Grass covers the rocky slopes in spring and summer, turns gold in autumn and gives way to snow in winter. As the camera moves, the distant ridge drifts past more slowly than the woods above the waterfall.
+
+In the village, look for apple blossom in spring, deeper greens and tall wildflowers in summer, and russet leaves drifting past evergreen pines in autumn. Winter brings frost and a light covering of snow that deepens during snowfall. Both timber and stone cottages keep the same low roof pitch year-round, with their chimneys above the gables.
 
 A new tree takes about **22 minutes** to reach full size in dry weather at 1×. Rain, storms and snow double the growth rate. Burned trees spend another 35 seconds as charred stumps first. The clock lock leaves growth running. The viewer keeps the roots in place and smoothly fills in the growth between updates.
 
@@ -530,7 +532,7 @@ The [design history](docs/design-history.md) traces Glenmoss from its first Moss
 - For HP tuning, the simulation stores health in `life`. [Survival](src/survival.js) defines `healingPerSecond`, `indoorMultiplier`, collapse and first aid. [Core](src/core.js) sets starting HP and the guard recovery threshold. [Combat](src/combat.js) sets raider HP, damage, retreat and monster feeding. [World](src/world.js) advances the rescue countdown.
 - `src/environment.js` handles seasons, weather and calendar events. `src/wildlife.js` handles animals. `src/families.js` handles aging and family life, and `src/chronicle.js` records events and daily totals.
 - `src/backup.js` reads and writes portable browser backups.
-- `src/paint.js` and `src/monsters.js` draw the landscape, animated sprites and lighting on a pixel canvas.
+- `src/paint.js` layers the landscape, sprites and lighting on a pixel canvas. `src/highlands.js` draws the hills and woodlands. `src/monsters.js` draws the monsters.
 - `src/sound.js` mixes synthesized sounds with three short character sounds from `assets/reactions.js` using Web Audio.
 - `src/camera.js` controls the speed and easing of camera pans. `src/frames.js` paces drawing and positions overlapping names.
 - `src/view.js`, `index.html` and `src/style.css` implement the viewer.
