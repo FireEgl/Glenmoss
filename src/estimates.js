@@ -122,7 +122,7 @@ function duration(w,a,id,t,hauling,delay=0){
   }
   if(id==='eat_supper'||id==='light_lantern'){
     const meal=id==='eat_supper',rate=meal?speed.walk:speed.lantern;
-    // Early supper is still selectable while its listing says waiting.
+    // Even an empty pantry has a known dining spot for the estimate.
     if(meal&&!t)t=supperTask(nearestHome(w,a.x));
     const travel=t?walk(a.x,t.x,rate,{stop:meal?3:0,work:meal}):walk(-entry,entry,rate,{work:meal});
     return travel+Math.max(0,workTicks[dutyJobs[id]]-done);
@@ -192,7 +192,8 @@ function plans(w,visitor,only){
     // A claim can delay the start. Estimate the trip to the selected site
     // even when the task cannot be assigned yet.
     const site=cottage===undefined?undefined:cottageByNumber(w,cottage);
-    const inBed=nap&&a.inside;
+    // A bed switch starts while the visitor is still inside the old home.
+    const inBed=nap&&a.inside&&Math.abs(a.x-nap.x)<=3;
     const resting=id==='sleep'&&restedInBed(w,a);
     const outdoorBreak=id==='sleep'&&!a.order&&!target&&!hold&&a.travel===undefined;
     const showActivity=combat||outdoorBreak||inBed||active&&a.vigil;

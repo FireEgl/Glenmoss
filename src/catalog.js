@@ -84,7 +84,7 @@ const GlenmossCatalog=(()=>{
     },
     sleep:{
       job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
-      idleBelow:.5,
+      preferHome:true,idleBelow:.5,
       shortLabel:'Sleep',label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
@@ -107,7 +107,7 @@ const GlenmossCatalog=(()=>{
       estimateFor:'one path or porch lantern lit'
     },
     eat_supper:{
-      job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
+      job:'eat',preferHome:true,approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
       estimateFor:'one meal from the village pantry'
     }
   };

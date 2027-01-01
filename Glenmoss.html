@@ -658,7 +658,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.81.0</footer>
+    <footer id="version">Glenmoss v1.82.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -768,7 +768,7 @@ const GlenmossCatalog=(()=>{
     },
     sleep:{
       job:'sleep',sites:'houses',eligible:safeHome,standby:'Looking for a reading spot',
-      idleBelow:.5,
+      preferHome:true,idleBelow:.5,
       shortLabel:'Sleep',label:'Sleep until reassigned',estimateFor:'full rest, then keep sleeping until reassigned'
     },
     fight_fire:{
@@ -791,7 +791,7 @@ const GlenmossCatalog=(()=>{
       estimateFor:'one path or porch lantern lit'
     },
     eat_supper:{
-      job:'eat',approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
+      job:'eat',preferHome:true,approach:'Heading to supper',label:'Eat supper',standby:'Waiting for supper',
       estimateFor:'one meal from the village pantry'
     }
   };
@@ -1253,7 +1253,7 @@ if(typeof module!=='undefined')module.exports=GlenmossCore;
    pause during danger. An action is display text, never a decision input. */
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {restMax,unassistedRest,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {guardRecovery,safeHome,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
   const defending=a=>a.activityCode==='defend';
@@ -1329,7 +1329,9 @@ const GlenmossVillagers=(()=>{
     const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
-    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||id==='guard'&&a.guardRest;
+    // Early supper has a destination and a travel estimate even while listed as waiting.
+    const earlyMeal=id==='eat_supper'&&a.hunger<=mealTarget;
+    const waiting=!joined||w.paused||!active&&(hold||earlyMeal)||!target||target.blockedBy||id==='guard'&&a.guardRest;
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 
@@ -2198,7 +2200,7 @@ if(typeof module!=='undefined')module.exports=GlenmossSurvival;
 <script>
 /* Cottage sites, materials, building, maintenance and fire damage. */
 const GlenmossConstruction = (() => {
-  const {isProject}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {catalog,isProject,safeHome}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
@@ -2221,7 +2223,7 @@ const GlenmossConstruction = (() => {
   }
   const cottageByNumber=(w,n)=>w.houses.find(h=>h.style+1===n);
   function cottageIssue(w,id,n){
-    if(n===undefined)return;
+    if(n===undefined||catalog[id]?.preferHome)return;
     if(!isProject(id)&&id!=='fight_fire')return 'The '+id+' duty does not accept a cottage number.';
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
@@ -2360,7 +2362,9 @@ const GlenmossConstruction = (() => {
     const t=a.task;
     if(!t||!['repair','deliver','eat','sleep'].includes(t.job))return;
     const h=w.houses.find(b=>b.x===t.x);
-    const unsafe=t.job==='sleep'?(!h||!suitableSite.sleep(h)):h&&(h.fire||h.build!==10);
+    if(!h&&t.job!=='sleep')return; // Meals and deliveries can use the mill.
+    const shelter=t.job==='sleep'||t.job==='eat';
+    const unsafe=shelter?(!h||!safeHome(h)):h.fire||h.build!==10;
     if(unsafe)releaseTask(a,lostCottage(h,t.job));
   }
   function ignite(w,b){
@@ -5058,7 +5062,7 @@ if(typeof module!=='undefined')module.exports=GlenmossEnvironment;
 /* Plan tasks, arbitrate claims and check orders against the current world. */
 const GlenmossDuties = (() => {
   const {catalog,waitingLabel,winterIssue}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {dutyJobs,exclusive,siteTask,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {dutyJobs,exclusive,siteTask}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {restedInBed,taskFor,waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const {edge,clamp,season,farmPlots,readyOrchard,nearest,safeHome,cottagePercent,population,monsterById,
     game,huntingLimit,crossbowRange,dark,extended,nearbyFoe,
@@ -5170,6 +5174,16 @@ const GlenmossDuties = (() => {
     }else reason=order.rescueFor?order.rescueFor+' is no longer awaiting rescue.':'Nobody needs rescuing.';
     unavailable(a,reason,claimed?'Rescue covered':'Rescue ended');
   }
+  // Only meals and sleep can switch to another home. A building job or
+  // fire order must keep its exact site, even if a better one opens up.
+  function preferredHome(w,n){
+    if(n===undefined)return;
+    const h=cottageByNumber(w,n);
+    if(h&&safeHome(h))return h;
+  }
+  function dutyHome(w,a,id,nearest){
+    return a.order?.duty===id&&preferredHome(w,a.order.cottage)||nearest;
+  }
   // Validate explicit destinations before replacing an existing order.
   function targetIssue(w,duty,cottage,monsterId){
     if(monsterId===undefined)return cottageIssue(w,duty,cottage);
@@ -5181,6 +5195,11 @@ const GlenmossDuties = (() => {
   function checkVisitorWork(w,a){
     const {order}=a;
     if(!order||a.cargo?.duty===order.duty)return;
+    if(order.cottage!==undefined&&catalog[order.duty].preferHome){
+      const h=preferredHome(w,order.cottage);
+      // A forced detour takes priority, including a refuge reached mid-walk.
+      if(!h||a.fear&&a.task?.x!==h.x)delete order.cottage;
+    }
     const {duty:id,cottage}=order;
     if(id==='sleep'){
       if(!w.houses.some(safeHome))
@@ -5284,9 +5303,8 @@ const GlenmossDuties = (() => {
         jobs.attend_funeral={x:grave.x,label:'Mourn '+(w.funeral?.name||grave.name)};
     }
     const home=nearestHome(w,a.x);
-    if(home)jobs.sleep=sleepTask(home);
-    // The hunger threshold is a listing hint. An explicit order can eat early.
-    if((!preview||a.hunger>mealTarget)&&mealAvailable(w))jobs.eat_supper=supperTask(home);
+    if(home)jobs.sleep=sleepTask(dutyHome(w,a,'sleep',home));
+    if(mealAvailable(w))jobs.eat_supper=supperTask(dutyHome(w,a,'eat_supper',home));
     const lamp=lampTask(w,a);
     if(lamp)jobs.light_lantern=lamp;
     const shift=miningTask(w,a,true);
@@ -5358,19 +5376,23 @@ const GlenmossDuties = (() => {
   function selectDuty(w,a,duty,cottage,options={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||targetIssue(w,duty,cottage,options.monsterId))return false;
     delete a.failedDuty;
+    const preferred=catalog[duty].preferHome&&preferredHome(w,cottage);
+    if(catalog[duty].preferHome&&!preferred)cottage=undefined;
+    const nap=duty==='sleep'&&a.task?.job==='sleep';
+    const sameBed=nap&&(!preferred||a.task.x===preferred.x);
     // An explicit nap lasts until reassignment. Repeating it at full rest
     // in the same safe bed needs no new order or second cycle of credit.
-    if(duty==='sleep'&&restedInBed(w,a))return true;
+    if(sameBed&&restedInBed(w,a))return true;
     const same=a.order?.duty===duty&&a.order.cottage===cottage&&a.order.monsterId===options.monsterId;
     const danger=unsafeDutyReason(w,a,duty);
     // A matching order can take over an automatic nap or a spare bucket
     // already on its way. Preserve the destination and progress.
-    const adopt=!a.order&&duty==='sleep'&&a.task?.job==='sleep'||
+    const adopt=!a.order&&sameBed||
       duty==='fight_fire'&&a.task?.job==='douse'&&(cottage===undefined||cottageByNumber(w,cottage)?.id===a.task.id);
     if(!same){
       startOrder(a,duty,cottage,options);
       delete a.activityCode;delete a.vigil;
-      if(!adopt)endBedWalk(a);
+      if(!nap)endBedWalk(a);
       if(a.bed)leaveBed(a);
       if(a.task?.job==='douse'){
         if(adopt)a.order.fireTarget=a.task.id;
@@ -5430,7 +5452,7 @@ const GlenmossDuties = (() => {
     };
   }
 
-  return {matchingSites,siteTasks,huntingTask,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
+  return {matchingSites,siteTasks,huntingTask,dutyHome,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossDuties;
 
@@ -5454,7 +5476,7 @@ const GlenmossBehavior = (() => {
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
-  const {siteTasks,huntingTask,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
+  const {siteTasks,huntingTask,dutyHome,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
   // Readers keep their seat indoors. Outside, a leisure break or a tired
   // visitor without shelter seeks a quiet spot. Other idle readers stay put.
@@ -5471,8 +5493,10 @@ const GlenmossBehavior = (() => {
       return readBook(w,a,inCottage,bedtime);
     }
     if(a.bed)leaveBed(a);
-    if(a.task?.job!=='sleep')a.task=sleepTask(home);
-    else if(a.task.x!==home.x){
+    if(a.task?.job!=='sleep'){
+      home=dutyHome(w,a,'sleep',home);
+      a.task=sleepTask(home);
+    }else if(a.task.x!==home.x){
       const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
       if(destination)home=destination;
       else a.task=sleepTask(home);
@@ -5663,6 +5687,7 @@ const GlenmossBehavior = (() => {
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
     if(a.morningDelay&&!inCottage)delete a.morningDelay;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
+      (a.order?.cottage===undefined||a.order.cottage===home.style+1)&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(!indoorOrder&&(funnel||retreat)){
       const threat=funnel||(foe&&Math.abs(foe.x-a.x)<134?foe:null);

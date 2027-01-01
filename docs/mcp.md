@@ -219,10 +219,10 @@ An invalid, dead or escaped target leaves the current assignment intact. Only `g
 
 ### Choosing a cottage
 
-Starting with **1.55.0**, pass an optional positive integer `cottage` to `select_duty` to work on a particular site.
+Pass an optional positive integer `cottage` to `select_duty`. Omit it to let the visitor choose automatically.
 
 ```json
-{"duty":"repair","cottage":2}
+{"duty":"eat_supper","cottage":2}
 ```
 
 Use the numbers from `list_duties`. They match the village journal. The number identifies a site even if the building burns down.
@@ -233,12 +233,17 @@ Use the numbers from `list_duties`. They match the village journal. The number i
 | `rebuild` | `context.sites[].cottage` | Ruin, including a partial rebuild |
 | `repair` | `context.sites[].cottage` | Damaged standing cottage |
 | `fight_fire` | `context.fires[].cottage` | Burning cottage, including all bucket trips |
+| `sleep`, `eat_supper` | `context.sites[].cottage` in the `sleep` entry | Finished cottage above 5% integrity with no fire |
 
-Omitting the number keeps automatic selection. Builders start with the first eligible plot, and a firefighting order can also cover a tree. To switch sites, send the same duty with a different number. After `wait:false`, use `continueOrder` alone to wait for the exact order. The target stays attached.
+**Meals and sleep.** Starting in 1.82.0, these duties treat the number as a preference. Several visitors can use the same cottage. If the requested cottage is missing or unsafe, the visitor chooses the nearest safe cottage. Without safe shelter, supper uses the mill and sleep fails. Choosing a different safe bed works even at full rest.
+
+If the chosen cottage becomes unsafe during the trip, the visitor can switch destinations on the same order. The wait can return `interrupted`. Check `assignment.x` and the updated estimate. Automatic selection clears `assignment.cottage`. Emergency shelter takes priority over a preferred door.
+
+**Construction, repairs and firefighting.** The number fixes the worksite. Without a number, builders start with the first eligible plot and firefighters can also choose a tree. To switch sites, send the same duty with a different number. After `wait:false`, use `continueOrder` alone to wait for the exact order.
 
 A numbered order fails immediately if another worker has the claim. The result names the worker and the requested cottage. A shortage at the chosen site ends the order even if supplies would cover another cottage.
 
-A request for a nonexistent cottage or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "failed"` and names the affected cottage. Paid work stays with a standing cottage and a new order can continue the repair after the fire is out.
+A nonexistent worksite or an incompatible job returns an error and leaves the existing assignment in place. A fire during a repair returns `outcome: "failed"` and names the affected cottage. Paid work stays with a standing cottage and a new order can continue the repair after the fire is out.
 
 ### Danger alerts
 

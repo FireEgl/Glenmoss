@@ -19,7 +19,10 @@ function context(w,a,id,single){
     }))};
   }
   if(id==='mine')return {tunnels:v.mineTunnels(w)};
-  if(id==='sleep')return {safeCottages:matchingSites(w,id).length};
+  if(id==='sleep'){
+    const homes=matchingSites(w,id);
+    return {safeCottages:homes.length,sites:single?undefined:homes.map(h=>({cottage:h.style+1,x:h.x}))};
+  }
   if(id==='eat_supper')return {food:single?w.food:undefined,portionsPerMeal:1,reservedForAid:v.reservedMeals(w)};
   if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
   if(id==='light_lantern'){

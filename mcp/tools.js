@@ -50,7 +50,7 @@ const tools={
   },
   select_duty:{
     description:'Choose one work cycle. Earlier deliveries, including water, finish first. By default, wait through initial pauses until completion or interruption. '+
-      'wait:false returns the assignment and estimatedSeconds immediately. Optionally specify cottage for build, rebuild, repair or fight_fire. '+
+      'wait:false returns the assignment and estimatedSeconds immediately. Optional cottage sets a worksite for build, rebuild, repair or fight_fire, or a preference for sleep or eat_supper. '+
       'in_progress means work continues. New or escalating dangers, say and duty_reason can end the wait early. Reminders never do. '+
       'With a progress token, get updates every 45 real seconds. Without one, ongoing work returns in_progress after 50 seconds. '+
       'Send continueOrder alone with the returned orderId to keep waiting or get the finished result. Sending duty again can start another cycle. '+
@@ -60,7 +60,7 @@ const tools={
     input:{duty:z.string().min(1).max(32).optional().describe('Choose a duty from list_duties. Omit for continueOrder.'),
       continueOrder:z.number().int().positive().optional().describe('Use only this field. Wait for your existing orderId or return its outcome without starting work.'),
       wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
-      cottage:z.number().int().positive().optional().describe('Work only on this cottage number from context.sites or context.fires.'),
+      cottage:z.number().int().positive().optional().describe('Exact site from context.sites or context.fires. For sleep and eat_supper, prefer a number from sleep.context.sites and fall back automatically if unavailable.'),
       monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit to patrol for monsters and hunt for food.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}

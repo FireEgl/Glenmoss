@@ -1,6 +1,6 @@
 /* Cottage sites, materials, building, maintenance and fire damage. */
 const GlenmossConstruction = (() => {
-  const {isProject}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {catalog,isProject,safeHome}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {waterTrip}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {speed,workTicks}=Work;
@@ -23,7 +23,7 @@ const GlenmossConstruction = (() => {
   }
   const cottageByNumber=(w,n)=>w.houses.find(h=>h.style+1===n);
   function cottageIssue(w,id,n){
-    if(n===undefined)return;
+    if(n===undefined||catalog[id]?.preferHome)return;
     if(!isProject(id)&&id!=='fight_fire')return 'The '+id+' duty does not accept a cottage number.';
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
@@ -162,7 +162,9 @@ const GlenmossConstruction = (() => {
     const t=a.task;
     if(!t||!['repair','deliver','eat','sleep'].includes(t.job))return;
     const h=w.houses.find(b=>b.x===t.x);
-    const unsafe=t.job==='sleep'?(!h||!suitableSite.sleep(h)):h&&(h.fire||h.build!==10);
+    if(!h&&t.job!=='sleep')return; // Meals and deliveries can use the mill.
+    const shelter=t.job==='sleep'||t.job==='eat';
+    const unsafe=shelter?(!h||!safeHome(h)):h.fire||h.build!==10;
     if(unsafe)releaseTask(a,lostCottage(h,t.job));
   }
   function ignite(w,b){

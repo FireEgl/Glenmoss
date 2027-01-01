@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const sim=require('../src/world');
 const {walk,pursue,speed,step,finishMove,footLength}=require('../src/motion');
 const {travelTicks,yearTicks}=require('../src/work');
+const {carry}=require('../src/orders');
 const {interpolate}=require('../src/frames');
 const plans=require('../src/estimates');
 const duties=require('../mcp/duties');
@@ -162,6 +163,30 @@ for(const job of ['harvest','mine','fight_fire','rescue','light_lantern','build'
     assert.equal(w.tick,expected);
   });
 }
+
+for(const duty of ['sleep','eat_supper'])test('queued '+duty+' uses the preferred cottage after delivery and forecasts a lost roof',()=>{
+  for(const fire of [false,true]){
+    const {w,a}=valley(0),[near,far]=w.houses;
+    far.build=10;
+    a.x=near.x+85;
+    carry(w,a,'eggs',2,0,'collect_eggs');
+    assert.ok(sim.selectDuty(w,a,duty,2));
+    assert.equal(a.task.job,'deliver');
+    assert.equal(duties(w,a,duty)[0].x,far.x);
+    const forecast=()=>w.tick+plans(w,a,duty)[0].ticks;
+    const initial=forecast();
+    if(fire)Object.assign(far,{fire:60,fireAge:0,spread:true});
+    sim.tick(w);
+    const expected=forecast(),home=fire?near:far;
+    assert.ok(fire?expected<initial:expected===initial);
+    assert.equal(duties(w,a,duty)[0].x,home.x);
+    while(a.order&&w.tick<=expected)sim.tick(w);
+    assert.equal(w.tick,expected);
+    assert.equal(a.completedCycles.collect_eggs,1);
+    assert.equal(a.completedCycles[duty],1);
+    assert.ok(a.inside&&Math.abs(a.x-home.x)<=3);
+  }
+});
 
 test('the mining estimate follows meal pace through a birthday and a ration mid-trip',()=>{
   const {w,a}=valley(0,53);

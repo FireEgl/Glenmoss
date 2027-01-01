@@ -3,7 +3,7 @@
    pause during danger. An action is display text, never a decision input. */
 const GlenmossVillagers=(()=>{
   const {catalog,dutyJobs}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
-  const {restMax,unassistedRest}=typeof module!=='undefined'?require('./work'):GlenmossWork;
+  const {restMax,unassistedRest,mealTarget}=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {guardRecovery,safeHome,sleepingIndoors}=typeof module!=='undefined'?require('./core'):GlenmossCore;
 
   const defending=a=>a.activityCode==='defend';
@@ -79,7 +79,9 @@ const GlenmossVillagers=(()=>{
     const active=!!task||combat;
     const target=task||preview;
     const hold=dutyHold(a,id);
-    const waiting=!joined||w.paused||!active&&hold||!target||target.blockedBy||id==='guard'&&a.guardRest;
+    // Early supper has a destination and a travel estimate even while listed as waiting.
+    const earlyMeal=id==='eat_supper'&&a.hunger<=mealTarget;
+    const waiting=!joined||w.paused||!active&&(hold||earlyMeal)||!target||target.blockedBy||id==='guard'&&a.guardRest;
     return {target,task,combat,active,hold,state:waiting?'waiting':active?'active':'ready'};
   }
 

@@ -219,6 +219,85 @@ test('a nap can start before its order and continue after the order ends',()=>{
   assert.ok(!a.stayAsleep);
 });
 
+for(const duty of ['sleep','eat_supper']){
+  test(duty+' falls back to automatic selection for an unavailable cottage',()=>{
+    for(const patch of [{build:5},{build:0,health:0,burnedAt:1},{build:10,fire:60},{build:10,health:5}]){
+      const {w,a}=village(),[home,other]=w.houses;
+      Object.assign(other,patch);
+      assert.ok(sim.selectDuty(w,a,duty,2));
+      assert.equal(a.order.cottage,undefined);
+      assert.equal(a.task.x,home.x);
+      assert.equal(duties(w,a,duty)[0].x,home.x);
+    }
+  });
+
+  test(duty+' switches homes without losing the order if the chosen cottage becomes unsafe mid-walk',()=>{
+    const {w,a}=village(),[home,other]=w.houses;
+    other.build=10;
+    assert.ok(sim.selectDuty(w,a,duty,2));
+    const order=a.order,watch=observeOrder(w,a);
+    for(let i=0;i<20;i++)sim.tick(w);
+    assert.equal(a.task.x,other.x);
+    assert.ok(a.x>home.x+3);
+    other.health=5;
+    sim.tick(w);
+    assert.equal(a.order,order);
+    assert.match(watch().reason,/Cottage 2 is no longer safe/);
+    assert.equal(a.order.cottage,undefined);
+    assert.equal(a.task.x,home.x);
+    assert.equal(duties(w,a,duty)[0].x,home.x);
+    other.health=100;
+    for(let i=0;i<100&&a.order;i++)sim.tick(w);
+    assert.deepEqual(watch(),{outcome:'completed'});
+    assert.ok(a.inside&&Math.abs(a.x-home.x)<=3);
+  });
+
+  test(duty+' keeps a visitor inside the current shelter when danger blocks a requested move',()=>{
+    const {w,a}=village(),[home,other]=w.houses;
+    other.build=10;
+    a.inside=true;
+    w.actors.push(Object.assign(monster(w),{x:a.x+45}));
+    assert.ok(sim.selectDuty(w,a,duty,2));
+    for(let i=0;i<40&&a.order;i++){
+      sim.tick(w);
+      assert.ok(a.inside&&a.x===home.x);
+    }
+    assert.equal(a.completedCycles[duty],1);
+  });
+}
+
+test('choosing another bedroom moves both an automatic napper and a fully rested sleeper',()=>{
+  const {w,a}=village(),[first,second]=w.houses;
+  second.build=10;
+  a.rest=sim.restMax/3;
+  sim.tick(w);
+  assert.ok(a.inside&&a.task.x===first.x&&!a.order);
+  for(const cottage of [2,1]){
+    const home=w.houses[cottage-1];
+    assert.ok(sim.selectDuty(w,a,'sleep',cottage));
+    assert.equal(a.task.x,home.x);
+    assert.match(duties(w,a,'sleep')[0].description,new RegExp('Heading to cottage '+cottage));
+    assert.ok(a.order);
+    for(let i=0;i<800&&a.order;i++)sim.tick(w);
+    assert.ok(a.stayAsleep&&a.inside&&Math.abs(a.x-home.x)<=3);
+    assert.ok(sim.selectDuty(w,a,'sleep',cottage));
+    assert.equal(a.order,undefined);
+  }
+  assert.equal(a.completedCycles.sleep,2);
+});
+
+test('a cottage preference still allows supper at the mill when there is no safe bed',()=>{
+  const {w,a}=village();
+  w.houses[0].build=0;
+  assert.equal(sim.selectDuty(w,a,'sleep',1),false);
+  assert.match(a.failedDuty.reason,/No safe cottage/);
+  assert.ok(sim.selectDuty(w,a,'eat_supper',1));
+  assert.equal(a.task.x,220);
+  for(let i=0;i<300&&a.order;i++)sim.tick(w);
+  assert.equal(a.completedCycles.eat_supper,1);
+  assert.ok(!a.inside);
+});
+
 test('a sleep order follows a safe detour and stops when both routes are blocked',()=>{
   const {w,a}=village(),[near,far]=w.houses;
   far.build=10;

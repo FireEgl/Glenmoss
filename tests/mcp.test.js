@@ -3431,6 +3431,40 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' selects a numbered
   assert.equal((await call('select_duty',{duty:'repair',wait:false})).assignment.x,near.x);
 });
 
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' honors a preferred cottage for supper and sleep and reports the actual destination',{timeout:7000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Rowan',stdio);
+  const [west,east]=w.houses;
+  Object.assign(east,{build:10,health:76});
+  a.x=west.x;
+  const select=(await client.listTools()).tools.find(t=>t.name==='select_duty');
+  assert.match(select.inputSchema.properties.cottage.description,/sleep and eat_supper/);
+  const list=async id=>(await call('list_duties')).duties.find(d=>d.id===id);
+  assert.deepEqual((await list('sleep')).context.sites,[{cottage:1,x:west.x},{cottage:2,x:east.x}]);
+  for(const [duty,cottage,home] of [['eat_supper',2,east],['sleep',1,west]]){
+    const auto=await list(duty);
+    const {orderId,assignment}=await call('select_duty',{duty,cottage,wait:false});
+    assert.equal(assignment.cottage,cottage);
+    assert.equal(assignment.x,home.x);
+    assert.ok(assignment.estimatedSeconds>auto.estimatedSeconds);
+    const plan=await list(duty);
+    assert.equal(plan.x,home.x);
+    assert.equal(plan.estimatedSeconds,assignment.estimatedSeconds);
+    const resumed=call('select_duty',{continueOrder:orderId});
+    await until(()=>a.order?.clientWaiting);
+    for(let i=0;i<plan.estimatedSeconds/v.step&&a.order;i++)run(1);
+    assert.ok(!a.order&&a.inside&&Math.abs(a.x-home.x)<=3);
+    const done=await resumed;
+    assert.equal(done.completedDuty,duty);
+    assert.equal(done.cottage,cottage);
+  }
+  for(const duty of ['eat_supper','sleep']){
+    const {assignment}=await call('select_duty',{duty,cottage:3,wait:false});
+    assert.equal(assignment.x,west.x);
+    assert.equal(assignment.cottage,undefined);
+  }
+});
+
 test('incompatible cottage requests leave the pending job intact',async t=>{
   const {w,join}=await manualValley(t);
   const {a,client,call}=await join('Briar');

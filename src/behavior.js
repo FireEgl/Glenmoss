@@ -16,7 +16,7 @@ const GlenmossBehavior = (() => {
   const {performTask}=typeof module!=='undefined'?require('./actions'):GlenmossActions;
   const {approachingTornado}=typeof module!=='undefined'?require('./weather'):GlenmossWeather;
   const {celebrate}=typeof module!=='undefined'?require('./environment'):GlenmossEnvironment;
-  const {siteTasks,huntingTask,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
+  const {siteTasks,huntingTask,dutyHome,dutyTasks}=typeof module!=='undefined'?require('./duties'):GlenmossDuties;
 
   // Readers keep their seat indoors. Outside, a leisure break or a tired
   // visitor without shelter seeks a quiet spot. Other idle readers stay put.
@@ -33,8 +33,10 @@ const GlenmossBehavior = (() => {
       return readBook(w,a,inCottage,bedtime);
     }
     if(a.bed)leaveBed(a);
-    if(a.task?.job!=='sleep')a.task=sleepTask(home);
-    else if(a.task.x!==home.x){
+    if(a.task?.job!=='sleep'){
+      home=dutyHome(w,a,'sleep',home);
+      a.task=sleepTask(home);
+    }else if(a.task.x!==home.x){
       const destination=w.houses.find(h=>h.x===a.task.x&&safeHome(h));
       if(destination)home=destination;
       else a.task=sleepTask(home);
@@ -225,6 +227,7 @@ const GlenmossBehavior = (() => {
     const inCottage=wasInside&&home&&Math.abs(home.x-a.x)<=3;
     if(a.morningDelay&&!inCottage)delete a.morningDelay;
     const indoorOrder=inCottage&&a.agent&&a.task?.job!=='collect'&&
+      (a.order?.cottage===undefined||a.order.cottage===home.style+1)&&
       (bedtime||a.order?.duty==='eat_supper'&&mealAvailable(w));
     if(!indoorOrder&&(funnel||retreat)){
       const threat=funnel||(foe&&Math.abs(foe.x-a.x)<134?foe:null);
