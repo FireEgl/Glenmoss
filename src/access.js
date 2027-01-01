@@ -1,7 +1,7 @@
 'use strict';
 // Node only. The shared viewer and every MCP transport request use the
 // same direct peer, destination and browser-origin checks.
-const {isIP,SocketAddress}=require('node:net');
+const {BlockList,isIP,SocketAddress}=require('node:net');
 const {parseArgs}=require('node:util');
 
 function address(ip){
@@ -25,17 +25,41 @@ function localHost(socket,authority,bind){
     !!bind&&!isIP(bind)&&matches(bind);
 }
 
+function network(item){
+  const [raw,bits,extra]=item.trim().split('/');
+  const ip=address(raw);
+  const invalid=()=>{throw Error('Invalid --trusted-ips entry '+JSON.stringify(item)+'. Use an IPv4 or IPv6 address or CIDR network.')};
+  if(!ip||extra!==undefined)return invalid();
+  const ipv4=isIP(ip)===4,width=ipv4?32:128;
+  let prefix=width;
+  if(bits!==undefined){
+    if(!/^(0|[1-9]\d{0,2})$/.test(bits))return invalid();
+    // A mapped address such as ::ffff:192.168.1.0/120 becomes IPv4 /24.
+    prefix=Number(bits)-(ipv4&&isIP(raw)===6?96:0);
+    if(prefix<0||prefix>width)return invalid();
+  }
+  const unspecified=ip==='0.0.0.0'||ip==='::';
+  // Keep bare wildcard addresses invalid. Trusting an entire family
+  // requires an explicit 0.0.0.0/0 or ::/0.
+  if((unspecified&&prefix===width)||(!unspecified&&prefix===0))return invalid();
+  return {ip,prefix,family:ipv4?'ipv4':'ipv6',local:loopback(ip)&&prefix>=(ipv4?8:128)};
+}
+
 function access(ips=[],bind,origin){
-  const trusted=new Set(['127.0.0.1','::1']);
-  for(const item of ips){
-    const ip=address(item.trim());
-    if(!ip||ip==='0.0.0.0'||ip==='::')
-      throw Error('Use --trusted-ips with a comma-separated list of exact IPv4 or IPv6 client addresses.');
-    trusted.add(ip);
+  // Use Node's subnet matcher as an allowlist. Separate lists keep broad
+  // IPv6 prefixes from also matching IPv4 peers on dual-stack listeners.
+  const ranges={ipv4:new BlockList(),ipv6:new BlockList()};
+  const rules=['127.0.0.1','::1',...ips].map(network);
+  for(const {ip,prefix,family} of rules)ranges[family].addSubnet(ip,prefix,family);
+  function trusted(raw){
+    const ip=address(raw);
+    if(!ip)return false;
+    const family=isIP(ip)===4?'ipv4':'ipv6';
+    return ranges[family].check(ip,family);
   }
   // Leaving the host unspecified asks Node to listen on all interfaces
   // with IPv4 fallback on systems without IPv6.
-  const remote=[...trusted].some(ip=>!loopback(ip));
+  const remote=rules.some(rule=>!rule.local);
   const host=bind||(remote?undefined:'127.0.0.1');
   // HTTPS termination or a different public hostname needs an explicit
   // origin. Never derive it from a client-supplied forwarded host.
@@ -43,13 +67,13 @@ function access(ips=[],bind,origin){
   if(external&&(!['http:','https:'].includes(external.protocol)||
       external.href!==external.origin+'/'))throw Error('GLENMOSS_ORIGIN must be an HTTP or HTTPS origin.');
   function canControl({socket,headers}){
-    if(!trusted.has(address(socket.remoteAddress)))return false;
+    if(!trusted(socket.remoteAddress))return false;
     const chain=headers['x-forwarded-for'],authority=headers.host;
     if(!authority||headers['sec-fetch-site']==='cross-site')return false;
     if(chain!==undefined){
       // Clients and proxies share one list. A single unknown or malformed
       // hop makes the whole chain read-only, even with a forged prefix.
-      if(!chain.split(',').every(ip=>trusted.has(address(ip.trim()))))return false;
+      if(!chain.split(',').every(ip=>trusted(ip.trim())))return false;
       if(external)return authority===external.host&&
         (headers.origin===undefined||headers.origin===external.origin);
     }else if(Object.keys(headers).some(h=>h==='forwarded'||h==='x-real-ip'||h.startsWith('x-forwarded-')))return false;

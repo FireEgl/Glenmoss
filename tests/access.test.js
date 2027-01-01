@@ -34,9 +34,51 @@ test('exact remote entries add to loopback and open the listener unless HOST is 
   assert.equal(serverOptions(args,{HOST:'127.0.0.1'}).host,'127.0.0.1');
 });
 
+test('a LAN range works alongside exact addresses, including on dual-stack sockets',()=>{
+  const args=['--trusted-ips','192.168.1.0/24, 192.0.2.11','--trusted-ips=10.0.0.128/25'];
+  const {canControl,host}=serverOptions(args,{});
+  assert.equal(host,undefined);
+  assert.equal(serverOptions(args,{HOST:'127.0.0.1'}).host,'127.0.0.1');
+  for(const ip of ['127.0.0.1','::1','192.168.1.0','192.168.1.255','::ffff:192.168.1.42',
+    '::ffff:c0a8:101','192.0.2.11','10.0.0.128','10.0.0.255'])assert.ok(canControl(request(ip)),ip);
+  for(const ip of ['192.168.0.255','192.168.2.0','192.168.10.1','::ffff:192.168.2.42',
+    '::192.168.1.42','192.0.2.12','10.0.0.127','10.0.1.0'])assert.ok(!canControl(request(ip)),ip);
+});
+
+test('IPv6 and IPv4-mapped ranges check the socket and every forwarded hop',()=>{
+  const args=['--trusted-ips=2001:db8:abcd:8000::/49,::ffff:192.0.2.0/120'];
+  const {canControl}=serverOptions(args,{});
+  const forwarded=chain=>canControl(request('192.0.2.34',{'x-forwarded-for':chain}));
+  assert.ok(forwarded('2001:0DB8:abcd:8000::, ::ffff:192.0.2.7'));
+  assert.ok(forwarded('2001:db8:abcd:ffff:ffff:ffff:ffff:ffff'));
+  assert.ok(!forwarded('2001:db8:abcd:7fff::1'));
+  assert.ok(!forwarded('192.0.2.7, 192.0.3.9'));
+  assert.ok(!forwarded('192.0.2.0/24'));
+  assert.ok(!canControl(request('192.0.3.1',{'x-forwarded-for':'192.0.2.1'})));
+});
+
+test('loopback ranges stay local and single-address prefixes keep their exact scope',()=>{
+  const list=ips=>serverOptions(['--trusted-ips='+ips],{});
+  assert.equal(list('127.0.0.0/8,::1/128').host,'127.0.0.1');
+  assert.equal(list('126.0.0.0/7').host,undefined);
+  const {canControl}=list('192.0.2.3/32,2001:db8::7/128');
+  assert.ok(canControl(request('192.0.2.3'))&&canControl(request('2001:db8::7')));
+  assert.ok(!canControl(request('192.0.2.2'))&&!canControl(request('2001:db8::6')));
+});
+
+test('explicit zero prefixes only grant access to their own IP family',()=>{
+  const ipv6=serverOptions(['--trusted-ips=::/0'],{}).canControl;
+  assert.ok(ipv6(request('2001:db8::9')));
+  assert.ok(!ipv6(request('::ffff:192.0.2.9'))&&!ipv6(request('192.0.2.9')));
+  const ipv4=serverOptions(['--trusted-ips=0.0.0.0/0'],{}).canControl;
+  assert.ok(ipv4(request('192.0.2.9'))&&!ipv4(request('2001:db8::9')));
+});
+
 test('invalid lists and ambiguous settings fail before a server can listen',()=>{
   for(const value of ['',',','localhost','*','127.1','::','0.0.0.0','::ffff:0.0.0.0','192.0.2.1,',
-    '::1,not-an-ip','10.0.0.0/8','[::1]','fe80::1%eth0','192.0.2.7:8000']){
+    '::1,not-an-ip','[::1]','fe80::1%eth0','192.0.2.7:8000','10.0.0.0/','10.0.0.0/33','10.0.0.0/-1',
+    '10.0.0.0/08','10.0.0.0/8/9','10.0.0.0/0','10.0.0.0/2e1','10.0.0.0/ 8','10.0.0.0/8,::1/129',
+    '2001:db8::/64.0','::ffff:192.0.2.0/24','::ffff:192.0.2.0/129','0.0.0.0/32','::/128']){
     assert.throws(()=>serverOptions(['--trusted-ips='+value],{}),/trusted-ips/);
   }
   assert.throws(()=>serverOptions(['--trusted-ips'],{}),/trusted-ips/);

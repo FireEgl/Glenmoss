@@ -110,8 +110,8 @@ test('MCP is opt-in, checks origin and optional bearer token, and rejects unknow
   assert.equal((await req(auth)).status,400);
 });
 
-test('spectators can watch but cannot write settings or use any part of an MCP session',async t=>{
-  const {url,snapshot}=await valley(t,true,['--trusted-ips','192.0.2.5,2001:db8::8']);
+test('spectators outside trusted subnets can watch but cannot write settings or use any part of an MCP session',async t=>{
+  const {url,snapshot}=await valley(t,true,['--trusted-ips','192.0.2.0/29,2001:db8::/64']);
   const trusted={'x-forwarded-for':'2001:db8::8, 192.0.2.5'};
   const spectator={'x-forwarded-for':'127.0.0.1, 192.0.2.9'};
   const post=(headers,query)=>fetch(url+'/world?'+query,{method:'POST',headers:{'x-glenmoss':'watch',...headers}});

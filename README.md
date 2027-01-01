@@ -24,9 +24,17 @@ By default the server listens on `127.0.0.1`. It always trusts clients at `127.0
 node server.js --mcp --trusted-ips 192.168.1.42,192.168.1.57
 ```
 
-Use exact IPv4 or IPv6 addresses separated by commas, or repeat the option. To run without MCP, omit `--mcp`. For a visitors-only valley use `--visitors-only` in its place. With npm scripts, pass the flag after a double dash, e.g. `npm run visitors -- --trusted-ips 192.168.1.42`.
+To trust every device on a LAN from `192.168.1.0` through `192.168.1.255`, use its CIDR network.
 
-**Listing a remote IP opens the listener on all interfaces** unless you set `HOST` to a specific server address. Anyone who can reach the port can see the valley and read the full world snapshot, including visitor chat, duty reasons and history. Limit the port to your private network or VPN with a firewall. Use stable client addresses. Devices sharing an address share its privileges.
+```sh
+node server.js --mcp --trusted-ips 192.168.1.0/24
+```
+
+You can mix individual IPv4 and IPv6 addresses with CIDR networks, e.g. `--trusted-ips 192.168.1.0/24,10.0.0.5,fd12:3456:789a::/64`, or repeat the option. **Every device in a trusted range, including guests, can change shared settings and access enabled MCP tools** subject to the MCP token if configured. Avoid `0.0.0.0/0` and `::/0` unless you intend to trust every IPv4 or IPv6 client respectively.
+
+To run without MCP, omit `--mcp`. For a visitors-only valley use `--visitors-only` in its place. With npm scripts, pass the flag after a double dash, e.g. `npm run visitors -- --trusted-ips 192.168.1.0/24`.
+
+**Listing a remote IP or network opens the listener on all interfaces** unless you set `HOST` to a specific server address. Anyone who can reach the port can see the valley and read the full world snapshot, including visitor chat, duty reasons and history. Limit the port to your private network or VPN with a firewall. Use stable client addresses for individual entries. Devices sharing an address share its privileges.
 
 If the server's LAN address is `192.168.1.10`, viewers open `http://192.168.1.10:3000/`. Trusted clients may also use `http://192.168.1.10:3000/mcp` when enabled. Other viewers see **View only**. They can use the journal and change their own camera, sound and frame rate. Only trusted clients can pause, change speed, or set the clock, time zone and season. The server enforces this on every request.
 
@@ -34,7 +42,7 @@ For a watch-only LAN with MCP restricted to the local machine, use `HOST=0.0.0.0
 
 ### Reverse proxies
 
-Every trusted IP can also forward requests. Glenmoss checks the actual socket peer first. When `X-Forwarded-For` is present, **every address in the chain** must also be trusted for control or MCP. Untrusted, malformed or empty entries give view-only access. Other forwarding headers alone cannot grant control.
+Every trusted IP can also forward requests. Glenmoss checks the actual socket peer first. When `X-Forwarded-For` is present, **every address in the chain** must also match a trusted IP or network for control or MCP. The header itself must contain individual IP addresses. Untrusted, malformed or empty entries give view-only access. Other forwarding headers alone cannot grant control.
 
 Configure the proxy to overwrite incoming `X-Forwarded-For` with the real client IP at the network boundary. Each subsequent trusted proxy must append the peer it saw. **A proxy or tunnel that supplies no forwarding information makes every client look like the proxy itself.** Keep the backend private. When both services run on one machine, set `HOST=127.0.0.1`.
 
