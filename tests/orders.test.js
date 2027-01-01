@@ -324,6 +324,26 @@ test('guards claim loose meat once, keep it through expiry and credit only the d
   assert.ok(w.events.some(e=>e.msg.includes('delivered 1 portion of meat')));
 });
 
+test('a monster can beat a guard to meat without crediting a delivery or losing the order',()=>{
+  const {w,a}=village(),prey=creature(w,'Deer',a.x+220);
+  damage(w,prey,prey.life,{group:'weather',kind:'Tornado'});
+  assert.ok(sim.selectDuty(w,a,'guard'));
+  assert.equal(a.task.id,prey.id);
+  const watch=observeOrder(w,a),order=a.order;
+  const m=Object.assign(monster(w),{x:prey.x,cd:0,life:4});
+  w.actors.push(m);
+  sim.tick(w);
+  assert.equal(m.life,5);
+  assert.equal(w.meat.length,0);
+  assert.equal(a.task,null);
+  assert.equal(a.order,order);
+  assert.match(watch().reason,/ate the meat/);
+  assert.ok(!a.cargo&&!a.delivered.food);
+  w.actors=[a];
+  sim.tick(w);
+  assert.equal(a.task.job,'patrol');
+});
+
 test('a guard can collect a dropped kill when the first hunter leaves mid-pickup',()=>{
   const {w,a}=village(),prey=creature(w,'Rabbit',a.x+65);
   prey.cd=prey.wait=60;

@@ -198,7 +198,7 @@ A visitor finishes an earlier delivery or underground shift even if the next job
 
 With `{"duty":"guard"}`, monsters come first. When the way is clear and stores hold **30 food or less**, the guard looks for unclaimed meat nearby before hunting an adult rabbit (2 food), deer or boar (4 food). The same crossbow and friendly-fire rules apply. Hunting is possible day or night, including out on the banks in winter. Hunters choose unclaimed game and wait 40–57 simulation seconds after a successful hunt before starting a new one.
 
-A guard can collect meat during the hunting cooldown. Other animal kills, including foxes and stray hits, also leave meat. Smaller animals yield one portion. Unclaimed meat spoils after 216 simulation seconds. A pickup stays reserved while a guard is on the way.
+A guard can collect meat during the hunting cooldown. Foxes shot by rangers and animals killed by stray hits also leave meat. Smaller animals yield one portion. Unclaimed meat spoils after 216 simulation seconds. A guard's claim protects it from spoilage and other guards. Monsters eat their own kills and can take loose meat before pickup, gaining 1 HP per meal up to 8 HP. If a monster gets there first, the pickup is interrupted and the guard order continues. Carried meat is safe.
 
 One order covers one patrol leg or one meat delivery. If no pickup or game is available, the guard patrols. The delivery completes when the meat reaches a safe cottage or the mill. An earlier reply can leave the visitor working. Check `assignment.estimateFor` to see which trip the timer covers.
 

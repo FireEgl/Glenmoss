@@ -70,14 +70,59 @@ test('each species leaves the edge and roams deep into the valley even through s
   }
 });
 
+test('every species approaches loose meat and takes one HP per pickup, even after a save',()=>{
+  for(const kind of v.monsters){
+    const w=valley(),m=makeMonster(w,kind);
+    w.actors=[m];
+    Object.assign(m,{x:0,life:6,cd:0});
+    w.meat=[{id:w.next++,x:-48,t:0,amount:1},{id:w.next++,x:26,t:0,amount:4}];
+    v.tick(w);
+    assert.ok(m.x>0,kind);
+    assert.equal(m.life,6);
+    assert.equal(w.meat.length,2);
+    const copy=reload(w);
+    for(const world of [w,copy]){
+      const [eater]=world.actors;
+      for(let i=0;i<50&&world.meat.length===2;i++)v.tick(world);
+      assert.ok(Math.abs(eater.x-26)<=6&&eater.alt<=12,kind);
+      assert.equal(eater.life,7,kind);
+      assert.equal(world.meat.length,1);
+      assert.equal(world.meat[0].x,-48);
+      assert.equal(world.food,0);
+    }
+    assert.deepEqual(w,copy);
+  }
+});
+
+test('a pile is eaten one pickup at a time, even at full health, without a second claim',()=>{
+  const w=valley(),a=makeMonster(w),b=makeMonster(w);
+  w.actors=[a,b];
+  for(const m of w.actors)Object.assign(m,{x:0,life:7,cd:0});
+  w.meat=[{id:w.next++,x:0,t:0,amount:2}];
+  v.tick(w);
+  assert.equal(w.meat.length,0);
+  assert.equal(a.life,8);
+  assert.equal(b.life,7);
+  w.actors=[a];
+  w.meat.push({id:w.next++,x:1,t:1,amount:4});
+  v.tick(w);
+  assert.equal(w.meat.length,1);
+  run(w,28);
+  assert.equal(w.meat.length,0);
+  assert.equal(a.life,8);
+  assert.equal(w.food,0);
+});
+
 test('the actual shooter takes priority over nearer prey, even for a stray shot from a non-ranger',()=>{
   const w=valley(),m=makeMonster(w),[shooter,bystander]=w.actors.filter(a=>a.role);
   m.x=0;m.prey=555;m.lastHouse=w.houses[0].id;
+  w.meat.push({id:w.next++,x:0,t:0,amount:1});
   shooter.x=80;bystander.x=-8;
   w.actors=[m,shooter,bystander];
   bolt(w,shooter,m,bystander);
   v.tick(w);
   assert.equal(m.attacker,shooter.id);
+  assert.equal(w.meat.length,1);
   assert.ok(!m.retreat&&!m.prey&&!m.lastHouse);
   assert.ok(m.x>0);
   assert.match(m.action,/Fighting back against Rowan/);

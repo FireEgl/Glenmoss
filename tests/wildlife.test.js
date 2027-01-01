@@ -375,14 +375,16 @@ test('an older save with a deer sleeping mid-arrival resumes the walk on its fee
   assert.equal(deer.travel,-230);
 });
 
-test('all eight monster species can kill wildlife and pause between hunts',()=>{
+test('all eight monster species eat their kills once and pause between hunts',()=>{
   for(const kind of v.monsters){
     const {w,monster,prey}=encounter(kind,'Sheep',0,6);
-    monster.alt=3;
+    monster.alt=3;monster.life=5;
     v.tick(w);
     assert.equal(w.stats.losses,1,kind);
     assert.ok(!w.actors.includes(prey));
-    assert.deepEqual(w.meat,[{id:prey.id,x:prey.x,t:w.tick,amount:1}]);
+    assert.equal(w.meat.length,0,kind);
+    assert.equal(monster.life,6,kind);
+    assert.equal(monster.action,'Eating meat');
     assert.ok(monster.sated>w.tick);
     assert.ok(w.events[0].msg.includes('killed a sheep'));
     const other=v.create(26).actors.find(a=>a.kind==='Fox');

@@ -652,7 +652,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.79.2</footer>
+    <footer id="version">Glenmoss v1.80.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -3094,7 +3094,7 @@ const GlenmossCombat = (() => {
   const {edge,entry,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
     hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {failDuty,completed}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {failDuty,completed,releaseTask}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {woundStatus,loseHealth,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {collapse}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
 
@@ -3125,6 +3125,13 @@ const GlenmossCombat = (() => {
     a.life=Math.min(monsterMaxLife,a.life+1);
     effect(w,a,'heart',monsterHeights[a.kind]+4);
     if(a.retreat&&a.life>boltDamage)endRetreat(a);
+  }
+  // A whole animal or a loose pickup is one meal, regardless of pantry yield.
+  function eatMeat(w,a,meal){
+    a.action='Eating meat';a.swing=w.tick;a.cd=2.6;
+    a.prey=null;a.sated=w.tick+170;
+    effect(w,meal,'poof',6,'crunch');
+    feedMonster(w,a);
   }
   function meatTask(a,drop){
     const task={job:'collect',id:drop.id,x:clamp(drop.x,-edge,edge),amount:drop.amount,label:'Gathering meat'};
@@ -3203,9 +3210,9 @@ const GlenmossCombat = (() => {
       return;
     }
     a.dead=true;
-    feedMonster(w,attacker);
     if(a.group==='animal')return animalKill(w,a,attacker,stray);
     if(a.group==='monster'){
+      feedMonster(w,attacker);
       finishIntercept(w,a,'killed',attacker);
       if(attacker.story){
         attacker.story.kills++;
@@ -3218,7 +3225,13 @@ const GlenmossCombat = (() => {
     }
   }
   function animalKill(w,a,attacker,stray){
-    // A kill leaves one physical pickup even if nobody is free to claim it.
+    // The killer eats at the strike, before anyone else can claim the meat.
+    if(attacker.group==='monster'){
+      w.stats.losses++;
+      eatMeat(w,attacker,a);
+      log(w,'A '+attacker.kind.toLowerCase()+' killed a '+a.kind.toLowerCase()+' and ate the meat.','paw',a);
+      return;
+    }
     const amount=a.kind==='Deer'||a.kind==='Boar'?4:a.kind==='Rabbit'?2:1;
     const drop={id:a.id,x:a.x,amount,t:w.tick};
     w.meat.push(drop);
@@ -3516,6 +3529,13 @@ const GlenmossCombat = (() => {
       delete a.patrol;a.wait=rand(w)*1.5;
     }
   }
+  function scavenge(w,a,drop){
+    w.meat.splice(w.meat.indexOf(drop),1);
+    const message='A '+a.kind.toLowerCase()+' ate the meat on the ground.';
+    for(const p of w.actors)if(p.task?.job==='collect'&&p.task.id===drop.id)releaseTask(p,message);
+    eatMeat(w,a,drop);
+    log(w,message,'paw',drop);
+  }
   function menace(w,a){
     const [v,range,fly]=species[a.kind];
     const previousAlt=a.alt;
@@ -3532,22 +3552,24 @@ const GlenmossCombat = (() => {
     if(!attacker)delete a.attacker;
     const h=nearest(w.houses,a.x,standing);
     const person=nearest(w.actors,a.x,b=>b.group==='person'&&exposed(b)&&(b.style===3||Math.abs(a.x-b.x)<30),a.raid?58:32);
-    if(attacker||person)a.prey=null;
-    const prey=attacker||person||huntAnimal(w,a);
-    if(prey){
+    const meat=!attacker&&!person&&w.meat.length&&nearest(w.meat,a.x,b=>Math.abs(b.x)<=entry,64);
+    if(attacker||person||meat)a.prey=null;
+    const target=attacker||person||meat||huntAnimal(w,a);
+    if(target){
       a.action=attacker?'Fighting back against '+attacker.kind:
-        person?'Hunting '+person.kind:'Chasing a '+prey.kind.toLowerCase();
+        person?'Hunting '+person.kind:meat?'Approaching meat':'Chasing a '+target.kind.toLowerCase();
       const pace=attacker?Math.max(32,v*2):person?v*1.3:a.kind==='Dire wolf'?38:Math.max(28,v*1.65);
-      const close=pursue(w,a,prey,pace,12);
-      a.dir=Math.sign(prey.x-a.x)||a.dir;
+      const close=meat?walk(w,a,meat.x,v,5,entry):pursue(w,a,target,pace,12);
+      a.dir=Math.sign(target.x-a.x)||a.dir;
+      const altitude=target.alt??0;
       if(fly){
-        const goal=prey.alt+Math.min(fly,4+Math.abs(prey.x-a.x)*.44);
+        const goal=altitude+Math.min(fly,4+Math.abs(target.x-a.x)*.44);
         a.alt=previousAlt+clamp(goal-previousAlt,-5,5);
       }
-      if(close&&Math.abs(a.alt-prey.alt)<=12&&a.cd<=0){
+      if(close&&Math.abs(a.alt-altitude)<=12&&a.cd<=0){
+        if(meat)return scavenge(w,a,meat);
         a.swing=w.tick;a.cd=1.8;
-        damage(w,prey,a.kind==='Stone brute'||a.kind==='Dire wolf'?4:3,a);
-        if(prey.dead){a.prey=null;a.cd=2.6;a.sated=w.tick+170}
+        damage(w,target,a.kind==='Stone brute'||a.kind==='Dire wolf'?4:3,a);
       }
       return;
     }
