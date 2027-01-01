@@ -13,6 +13,7 @@ const {LoggingMessageNotificationSchema}=require('@modelcontextprotocol/sdk/type
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
+const {access}=require('../src/access');
 const v=require('../src/world');
 const {creature}=require('../src/core');
 const {weatherSeeds}=require('./scenarios');
@@ -153,13 +154,17 @@ test('local controls let a trusted LAN visitor play without granting shared sett
   assert.equal((await peer.call('get_resources')).clock.speed,5);
 });
 
-test('a settings burst across forwarded addresses leaves snapshots and MCP usable',async t=>{
+test('a local proxy gives each address its own settings allowance and never limits direct local settings',async t=>{
   const {url,snapshot}=await valley(t,true,['--trusted-ips=192.0.2.0/24']);
-  const replies=await Promise.all(Array.from({length:20},(_,i)=>fetch(url+'/world?speed=5',{
-    method:'POST',headers:{'x-glenmoss':'watch','x-forwarded-for':'192.0.2.'+(i+1)}
-  })));
+  const post=ip=>fetch(url+'/world?speed=5',{
+    method:'POST',headers:{'x-glenmoss':'watch',...(ip?{'x-forwarded-for':ip}:{})}
+  });
+  const replies=await Promise.all(Array.from({length:20},()=>post('192.0.2.1')));
   assert.ok(replies.filter(r=>r.ok).length>=10);
   assert.ok(replies.some(r=>r.status===429&&r.headers.get('retry-after')==='1'));
+  assert.equal((await post('192.0.2.2')).status,200);
+  const local=await Promise.all(Array.from({length:20},()=>post()));
+  assert.ok(local.every(r=>r.ok));
   assert.equal((await snapshot()).speed,5);
   const peer=await connect(t,url);
   assert.equal((await peer.call('get_resources')).clock.speed,5);
@@ -683,10 +688,15 @@ async function until(condition){
 }
 
 const rpcHeaders={...auth,'content-type':'application/json',accept:'application/json, text/event-stream'};
+const forwarded=ip=>({...auth,'x-forwarded-for':ip});
+const proxyAccess=access(['192.0.2.0/24']);
 test('parallel MCP initializations reserve slots and closing a session frees one',async t=>{
-  const {url}=await manualValley(t);
-  const initialize=async (id,headers=rpcHeaders)=>{
-    const response=await fetch(url+'/mcp',{method:'POST',headers,
+  const {url}=await manualValley(t,proxyAccess);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const headers={...rpcHeaders,...forwarded('192.0.2.3')};
+  const initialize=async (id,requestHeaders=headers)=>{
+    const response=await fetch(url+'/mcp',{method:'POST',headers:requestHeaders,
       body:JSON.stringify({jsonrpc:'2.0',id,method:'initialize',params:{
         protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'test',version:'1'}
       }})});
@@ -694,36 +704,84 @@ test('parallel MCP initializations reserve slots and closing a session frees one
     return response;
   };
   // An initialization rejected by the transport must release its reservation.
-  assert.equal((await initialize(100,{...rpcHeaders,accept:'text/plain'})).status,406);
-  const sessions=await Promise.all(Array.from({length:13},(_,i)=>initialize(i)));
-  assert.equal(sessions.filter(r=>r.ok).length,12);
+  assert.equal((await initialize(100,{...headers,accept:'text/plain'})).status,406);
+  now+=1000;
+  const sessions=await Promise.all(Array.from({length:3},(_,i)=>initialize(i)));
+  assert.equal(sessions.filter(r=>r.ok).length,2);
   assert.equal(sessions.filter(r=>r.status===429).length,1);
   const id=sessions.find(r=>r.ok).headers.get('mcp-session-id');
-  const leave=await fetch(url+'/mcp',{method:'DELETE',headers:{...auth,'mcp-session-id':id}});
+  const close=ip=>fetch(url+'/mcp',{method:'DELETE',headers:{...forwarded(ip),'mcp-session-id':id}});
+  assert.equal((await close('192.0.2.4')).status,404);
+  const leave=await close('192.0.2.3');
   assert.ok(leave.ok);
+  now+=1000;
   assert.ok((await initialize(14)).ok);
+  assert.ok((await initialize(15,{...rpcHeaders,...forwarded('192.0.2.4')})).ok);
 });
 
-test('MCP limits count batch entries before dispatch, including public reasons, and allow cleanup',async t=>{
-  const {url,join,w}=await manualValley(t);
-  const {a,call,transport}=await join('Pine');
-  const headers={...rpcHeaders,'mcp-session-id':transport.sessionId};
+test('MCP counts whole batches, keeps duty reasons separate from chat and always lets a client close',async t=>{
+  const {url,w}=await manualValley(t,proxyAccess);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const via=forwarded('192.0.2.4');
+  const {call,transport}=await connect(t,url,false,via);
+  await call('login',{name:'Pine'});
+  const a=w.actors.find(p=>p.kind==='Pine');
+  const headers={...rpcHeaders,...via,'mcp-session-id':transport.sessionId};
   const send=entries=>fetch(url+'/mcp',{headers,method:'POST',body:JSON.stringify(entries)});
   const tool=(id,name,args)=>({id,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:args}});
   await call('say',{message:'Ready'});
+  assert.equal((await send(tool(1,'get_resources',{}))).status,429);
+  now+=1000;
   await call('select_duty',{duty:'mine',wait:false,reason:'Gather iron'});
   const order=a.order;
-  const batch=Array.from({length:24},(_,i)=>i%2?tool(i,'say',{message:'Changed'}):
-    tool(i,'select_duty',{duty:'guard',wait:false,reason:'Patrol'}));
+  assert.equal(order.reason,'Gather iron');
+  const batch=[tool(2,'select_duty',{duty:'guard',wait:false,reason:'Patrol'}),tool(3,'say',{message:'Changed'})];
   const rejected=await send(batch);
   assert.equal(rejected.status,429);
-  assert.ok(Number(rejected.headers.get('retry-after'))>0);
+  assert.equal(rejected.headers.get('retry-after'),'14');
+  assert.match((await rejected.json()).error.message,/Retry in 14 seconds/);
   assert.equal(a.speech,'Ready');
   assert.equal(a.order,order);
-  const read=Array.from({length:100},(_,i)=>tool(i,'get_resources',{}));
+  now+=14000;
+  await call('say',{message:'Changed'});
+  assert.equal(a.speech,'Changed');
+  const read=Array.from({length:3},(_,i)=>tool(i,'get_resources',{}));
   assert.equal((await send(read)).status,429);
   await transport.terminateSession();
   assert.ok(!w.actors.includes(a));
+});
+
+test('one logged-in session per IP survives disconnect, permits handoff and releases on logout',async t=>{
+  const {url,w,snapshot}=await manualValley(t,proxyAccess);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const via=forwarded('192.0.2.21');
+  const first=await connect(t,url,false,via);
+  await first.call('login',{name:'Pine'});
+  const pine=w.actors.find(a=>a.kind==='Pine');
+  const rival=await connect(t,url,false,forwarded('192.0.2.22'));
+  await rival.call('login',{name:'Cedar'});
+  now+=1000;
+  const second=await connect(t,url,false,forwarded('::ffff:192.0.2.21'));
+  const login=name=>second.client.callTool({name:'login',arguments:{name}});
+  await assert.rejects(login('Bay'),err=>err.code===429&&/minute/.test(err.message));
+  now=60000;
+  const blocked=await login('Bay');
+  assert.ok(blocked.isError);
+  assert.match(blocked.content[0].text,/already has a logged-in visitor/);
+  await first.client.close();
+  await until(()=>reconnecting(snapshot));
+  now+=60000;
+  assert.ok((await login('Bay')).isError);
+  now+=60000;
+  assert.ok((await second.call('login',{name:'Pine'})).resumed);
+  assert.ok(w.actors.includes(pine));
+  await second.call('logout');
+  assert.ok(!w.actors.includes(pine));
+  now+=60000;
+  const next=await connect(t,url,false,via);
+  assert.equal((await next.call('login',{name:'Bay'})).villager.name,'Bay');
 });
 
 test('MCP bounds declared and streamed bodies and keeps the visitor session usable',async t=>{

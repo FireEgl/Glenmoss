@@ -15,6 +15,18 @@ function address(ip){
 const loopback=ip=>ip==='::1'||ip.startsWith('127.');
 const localClients=['127.0.0.1','::1'];
 const urlHost=ip=>isIP(ip)===6?'['+ip+']':ip;
+const forwarding=headers=>Object.keys(headers).some(h=>h==='forwarded'||h==='x-real-ip'||h.startsWith('x-forwarded-'));
+
+// Only direct localhost gets the exemption (null). A local proxy supplies
+// the original client at the start of its sanitized chain. Remote peers
+// cannot change their allowance by supplying a different forwarded IP.
+function limitPeer(socket,headers={}){
+  const ip=address(socket.remoteAddress);
+  if(!localClients.includes(ip))return ip||'unknown';
+  const chain=headers['x-forwarded-for'];
+  if(chain!==undefined)return address(chain.split(',',1)[0].trim())||'unknown';
+  return forwarding(headers)?'unknown':null;
+}
 
 // Check the actual socket destination. Even when the server listens on
 // all interfaces, an arbitrary DNS name must not be able to control it.
@@ -77,7 +89,7 @@ function access(ips=[],bind,origin){
       if(!chain.split(',').every(ip=>trusted(ip.trim())))return false;
       if(external)return authority===external.host&&
         (headers.origin===undefined||headers.origin===external.origin);
-    }else if(Object.keys(headers).some(h=>h==='forwarded'||h==='x-real-ip'||h.startsWith('x-forwarded-')))return false;
+    }else if(forwarding(headers))return false;
     return localHost(socket,authority,host)&&
       (headers.origin===undefined||headers.origin==='http://'+authority);
   }
@@ -106,4 +118,4 @@ function serverOptions(args,{HOST,GLENMOSS_ORIGIN}){
   return {host,canControl,canUseMcp:trusted,standalone,visitorsOnly,enableMcp};
 }
 
-module.exports={access,serverOptions,urlHost};
+module.exports={access,serverOptions,urlHost,limitPeer};

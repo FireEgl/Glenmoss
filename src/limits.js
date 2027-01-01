@@ -1,13 +1,12 @@
 'use strict';
-// Node only. Use the socket peer for resource accounting, even when a
-// trusted client supplies X-Forwarded-For. A proxy shares one allowance.
+const {limitPeer}=require('./access');
 
 // Token bucket per address. Keep a short burst available for opening tabs
 // or connecting several agents at once. Discard fully replenished buckets.
 function perPeer(perSecond,burst,now=()=>performance.now()){
   const buckets=new Map();
-  return (socket,count=1)=>{
-    const ip=socket.remoteAddress;
+  return (ip,count=1)=>{
+    if(ip===null)return true;
     if(!ip||count>burst)return false;
     const time=now();
     let bucket=buckets.get(ip);
@@ -26,19 +25,34 @@ function perPeer(perSecond,burst,now=()=>performance.now()){
   };
 }
 
+// Use the same accounting for sockets and session IDs. Node's built-in
+// maxConnections would also count direct localhost connections.
+function capacity(perAddress,total){
+  const owners=new Map(),counts=new Map();
+  function release(key){
+    const peer=owners.get(key);
+    if(!owners.delete(key))return;
+    const left=counts.get(peer)-1;
+    if(left)counts.set(peer,left);
+    else counts.delete(peer);
+  }
+  function claim(key,peer){
+    if(peer===null||owners.has(key))return;
+    const used=counts.get(peer)||0;
+    if(used>=perAddress)return 429;
+    if(owners.size>=total)return 503;
+    owners.set(key,peer);
+    counts.set(peer,used+1);
+  }
+  return {claim,release};
+}
+
 function limitConnections(server){
-  const connections=new Map();
-  server.maxConnections=256;
+  const sockets=capacity(3,512);
   server.on('connection',socket=>{
-    const ip=socket.remoteAddress,count=connections.get(ip)||0;
-    if(!ip||count>=64)return socket.destroy();
-    connections.set(ip,count+1);
-    socket.once('close',()=>{
-      const left=connections.get(ip)-1;
-      if(left)connections.set(ip,left);
-      else connections.delete(ip);
-    });
+    if(sockets.claim(socket,limitPeer(socket)))return socket.destroy();
+    socket.once('close',()=>sockets.release(socket));
   });
 }
 
-module.exports={perPeer,limitConnections};
+module.exports={perPeer,capacity,limitConnections};

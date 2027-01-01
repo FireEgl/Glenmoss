@@ -5,14 +5,11 @@ const {isInitializeRequest}=require('@modelcontextprotocol/sdk/types.js');
 const {villageSession}=require('./tools');
 const {viewerActor}=require('./visitor');
 const {onTick}=require('../src/world');
-const {access}=require('../src/access');
-const {perPeer}=require('../src/limits');
+const {access,limitPeer}=require('../src/access');
+const {perPeer,capacity}=require('../src/limits');
+const {requestLimits,requestsPerSecond}=require('./limits');
 const reconnectMs=300_000;
 const maxBody=64*1024;
-const maxMessages=100,messagesPerSecond=20;
-// Leave room for all six clients to initialize, log in and reconnect,
-// or for one client to try the full duty list with reasons.
-const maxActions=24,actionsPerSecond=2;
 
 function authorized(token,header){
   if(!token)return true;
@@ -25,32 +22,23 @@ function authorized(token,header){
 function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLENMOSS_MCP_TOKEN,
   idleMs=30*60*1000,disconnectMs=reconnectMs}={}){
   const sessions=new Map(),departures=new Map();
-  const allowRequest=perPeer(messagesPerSecond,maxMessages);
-  const allowJoin=perPeer(actionsPerSecond,maxActions),allowPublicText=perPeer(actionsPerSecond,maxActions);
-
-  // Charge every message before dispatching any part of a batch. The
-  // first message has already been counted before reading the body.
-  function checkMessages(socket,body){
-    const messages=Array.isArray(body)?body:[body];
-    if(messages.length>maxMessages)return [413,'Too many MCP messages in one request'];
-    if(messages.length>1&&!allowRequest(socket,messages.length-1))
-      return [429,'Too many MCP requests',Math.ceil(messages.length/messagesPerSecond)];
-    let joins=0,publicText=0;
-    for(const message of messages){
-      if(message?.method==='initialize')joins++;
-      if(message?.method!=='tools/call')continue;
-      const params=message.params;
-      if(params?.name==='login')joins++;
-      if(params?.name==='say'||(params?.name==='select_duty'&&params.arguments?.reason!==undefined))publicText++;
+  const slots=capacity(2,256),checkMessages=requestLimits();
+  // Bound HTTP traffic before parsing. Two sessions can each open an
+  // alert stream and send an initialized notification alongside the RPCs.
+  const allowHttp=perPeer(requestsPerSecond,requestsPerSecond+4);
+  function open(id,peer){
+    const visit=villageSession(getWorld,departures,owner=>{
+      if(peer===null)return true;
+      for(const other of sessions.values()){
+        const actor=other.visit.visitor;
+        if(other.peer===peer&&actor&&!actor.dead&&actor!==owner)return false;
+      }
+      return true;
+    });
+    function release(){
+      sessions.delete(id);
+      slots.release(id);
     }
-    if(joins>maxActions||publicText>maxActions)return [413,'Too many logins or public messages in one request'];
-    if(joins&&!allowJoin(socket,joins))return [429,'Too many connections or logins',Math.ceil(joins/actionsPerSecond)];
-    if(publicText&&!allowPublicText(socket,publicText))
-      return [429,'Too many messages or duty reasons',Math.ceil(publicText/actionsPerSecond)];
-  }
-  function open(peer){
-    const id=randomUUID();
-    const visit=villageSession(getWorld,departures);
     const {server,leave,disconnect}=visit;
     // Use the SDK's SSE mode to stream progress and the result on one POST.
     const transport=new StreamableHTTPServerTransport({
@@ -72,12 +60,12 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
     function retire(){
       clearTimeout(timer);
       endGrace();
-      sessions.delete(id);
+      release();
       const previous=visit.detach();
       server.close().catch(err=>console.error('MCP session close failed:',err.message));
       return previous;
     }
-    const session={peer,server,transport,track(res,body){
+    const session={peer,visit,server,transport,track(res,body){
       endGrace();
       expireAfter(idleMs);
       openResponses++;
@@ -111,20 +99,22 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
     }};
     transport.onclose=()=>{
       clearTimeout(timer);
-      sessions.delete(id);
+      release();
       leave();
       endGrace();
     };
-    // Reserve a place before the first await. Parallel initializations
-    // count toward both limits, including while the SDK checks the request.
     sessions.set(id,session);
     return session;
   }
 
-  async function handle(req,res){
+  async function handle(req,res,peer=limitPeer(req.socket,req.headers)){
     function reject(status,message,seconds=1){
       if(!req.complete)res.setHeader('Connection','close');
-      if(status===429)res.setHeader('Retry-After',String(seconds));
+      if(status===429){
+        res.setHeader('Retry-After',String(seconds));
+        // Some MCP hosts show the JSON error without HTTP headers.
+        if(seconds>1)message+=' Retry in '+seconds+' seconds.';
+      }
       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
       res.end(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32000,message}}));
     }
@@ -138,8 +128,8 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
     let session=sessions.get(id);
     // Denied clients do not spend a proxy's authenticated allowance.
     // Keep deletion available to sessions which hit a limit.
-    if(!(session&&req.method==='DELETE')&&!allowRequest(req.socket))return reject(429,'Too many MCP requests');
-    if(id!==undefined&&!session)return reject(404,'Session expired. Initialize a new connection.');
+    if(!(session?.peer===peer&&req.method==='DELETE')&&!allowHttp(peer))return reject(429,'Too many MCP requests');
+    if(id!==undefined&&session?.peer!==peer)return reject(404,'Session expired. Initialize a new connection.');
     try{
       let body;
       if(req.method==='POST'){
@@ -153,16 +143,20 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
         }
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}
         catch{return reject(400,'Invalid JSON')}
-        const issue=checkMessages(req.socket,body);
-        if(issue)return reject(...issue);
+        // The SDK's initialized notification and GET event stream are
+        // transport setup. Only the initialize request spends an RPC slot.
+        if(!session||body?.method!=='notifications/initialized'){
+          const issue=checkMessages(peer,body);
+          if(issue)return reject(...issue);
+        }
       }
       if(!session){
         if(!body||!isInitializeRequest(body))return reject(400,'Initialize MCP before calling tools');
-        if(sessions.size>=32)return reject(503,'Too many sessions');
-        const peer=req.socket.remoteAddress;
-        if([...sessions.values()].filter(s=>s.peer===peer).length>=12)
-          return reject(429,'At most 12 sessions per address. Close an unused session first.');
-        session=open(peer);
+        // Reserve before the first await, including during SDK setup.
+        const key=randomUUID(),full=slots.claim(key,peer);
+        if(full===429)return reject(429,'At most two sessions per IP. Close an unused session first.');
+        if(full===503)return reject(503,'Too many sessions');
+        try{session=open(key,peer)}catch(err){slots.release(key);throw err}
         await session.server.connect(session.transport);
       }
       // A handoff may have retired this session while reading a POST.

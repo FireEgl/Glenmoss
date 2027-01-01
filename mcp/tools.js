@@ -123,7 +123,7 @@ function events(w,{after,limit=6,category='all'}={}){
 }
 // A transport owns at most one visit. A new login can take over only a
 // disconnected visit, after the HTTP endpoint has checked access.
-function villageSession(getWorld,departures){
+function villageSession(getWorld,departures,canJoin){
   let visit;
   const server=serverFor((name,args,request)=>{
     if(!visit||request.signal.aborted)return reply({error:'Session closed.'});
@@ -135,6 +135,9 @@ function villageSession(getWorld,departures){
       if(!visit.visitor||visit.visitor.dead){
         const key=display.toLowerCase();
         const owner=w.actors.find(p=>p.agent&&!p.dead&&p.kind.toLowerCase()===key);
+        // Check immediately before the synchronous handoff or join. A
+        // rejected visitor must not displace another disconnected client.
+        if(!canJoin(owner))return reply({error:'This IP already has a logged-in visitor.'});
         const previous=owner&&departures.get(owner)?.take();
         if(previous){
           visit.leave(w);

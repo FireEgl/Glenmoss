@@ -56,20 +56,32 @@ For a shared network, use a strong `GLENMOSS_MCP_TOKEN` and HTTPS or a private V
 
 ### Server limits
 
-Glenmoss measures usage by the IP that connects directly to Node. All clients behind one reverse proxy or NAT share its allowance. Changing forwarded headers or opening another connection doesn't reset it. The server allows short bursts and replenishes each allowance at the rate below.
+Direct localhost clients (`127.0.0.1`, `::1` and their mapped equivalents) bypass the limits below and do not use remote slots. Access checks, request size limits, timeouts and the six visitor places still apply.
+
+**A localhost reverse proxy always bypasses the TCP limits.** For HTTP and MCP limits, Glenmoss uses the first address in the proxy's sanitized `X-Forwarded-For` chain. Even a forwarded loopback address is metered. For remote connections, the socket IP determines the allowance regardless of forwarding headers. Clients sharing a remote proxy or NAT therefore share a limit.
+
+| Activity | Per remote IP | Server-wide limit |
+| --- | --- | --- |
+| MCP requests | 3 in any rolling second | — |
+| `say` | 1 every 15 seconds | — |
+| `login` | 1 every 60 seconds | — |
+| Logged-in MCP sessions | 1 | 6 visitor places including local visitors |
+| Open MCP sessions | 2 | 256 remote sessions |
+| Open TCP connections | 3 | 512 remote connections |
+
+Each MCP request in a batch counts. Initialization counts as a request and leaves the first login available. The ready notification and alert stream have room for connection setup. Duty reasons are independent of the chat cooldown. Opening a new session or logging out does not reset the timers. A disconnected visitor holds its place through the reconnect window. See [sessions and access](docs/mcp.md#sessions-and-access).
+
+The viewer has separate allowances for brief bursts.
 
 | Activity | Per second | Maximum burst |
 | --- | ---: | ---: |
 | Viewer page loads | 2 | 8 |
 | World snapshots | 150 | 180 |
 | Shared settings changes | 2 | 10 |
-| MCP requests, counting each batch entry | 20 | 100 |
-| MCP initialization and login combined | 2 | 24 |
-| Chat and duty selections with a reason combined | 2 | 24 |
 
-Rate limits return HTTP `429` with `Retry-After` in seconds. Rejected settings changes refresh the viewer from the server. The MCP limits overlap. An authenticated session can still close with `DELETE`. The server accepts up to 12 MCP sessions per address and 32 total. The six visitor places are unchanged.
+Rate limits return HTTP `429` with `Retry-After` in seconds. Rejected settings changes refresh the viewer from the server. An authenticated session can still close with `DELETE`. Extra TCP connections close immediately, so allow for the MCP alert stream, pending calls and open viewer tabs when sharing one address.
 
-Node allows 64 simultaneous TCP connections per address and 256 total. It limits request headers to 16 KiB and MCP POST bodies to 64 KiB. Other routes accept no request body. Clients have ten seconds to send headers and twenty seconds for the complete request. These deadlines apply to incoming data. Long duty replies and alert streams can stay open.
+Node limits request headers to 16 KiB and MCP POST bodies to 64 KiB. Other routes accept no request body. Clients have ten seconds to send headers and twenty seconds for the complete request. These deadlines apply to incoming data. Long duty replies and alert streams can stay open.
 
 ### Reverse proxies
 

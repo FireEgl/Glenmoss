@@ -6,7 +6,7 @@ const {performance}=require('node:perf_hooks');
 const Glenmoss=require('./src/world');
 const {version}=require('./package.json');
 const bundle=require('./bundle');
-const {serverOptions,urlHost}=require('./src/access');
+const {serverOptions,urlHost,limitPeer}=require('./src/access');
 const {perPeer,limitConnections}=require('./src/limits');
 const port=Number(process.env.PORT||3000);
 let options;
@@ -102,6 +102,7 @@ const server=http.createServer({
     res.setHeader('Retry-After','1');
     send(429,'text/plain','Too many requests. Try again shortly.');
   };
+  const peer=limitPeer(req.socket,req.headers);
   let url;
   try{url=new URL(req.url,'http://localhost')}catch{return send(400,'text/plain','Bad request')}
   // Only MCP POSTs accept a body. World controls use the query string.
@@ -111,11 +112,11 @@ const server=http.createServer({
     return send(413,'text/plain','Unexpected request body');
   }
   if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))
-    return pageAllowed(req.socket)?send(200,'text/html',page):slowDown();
+    return pageAllowed(peer)?send(200,'text/html',page):slowDown();
   if(req.method==='GET'&&url.pathname==='/favicon.ico')return send(204,'image/png','');
-  if(mcp&&url.pathname==='/mcp')return mcp(req,res);
+  if(mcp&&url.pathname==='/mcp')return mcp(req,res,peer);
   if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
-    if(req.method==='GET'&&!snapshotAllowed(req.socket))return slowDown();
+    if(req.method==='GET'&&!snapshotAllowed(peer))return slowDown();
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('X-Glenmoss-Version',version);
     if(enableMcp)res.setHeader('X-Glenmoss-MCP','1');
@@ -123,7 +124,7 @@ const server=http.createServer({
     res.setHeader('X-Glenmoss-Access',control?'control':'read-only');
     if(req.method==='POST'){
       if(!control||req.headers['x-glenmoss']!=='watch')return send(403,'text/plain','Forbidden');
-      if(!changeAllowed(req.socket))return slowDown();
+      if(!changeAllowed(peer))return slowDown();
     }
     try{
       startWorld();advance();
