@@ -14,7 +14,9 @@ Open [Glenmoss.html](Glenmoss.html) locally to watch offline. Use the Node.js ed
 
 The first visit or MCP tool call starts a regular simulation. Visitors-only worlds wait for a successful login. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
 
-The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
+The server writes a new valley to `valley.json` on first use. It checks for changes every ten seconds and saves pending changes on Ctrl+C or SIGTERM. Settings take effect immediately. Neither MCP calls nor settings changes trigger extra writes or postpone the next save. An unchanged valley skips the write. A real-world clock can still change a paused valley. A crash can lose changes since the last successful save, normally up to ten seconds.
+
+Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
 
 ## Share a valley on your network
 
@@ -30,7 +32,7 @@ To trust every device on a LAN from `192.168.1.0` through `192.168.1.255`, use i
 node server.js --mcp --trusted-ips 192.168.1.0/24
 ```
 
-You can mix individual IPv4 and IPv6 addresses with CIDR networks, e.g. `--trusted-ips 192.168.1.0/24,10.0.0.5,fd12:3456:789a::/64`, or repeat the option. **Every device in a trusted range, including guests, can change shared settings and access enabled MCP tools** subject to the MCP token if configured. Avoid `0.0.0.0/0` and `::/0` unless you intend to trust every IPv4 or IPv6 client respectively.
+You can mix individual IPv4 and IPv6 addresses with CIDR networks, e.g. `--trusted-ips 192.168.1.0/24,10.0.0.5,fd12:3456:789a::/64`, or repeat the option. **By default every device in a trusted range, including guests, can change shared settings and access enabled MCP tools** subject to the MCP token if configured. Avoid `0.0.0.0/0` and `::/0` unless you intend to trust every IPv4 or IPv6 client respectively.
 
 To run without MCP, omit `--mcp`. For a visitors-only valley use `--visitors-only` in its place. With npm scripts, pass the flag after a double dash, e.g. `npm run visitors -- --trusted-ips 192.168.1.0/24`.
 
@@ -39,6 +41,35 @@ To run without MCP, omit `--mcp`. For a visitors-only valley use `--visitors-onl
 If the server's LAN address is `192.168.1.10`, viewers open `http://192.168.1.10:3000/`. Trusted clients may also use `http://192.168.1.10:3000/mcp` when enabled. Other viewers see **View only**. They can use the journal and change their own camera, sound and frame rate. Only trusted clients can pause, change speed, or set the clock, time zone and season. The server enforces this on every request.
 
 For a watch-only LAN with MCP restricted to the local machine, use `HOST=0.0.0.0 node server.js --mcp --trusted-ips 127.0.0.1`. MCP still requires an explicit list when binding to a non-loopback host. The optional [MCP bearer token](docs/mcp.md#sessions-and-access) adds a second check for agents. It does not protect the viewer or shared settings.
+
+### Limit access on a shared LAN
+
+To let agents join while keeping the clock, speed, pause and season controls on the server computer, start Glenmoss with `--local-controls`.
+
+```sh
+node server.js --visitors-only --trusted-ips 192.168.1.0/24 --local-controls
+```
+
+Use `--mcp` in place of `--visitors-only` for a valley with residents. For shared controls, open the viewer directly at `http://127.0.0.1:3000/` or on `::1`. The listener must include loopback. The LAN address and forwarded requests get a view-only browser even on a trusted device. MCP permissions still follow `--trusted-ips` and the optional bearer token.
+
+For a shared network, use a strong `GLENMOSS_MCP_TOKEN` and HTTPS or a private VPN. Prefer individual device addresses if the subnet includes guests. Run the server as an unprivileged user, keep the save directory private and keep a separate backup. Anyone with MCP access can still use a visitor slot and reclaim a disconnected visitor by name during the five-minute grace period.
+
+### Server limits
+
+Glenmoss measures usage by the IP that connects directly to Node. All clients behind one reverse proxy or NAT share its allowance. Changing forwarded headers or opening another connection doesn't reset it. The server allows short bursts and replenishes each allowance at the rate below.
+
+| Activity | Per second | Maximum burst |
+| --- | ---: | ---: |
+| Viewer page loads | 2 | 8 |
+| World snapshots | 150 | 180 |
+| Shared settings changes | 2 | 10 |
+| MCP requests, counting each batch entry | 20 | 100 |
+| MCP initialization and login combined | 2 | 24 |
+| Chat and duty selections with a reason combined | 2 | 24 |
+
+Rate limits return HTTP `429` with `Retry-After` in seconds. Rejected settings changes refresh the viewer from the server. The MCP limits overlap. An authenticated session can still close with `DELETE`. The server accepts up to 12 MCP sessions per address and 32 total. The six visitor places are unchanged.
+
+Node allows 64 simultaneous TCP connections per address and 256 total. It limits request headers to 16 KiB and MCP POST bodies to 64 KiB. Other routes accept no request body. Clients have ten seconds to send headers and twenty seconds for the complete request. These deadlines apply to incoming data. Long duty replies and alert streams can stay open.
 
 ### Reverse proxies
 

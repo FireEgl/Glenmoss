@@ -34,6 +34,22 @@ test('exact remote entries add to loopback and open the listener unless HOST is 
   assert.equal(serverOptions(args,{HOST:'127.0.0.1'}).host,'127.0.0.1');
 });
 
+test('local controls keep MCP network access but never delegate settings to a proxy',()=>{
+  const args=['--visitors-only','--trusted-ips=192.0.2.0/24','--local-controls'];
+  const {canControl,canUseMcp}=serverOptions(args,{});
+  for(const ip of ['::ffff:127.0.0.1','127.0.0.1','::1']){
+    assert.ok(canControl(request(ip)));
+    assert.ok(!canControl(request(ip,{'x-forwarded-for':'127.0.0.1'})));
+    assert.ok(!canControl(request(ip,{origin:'https://other.example'})));
+  }
+  for(const r of [request('192.0.2.16'),request('::1',{'x-forwarded-for':'192.0.2.16'})]){
+    assert.ok(!canControl(r));
+    assert.ok(canUseMcp(r));
+  }
+  assert.ok(!canUseMcp(request('192.0.3.16')));
+  assert.throws(()=>serverOptions(['--local-controls','--standalone'],{}),/shared Node/);
+});
+
 test('a LAN range works alongside exact addresses, including on dual-stack sockets',()=>{
   const args=['--trusted-ips','192.168.1.0/24, 192.0.2.11','--trusted-ips=10.0.0.128/25'];
   const {canControl,host}=serverOptions(args,{});

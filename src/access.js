@@ -13,6 +13,7 @@ function address(ip){
   return canonical.startsWith('::ffff:')&&canonical.includes('.')?canonical.slice(7):canonical;
 }
 const loopback=ip=>ip==='::1'||ip.startsWith('127.');
+const localClients=['127.0.0.1','::1'];
 const urlHost=ip=>isIP(ip)===6?'['+ip+']':ip;
 
 // Check the actual socket destination. Even when the server listens on
@@ -49,7 +50,7 @@ function access(ips=[],bind,origin){
   // Use Node's subnet matcher as an allowlist. Separate lists keep broad
   // IPv6 prefixes from also matching IPv4 peers on dual-stack listeners.
   const ranges={ipv4:new BlockList(),ipv6:new BlockList()};
-  const rules=['127.0.0.1','::1',...ips].map(network);
+  const rules=[...localClients,...ips].map(network);
   for(const {ip,prefix,family} of rules)ranges[family].addSubnet(ip,prefix,family);
   function trusted(raw){
     const ip=address(raw);
@@ -86,16 +87,23 @@ function access(ips=[],bind,origin){
 function serverOptions(args,{HOST,GLENMOSS_ORIGIN}){
   const {values}=parseArgs({args,options:{
     standalone:{type:'boolean'},mcp:{type:'boolean'},'visitors-only':{type:'boolean'},
-    'trusted-ips':{type:'string',multiple:true}
+    'trusted-ips':{type:'string',multiple:true},'local-controls':{type:'boolean'}
   }});
   const standalone=!!values.standalone,visitorsOnly=!!values['visitors-only'];
   const enableMcp=visitorsOnly||!!values.mcp;
   const lists=values['trusted-ips'];
-  if(standalone&&(enableMcp||lists))throw Error('MCP and --trusted-ips require the shared Node.js server.');
-  const {host,canControl}=access(lists?.flatMap(list=>list.split(',')),HOST,GLENMOSS_ORIGIN);
+  if(standalone&&(enableMcp||lists||values['local-controls']))
+    throw Error('MCP, --trusted-ips and --local-controls require the shared Node.js server.');
+  const {host,canControl:trusted}=access(lists?.flatMap(list=>list.split(',')),HOST,GLENMOSS_ORIGIN);
   if(enableMcp&&!lists&&!['127.0.0.1','localhost','::1'].includes(host))
     throw Error('MCP requires a loopback HOST or an explicit --trusted-ips list.');
-  return {host,canControl,standalone,visitorsOnly,enableMcp};
+  // A local proxy must not confer its own control privileges on its clients.
+  function canControl(req){
+    if(values['local-controls']&&(req.headers['x-forwarded-for']!==undefined||
+        !localClients.includes(address(req.socket.remoteAddress))))return false;
+    return trusted(req);
+  }
+  return {host,canControl,canUseMcp:trusted,standalone,visitorsOnly,enableMcp};
 }
 
 module.exports={access,serverOptions,urlHost};

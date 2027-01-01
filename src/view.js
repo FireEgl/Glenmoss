@@ -320,6 +320,10 @@
         setReadOnly(true);
         return sync();
       }
+      if(command&&response.status===429){
+        note('Too many setting changes. Try again shortly.',3500);
+        return sync();
+      }
       if(response.status===400&&(command?.clockMode||command?.timeZone)){
         clockLock.checked=!!w.localClock;
         note('The server couldn’t use this time zone.',4200);

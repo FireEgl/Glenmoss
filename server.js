@@ -7,11 +7,12 @@ const Glenmoss=require('./src/world');
 const {version}=require('./package.json');
 const bundle=require('./bundle');
 const {serverOptions,urlHost}=require('./src/access');
+const {perPeer,limitConnections}=require('./src/limits');
 const port=Number(process.env.PORT||3000);
 let options;
 try{options=serverOptions(process.argv.slice(2),process.env)}
 catch(err){console.error(err.message);process.exit(1)}
-const {host,canControl,standalone,visitorsOnly,enableMcp}=options;
+const {host,canControl,canUseMcp,standalone,visitorsOnly,enableMcp}=options;
 if(enableMcp){
   try{require.resolve('@modelcontextprotocol/sdk/server/mcp.js');require.resolve('zod')}
   catch{
@@ -20,15 +21,18 @@ if(enableMcp){
   }
 }
 // Keep the default server and standalone viewer dependency-free.
-const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w},{canControl});
+const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w},{canControl:canUseMcp});
 const page=bundle(!standalone,visitorsOnly);
 const filename=visitorsOnly?'valley-visitors.json':'valley.json';
 const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,filename));
 // Check the mode before advertising the endpoint or writing anything.
 // The first viewer request or MCP tool call loads the world.
-let saved;
+let saved,lastSave;
 if(!standalone&&fs.existsSync(save)){
-  try{saved=JSON.parse(fs.readFileSync(save,'utf8'))}catch{
+  try{
+    lastSave=fs.readFileSync(save,'utf8');
+    saved=JSON.parse(lastSave);
+  }catch{
     console.error('Could not read the Glenmoss save at',save);
     process.exit(1);
   }
@@ -52,8 +56,11 @@ function persist(){
     // Return each departing visitor's unused portion in the save only.
     for(const a of w.actors)if(a.agent&&a.ration)snapshot.food++;
     if(snapshot.visitorsOnly)Glenmoss.setPaused(snapshot);
-    fs.writeFileSync(save+'.new',JSON.stringify(snapshot));
+    const data=JSON.stringify(snapshot);
+    if(data===lastSave)return;
+    fs.writeFileSync(save+'.new',data,{mode:0o600});
     fs.renameSync(save+'.new',save);
+    lastSave=data;
   } catch(err){console.error('Unable to save',err.message)}
 }
 function advance(){
@@ -75,30 +82,59 @@ function startWorld(){
   }else w=Glenmoss.create(undefined,{visitorsOnly});
   last=performance.now();
   timer=setInterval(advance,50);
+  // Only a new world, the fixed checkpoint and shutdown can write to disk.
+  // Requests never reschedule a checkpoint, even if settings keep changing.
+  if(lastSave===undefined)persist();
   setInterval(persist,10000).unref();
-  persist();
 }
-const server=http.createServer((req,res)=>{
+// One viewer follows active visitors at up to 20 snapshots per second.
+// Reading, changing settings and MCP have independent allowances.
+const pageAllowed=perPeer(2,8),snapshotAllowed=perPeer(150,180),changeAllowed=perPeer(2,10);
+// Bound incoming requests, without timing out long MCP replies or event streams.
+const server=http.createServer({
+  maxHeaderSize:16*1024,headersTimeout:10000,requestTimeout:20000,connectionsCheckingInterval:1000
+},(req,res)=>{
   const send=(code,type,data)=>{
     res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     res.end(data);
   };
+  const slowDown=()=>{
+    res.setHeader('Retry-After','1');
+    send(429,'text/plain','Too many requests. Try again shortly.');
+  };
   let url;
   try{url=new URL(req.url,'http://localhost')}catch{return send(400,'text/plain','Bad request')}
-  if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))return send(200,'text/html',page);
+  // Only MCP POSTs accept a body. World controls use the query string.
+  if((req.headers['transfer-encoding']||Number(req.headers['content-length'])>0)&&
+     !(mcp&&url.pathname==='/mcp'&&req.method==='POST')){
+    res.setHeader('Connection','close');
+    return send(413,'text/plain','Unexpected request body');
+  }
+  if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))
+    return pageAllowed(req.socket)?send(200,'text/html',page):slowDown();
   if(req.method==='GET'&&url.pathname==='/favicon.ico')return send(204,'image/png','');
   if(mcp&&url.pathname==='/mcp')return mcp(req,res);
   if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
+    if(req.method==='GET'&&!snapshotAllowed(req.socket))return slowDown();
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('X-Glenmoss-Version',version);
     if(enableMcp)res.setHeader('X-Glenmoss-MCP','1');
     const control=canControl(req);
     res.setHeader('X-Glenmoss-Access',control?'control':'read-only');
-    if(req.method==='POST'&&(!control||req.headers['x-glenmoss']!=='watch'))return send(403,'text/plain','Forbidden');
+    if(req.method==='POST'){
+      if(!control||req.headers['x-glenmoss']!=='watch')return send(403,'text/plain','Forbidden');
+      if(!changeAllowed(req.socket))return slowDown();
+    }
     try{
       startWorld();advance();
       if(req.method==='POST'){
         const seasonMode=url.searchParams.get('seasonMode'),clockMode=url.searchParams.get('clockMode');
         const timeLock=url.searchParams.get('timeLock');
+        const speed=url.searchParams.get('speed'),paused=url.searchParams.get('paused');
+        if(speed!==null&&!['1','2','5','10'].includes(speed))
+          return send(400,'text/plain','Invalid speed');
+        if(paused!==null&&!['true','false'].includes(paused))
+          return send(400,'text/plain','Invalid pause state');
         if(timeLock!==null&&!['true','false'].includes(timeLock))
           return send(400,'text/plain','Invalid time lock');
         if(seasonMode!==null&&!['cycle','north','south'].includes(seasonMode))
@@ -119,16 +155,18 @@ const server=http.createServer((req,res)=>{
         }
         if(seasonMode!==null)Glenmoss.setSeasonMode(w,seasonMode);
         if(timeLock!==null)Glenmoss.setTimeLock(w,timeLock==='true');
-        const rate=Number(url.searchParams.get('speed'));
-        if([1,2,5,10].includes(rate))w.speed=rate;
-        if(url.searchParams.has('paused'))Glenmoss.setPaused(w,url.searchParams.get('paused')==='true');
-        persist();
+        if(speed!==null)w.speed=Number(speed);
+        if(paused!==null)Glenmoss.setPaused(w,paused==='true');
       }
       return send(200,'application/json',JSON.stringify(mcp?mcp.snapshot(w):w));
     }catch(err){console.error(err.message);return send(500,'text/plain','Could not load the world. Check the server terminal.')}
   }
   send(404,'text/plain','Not found');
 });
+// Enforce the byte limit above instead of silently dropping late headers
+// (including Origin or X-Forwarded-For) at Node's header count limit.
+server.maxHeadersCount=0;
+limitConnections(server);
 server.listen(port,host,()=>{
   const local=!host||host==='0.0.0.0'?'127.0.0.1':host==='::'?'::1':host;
   const base='http://'+urlHost(local)+':'+server.address().port;

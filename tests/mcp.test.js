@@ -139,8 +139,48 @@ test('spectators outside trusted subnets can watch but cannot write settings or 
   assert.ok((await snapshot()).actors.some(a=>a.agent&&a.kind==='Clover'));
 });
 
+test('local controls let a trusted LAN visitor play without granting shared settings',async t=>{
+  const {url,snapshot}=await valley(t,true,['--trusted-ips=192.0.2.0/24','--local-controls']);
+  const viaProxy={'x-forwarded-for':'192.0.2.11'};
+  const watch=await fetch(url+'/world',{headers:viaProxy});
+  assert.equal(watch.headers.get('x-glenmoss-access'),'read-only');
+  const post=headers=>fetch(url+'/world?speed=5',{method:'POST',headers:{'x-glenmoss':'watch',...headers}});
+  assert.equal((await post(viaProxy)).status,403);
+  assert.equal((await snapshot()).speed,1);
+  const peer=await connect(t,url,false,{...viaProxy,...auth});
+  assert.equal((await peer.call('login',{name:'Fern'})).villager.name,'Fern');
+  assert.equal((await post({})).status,200);
+  assert.equal((await peer.call('get_resources')).clock.speed,5);
+});
+
+test('a settings burst across forwarded addresses leaves snapshots and MCP usable',async t=>{
+  const {url,snapshot}=await valley(t,true,['--trusted-ips=192.0.2.0/24']);
+  const replies=await Promise.all(Array.from({length:20},(_,i)=>fetch(url+'/world?speed=5',{
+    method:'POST',headers:{'x-glenmoss':'watch','x-forwarded-for':'192.0.2.'+(i+1)}
+  })));
+  assert.ok(replies.filter(r=>r.ok).length>=10);
+  assert.ok(replies.some(r=>r.status===429&&r.headers.get('retry-after')==='1'));
+  assert.equal((await snapshot()).speed,5);
+  const peer=await connect(t,url);
+  assert.equal((await peer.call('get_resources')).clock.speed,5);
+});
+
+test('malformed and redundant settings leave a paused file untouched even at shutdown',async t=>{
+  const {url,save,stop,snapshot}=await valley(t,false);
+  fs.utimesSync(save,1,1);
+  const post=(query,body)=>fetch(url+'/world?'+query,{method:'POST',headers:{'x-glenmoss':'watch'},body});
+  assert.equal((await post('paused=yes&speed=5')).status,400);
+  assert.equal((await post('speed=20&paused=false')).status,400);
+  assert.equal((await post('paused=false','unused')).status,413);
+  assert.equal((await post('paused=true&speed=1')).status,200);
+  assert.ok((await snapshot()).paused);
+  await stop();
+  assert.equal(fs.statSync(save).mtimeMs,1000);
+});
+
 test('HTTP and stdio visitors share one valley, never one identity or job reservation',async t=>{
   const {url,snapshot,save}=await valley(t);
+  const before=fs.readFileSync(save,'utf8');
   const a=await connect(t,url),b=await connect(t,url,true);
   const expected=['get_events','get_resources','list_duties','login','logout','say','select_duty'];
   for(const {client} of [a,b]){
@@ -239,12 +279,9 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   assert.equal(w.actors.filter(p=>p.agent).length,2);
   assert.equal(w.actors.filter(p=>p.task?.id===w.houses[1].id).length,1);
   assert.ok(!JSON.stringify(w).includes(a.transport.sessionId));
-  // A save preserves the village work, without reviving disconnected agents.
+  // A settings request can no longer force an immediate checkpoint.
   await fetch(url+'/world?paused=true',{method:'POST',headers:{'X-Glenmoss':'watch'}});
-  const loaded=v.restore(JSON.parse(fs.readFileSync(save,'utf8')));
-  assert.ok(!loaded.actors.some(p=>p.agent));
-  assert.equal(v.resources(loaded).residentCap,6);
-  assert.equal(loaded.next,w.next);
+  assert.equal(fs.readFileSync(save,'utf8'),before);
   await b.call('logout');
   assert.equal((await b.call('get_resources')).villager.state,'not_logged_in');
   await a.close();
@@ -254,6 +291,29 @@ test('HTTP and stdio visitors share one valley, never one identity or job reserv
   await b.call('logout');
   await b.close();
   assert.ok(!(await snapshot()).actors.some(p=>p.agent));
+});
+
+test('settings change in memory and flush once at shutdown without reviving MCP visitors',async t=>{
+  const {url,save,stop,snapshot}=await valley(t);
+  const before=fs.readFileSync(save,'utf8');
+  const client=await connect(t,url);
+  await client.call('login',{name:'Fern'});
+  const settings=speed=>fetch(url+'/world?speed='+speed,{method:'POST',headers:{'x-glenmoss':'watch'}});
+  for(const speed of [2,2,5,1,10]){
+    const response=await settings(speed);
+    assert.equal((await response.json()).speed,speed);
+    await client.call('get_resources');
+  }
+  const world=await snapshot();
+  assert.equal(fs.readFileSync(save,'utf8'),before);
+  await stop();
+  const loaded=v.restore(JSON.parse(fs.readFileSync(save,'utf8')));
+  assert.equal(loaded.speed,10);
+  assert.ok(!loaded.actors.some(p=>p.agent));
+  assert.equal(v.resources(loaded).residentCap,6);
+  assert.equal(loaded.next,world.next);
+  assert.ok(loaded.events.some(e=>e.msg.includes('Fern')));
+  assert.ok(!fs.existsSync(save+'.new'));
 });
 
 test('visitors-only startup enables MCP and restarts without founders or disconnected workers',async t=>{
@@ -621,6 +681,63 @@ async function until(condition){
   for(let i=0;i<200&&!condition();i++)await delay(10);
   assert.ok(condition(),'MCP request did not reach expected state');
 }
+
+const rpcHeaders={...auth,'content-type':'application/json',accept:'application/json, text/event-stream'};
+test('parallel MCP initializations reserve slots and closing a session frees one',async t=>{
+  const {url}=await manualValley(t);
+  const initialize=async (id,headers=rpcHeaders)=>{
+    const response=await fetch(url+'/mcp',{method:'POST',headers,
+      body:JSON.stringify({jsonrpc:'2.0',id,method:'initialize',params:{
+        protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'test',version:'1'}
+      }})});
+    await response.text();
+    return response;
+  };
+  // An initialization rejected by the transport must release its reservation.
+  assert.equal((await initialize(100,{...rpcHeaders,accept:'text/plain'})).status,406);
+  const sessions=await Promise.all(Array.from({length:13},(_,i)=>initialize(i)));
+  assert.equal(sessions.filter(r=>r.ok).length,12);
+  assert.equal(sessions.filter(r=>r.status===429).length,1);
+  const id=sessions.find(r=>r.ok).headers.get('mcp-session-id');
+  const leave=await fetch(url+'/mcp',{method:'DELETE',headers:{...auth,'mcp-session-id':id}});
+  assert.ok(leave.ok);
+  assert.ok((await initialize(14)).ok);
+});
+
+test('MCP limits count batch entries before dispatch, including public reasons, and allow cleanup',async t=>{
+  const {url,join,w}=await manualValley(t);
+  const {a,call,transport}=await join('Pine');
+  const headers={...rpcHeaders,'mcp-session-id':transport.sessionId};
+  const send=entries=>fetch(url+'/mcp',{headers,method:'POST',body:JSON.stringify(entries)});
+  const tool=(id,name,args)=>({id,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:args}});
+  await call('say',{message:'Ready'});
+  await call('select_duty',{duty:'mine',wait:false,reason:'Gather iron'});
+  const order=a.order;
+  const batch=Array.from({length:24},(_,i)=>i%2?tool(i,'say',{message:'Changed'}):
+    tool(i,'select_duty',{duty:'guard',wait:false,reason:'Patrol'}));
+  const rejected=await send(batch);
+  assert.equal(rejected.status,429);
+  assert.ok(Number(rejected.headers.get('retry-after'))>0);
+  assert.equal(a.speech,'Ready');
+  assert.equal(a.order,order);
+  const read=Array.from({length:100},(_,i)=>tool(i,'get_resources',{}));
+  assert.equal((await send(read)).status,429);
+  await transport.terminateSession();
+  assert.ok(!w.actors.includes(a));
+});
+
+test('MCP bounds declared and streamed bodies and keeps the visitor session usable',async t=>{
+  const {url,join}=await manualValley(t);
+  const {call,transport}=await join('Ash');
+  const headers={...rpcHeaders,'mcp-session-id':transport.sessionId};
+  const over='x'.repeat(65537);
+  async function* chunks(){yield over.slice(0,32768);yield over.slice(32768)}
+  for(const body of [over,chunks()]){
+    const response=await fetch(url+'/mcp',{method:'POST',headers,body,duplex:'half'});
+    assert.equal(response.status,413);
+  }
+  assert.equal((await call('get_resources')).villager.name,'Ash');
+});
 
 test('duty lists show empty stores and omit zero lifetime totals and unassigned workers',async t=>{
   const {w,join}=await manualValley(t);
