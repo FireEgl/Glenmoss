@@ -2460,7 +2460,7 @@ const Paint=(()=>{
     if(Y<=0)return;
     precipitation(air.old,t,W,H,Y,origin,h,light,1-air.mix);
     precipitation(w,t,W,H,Y,origin,h,light,air.mix);
-    if(flash&&w.weather==='Storm'&&w.lightning&&w.tick-w.lightning<4){
+    if(w.weather==='Storm'&&w.lightning&&w.tick-w.lightning<4){
       // The same bolt touches the same point at every zoom level.
       const x0=origin+(w.strikeX??0),y0=Y+(w.strikeY??-56);
       seed=w.lightning;
@@ -2473,7 +2473,7 @@ const Paint=(()=>{
         x=u;
       }
       glow(x0,y0,38,'#ecfbffeb');
-      rect(0,0,W,H,'#e6ffff'+['80','55','30','15'][w.tick-w.lightning]);
+      if(flash)rect(0,0,W,H,'#e6ffff'+['80','55','30','15'][w.tick-w.lightning]);
     }
     if(Glenmoss.dark(w)&&air.wet<1&&Glenmoss.season(w)!=='Winter'){
       // Local swarms trace overlapping, non-repeating arcs above the water and hedges.

@@ -473,6 +473,18 @@ test('a bad sprite, door or glow cannot interrupt a live frame or portrait',()=>
   assert.ok(signs(w,.1).hurt);
 });
 
+test('disabling flashes keeps the lightning bolt through the strike without brightening the screen',()=>{
+  const w=Glenmoss.create(15);
+  Object.assign(w,{weather:'Storm',lightning:20,strikeX:70,strikeY:-56});
+  for(const flash of [false,true])for(let age=0;age<=4;age++){
+    const screen=canvas();
+    w.tick=w.lightning+age;
+    paint.render(screen,w,w.tick*Glenmoss.step,0,undefined,flash);
+    assert.equal(screen.colors.has('#a1ccff94'),age<4);
+    assert.equal([...screen.colors].some(c=>c.startsWith('#e6ffff')),flash&&age<4);
+  }
+});
+
 test('a bad rocket cannot hide the people beneath the fireworks, with flashes on or off',()=>{
   const w=Glenmoss.create(15);
   w.clockOffset=(99*24-8)*3600-40;
