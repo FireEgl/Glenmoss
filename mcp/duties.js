@@ -23,7 +23,7 @@ function context(w,a,id,single){
     const homes=matchingSites(w,id);
     return {safeCottages:homes.length,sites:single?undefined:homes.map(h=>({cottage:h.style+1,x:h.x}))};
   }
-  if(id==='eat_supper')return {food:single?w.food:undefined,portionsPerMeal:1,reservedForAid:v.reservedMeals(w)};
+  if(id==='eat_supper')return {food:single?w.food:undefined,portionsPerMeal:1};
   if(id==='collect_eggs')return {nests:w.nests.map(n=>({x:n.x,eggs:n.eggs,worker:owner(n)}))};
   if(id==='light_lantern'){
     const lamps=v.lanterns(w);
@@ -89,7 +89,8 @@ function cycleDescription(w,{id,target,cottage}){
       const fire=selected(w.houses)||selected(w.trees);
       return 'Extinguish '+(fire?'the fire at '+fireName(fire):'one cottage or tree fire')+', including refills';
     }
-    case 'rescue':return 'Help '+(selected(w.actors)?.kind||'one wounded or collapsed villager')+' up';
+    case 'rescue':return 'Help '+(selected(w.actors)?.kind||'one wounded or collapsed villager')+
+      ' up. Share your carried ration if available. Starvation requires one.';
     case 'attend_funeral':{
       const name=w.funeral?.name;
       const service=name?'Attend '+name+'’s funeral':target?.label||'Attend one funeral';

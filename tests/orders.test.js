@@ -329,6 +329,23 @@ test('a sleep order follows a safe detour and stops when both routes are blocked
   assert.equal(a.completedCycles.sleep,undefined);
 });
 
+test('food in a delivery cannot stand in for a personal ration on a starvation rescue',()=>{
+  const {w,a}=village(),patient=sim.joinVillage(w,'Rue');
+  delete patient.travel;
+  Object.assign(patient,{x:60,down:sim.woundTicks,life:0,downCause:'hunger',hunger:100});
+  w.food=0;
+  a.x=0;
+  carry(w,a,'food',2,0,'harvest');
+  const trip=a.task;
+  assert.equal(sim.selectDuty(w,a,'rescue'),false);
+  assert.match(a.failedDuty.reason,/Rue.*carried ration/);
+  assert.equal(a.task,trip);
+  assert.equal(a.cargo.amount,2);
+  assert.ok(sim.selectDuty(w,a,'eat_supper'));
+  assert.equal(a.task,trip);
+  assert.equal(a.order.duty,'eat_supper');
+});
+
 test('a queued assignment survives the completion of a previous delivery',()=>{
   const {w,a}=village();
   a.x=w.crops[0].x;

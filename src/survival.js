@@ -5,7 +5,7 @@ const GlenmossSurvival = (() => {
   const {edge,clamp,nearest,effect,safeHome,pitX,mining,villagerRunSpeed,walk,hostile,exhausted,
     scorched,leaveBed,sleepReserve,sleepingIndoors,nearbyFoe}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {releaseTask,danger,responds,completed,reservedMeals,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {releaseTask,danger,responds,completed,mealAvailable,unload}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {hasDelivery}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
 
   // Pack one real portion on the way out. Going past the door underground,
@@ -13,9 +13,9 @@ const GlenmossSurvival = (() => {
   function packRation(w,a,from){
     if(!a.move||a.down||a.depth||a.inside||w.food<2||a.task?.job==='eat')return;
     if(Math.abs(from-220)>3&&!w.houses.some(h=>safeHome(h)&&Math.abs(from-h.x)<=3))return;
-    // Leave at least one shared meal and protect patients and current diners.
+    // Leave at least one shared meal and enough for current diners.
     const diners=w.actors.filter(p=>p.task?.job==='eat'&&!p.down&&!p.dead).length;
-    if(w.food<=reservedMeals(w)+Math.max(1,diners))return;
+    if(w.food<=Math.max(1,diners))return;
     w.food--;a.ration=true;
   }
   // Report consumption on the tick it happens, independently of packing,
@@ -228,10 +228,12 @@ const GlenmossSurvival = (() => {
   }
   const patientsByUrgency=w=>w.actors.filter(p=>p.down&&!p.dead).sort((a,b)=>a.down-b.down);
   const rescueHelper=(w,p)=>w.actors.find(a=>!a.dead&&a.task?.job==='rescue'&&a.task.id===p.id);
+  function rescueShortage(a,p){
+    if(!a.ration&&p.downCause==='hunger')
+      return 'Cannot treat '+p.kind+' for starvation without a carried ration.';
+  }
   function canReachPatient(w,a,p){
-    // First aid alone cannot feed someone. Leave workers free to get food
-    // instead of reviving a starving patient at 88 hunger every 36 seconds.
-    if(p.downCause==='hunger'&&!w.food)return false;
+    if(rescueShortage(a,p))return false;
     // Avoid sending a civilian through a monster, or into a burning home.
     const x=p.depth?pitX:p.x;
     if(a.depth)return !!p.depth&&a.task?.id===p.id;
@@ -257,8 +259,7 @@ const GlenmossSurvival = (() => {
       const current=rescueHelper(w,p);
       if(current){
         if(available(current)&&clear(current))continue;
-        releaseTask(current,p.downCause==='hunger'&&!w.food?'No food remains to treat starvation.':
-          'The rescue route to '+p.kind+' is unsafe.');
+        releaseTask(current,rescueShortage(current,p)||'The rescue route to '+p.kind+' is unsafe.');
       }
       const helper=nearest(w.actors,p.x,a=>a.task?.job!=='rescue'&&available(a)&&clear(a));
       if(!helper)continue;
@@ -275,7 +276,8 @@ const GlenmossSurvival = (() => {
       // Order review will report a failure if nobody else needs help.
       return false;
     }
-    if(p.downCause==='hunger'&&!w.food){releaseTask(a,'No food remains to treat starvation.');return false}
+    const shortage=rescueShortage(a,p);
+    if(shortage){releaseTask(a,shortage);return false}
     if(p.depth&&(!a.depth||a.depth<p.depth)){
       if(!a.depth&&!walk(w,a,pitX,villagerRunSpeed,0))a.action='Running to the mine';
       else{
@@ -300,12 +302,12 @@ const GlenmossSurvival = (() => {
     const cause=p.downCause||'wounds';
     delete p.downCause;
     p.down=0;p.life=Math.max(p.life,4);p.starvationTicks=0;
-    if(w.food&&(cause==='hunger'||mealAvailable(w))){
-      // Both portions are part of the same meal.
-      w.food--;
-      const extra=mealAvailable(w);
-      if(extra){w.food--;p.life=Math.max(p.life,8)}
-      Work.eat(p,Math.min(p.hunger,extra?30:50));
+    // A handoff is the patient's meal. Leave the helper's own hunger,
+    // meal history and emergency eating alert alone.
+    const shared=a.ration;
+    if(shared){
+      a.ration=false;
+      Work.eat(p,Math.min(p.hunger,Work.rationHunger));
     }else p.hunger=Math.min(p.hunger,88);
     p.rest=Math.max(p.rest,restMax/2);
     p.action='Back on their feet';p.wait=1;
@@ -316,7 +318,7 @@ const GlenmossSurvival = (() => {
     memory(w,a,cause==='exhaustion'?'Helped '+p.kind+' recover from exhaustion.':'Saved '+p.kind+' from dying of '+cause+'.');
     memory(w,p,'Was helped back up by '+a.kind+'.');
     effect(w,p,'heart',26,'aid');
-    log(w,a.kind+' helped '+p.kind+' back up.','heart',p);
+    log(w,a.kind+' helped '+p.kind+' back up'+(shared?' and shared a ration.':'.'),'heart',p);
     return true;
   }
   function residentSleep(w,a,home){
@@ -402,7 +404,7 @@ const GlenmossSurvival = (() => {
 
   return {packRation,ateRation,supperTask,sleepTask,endBedWalk,enterCottage,sleepAt,escapeDanger,woundTicks,
     aidTicks,rescueTimers,woundStatus,knockDown,recoverFromExhaustion,patientsByUrgency,rescueHelper,
-    canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseIfExhausted,advanceHunger,updateNeeds,
+    rescueShortage,canReachPatient,rescueSpot,assignRescues,helpUp,residentSleep,collapseIfExhausted,advanceHunger,updateNeeds,
     loseHealth,starvationInterval,starvationDamage};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossSurvival;

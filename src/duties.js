@@ -10,7 +10,7 @@ const GlenmossDuties = (() => {
   const {suitableSite,needsPass,startOrder,failDuty,unsafeDutyReason,dutyHold,mealAvailable}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {tunnelIndex,mineTunnels,miningTask}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanterns,lampReport,reachableLamp,lampTask}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
-  const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
+  const {supperTask,sleepTask,endBedWalk,patientsByUrgency,rescueHelper,rescueShortage,canReachPatient}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
   const {isProject,cottageIssue,projectSites,siteOpen,siteOwner,projectTasks,projectShortage,
     projectCost,cottageByNumber,fireName,fireTarget}=typeof module!=='undefined'?require('./construction'):GlenmossConstruction;
   const {funeralIssue}=typeof module!=='undefined'?require('./families'):GlenmossFamilies;
@@ -94,12 +94,11 @@ const GlenmossDuties = (() => {
     const {open,claimed}=rescueOptions(w,a);
     if(open.length){
       const reachable=open.find(p=>canReachPatient(w,a,p));
-      order.rescueFor=(reachable||open[0]).kind;
+      const patient=reachable||open.find(p=>!rescueShortage(a,p))||open[0];
+      order.rescueFor=patient.kind;
       if(reachable)return;
-      if(!w.food&&open.every(p=>p.downCause==='hunger')){
-        if(incomingFood(a))return;
-        return unavailable(a,'Cannot treat '+order.rescueFor+' for starvation. The pantry has no food.','Out of supplies');
-      }
+      const shortage=rescueShortage(a,patient);
+      if(shortage)return unavailable(a,shortage,'Out of supplies');
       if(held)return;
       unavailable(a,a.life<3?'Too injured to perform a rescue.':'No safe rescue route to '+order.rescueFor+'.');
       return;
@@ -192,7 +191,7 @@ const GlenmossDuties = (() => {
     let reason;
     if(isProject(id))reason=projectShortage(w,a,sites);
     else if(id==='eat_supper'&&!mealAvailable(w,incomingFood(a))){
-      reason='No food is available for supper. '+(w.food?'All remaining food is reserved for hunger rescues.':'The pantry is empty.');
+      reason='No food is available for supper. The pantry is empty.';
     }
     if(reason)unavailable(a,reason,'Out of supplies');
   }

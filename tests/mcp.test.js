@@ -604,7 +604,7 @@ test('a client can observe incidents without waking, then choose rescue and fire
   run(8);
   const jobs=(await call('list_duties')).duties;
   assert.equal(jobs.find(d=>d.id==='rescue').context.patients[0].name,'Sol');
-  assert.equal(jobs.find(d=>d.id==='rescue').description,'Help Sol up');
+  assert.match(jobs.find(d=>d.id==='rescue').description,/Help Sol up.*carried ration.*Starvation/);
   assert.match(jobs.find(d=>d.id==='fight_fire').description,/tree.*refills/);
   assert.equal(jobs.find(d=>d.id==='fight_fire').context.fires[0].bucketsRemaining,1);
   assert.equal((await call('get_resources')).villager.sleeping,true);
@@ -892,7 +892,7 @@ test('duty lists show empty stores and omit zero lifetime totals and unassigned 
   for(const id of ['build','repair','rebuild'])assert.equal(context(id).stores,undefined);
   assert.equal(context('build').sites[0].worker,undefined);
   assert.equal(context('eat_supper').food,undefined);
-  assert.equal(context('eat_supper').reservedForAid,0);
+  assert.deepEqual(context('eat_supper'),{portionsPerMeal:1});
   assert.equal(context('rescue').foodInStores,undefined);
   assert.deepEqual(context('rescue').patients,[]);
   assert.deepEqual(context('harvest'),{matchingSites:1});
@@ -2661,30 +2661,41 @@ test('a background rebuild finishes its last paid section and reports one failur
   assert.equal(a.completedCycles.rebuild,undefined);
 });
 
-test('loss of food ends supper or a hunger rescue, with other patients still treatable',{timeout:5000},async t=>{
+test('losing the last pantry portion during supper fails the order immediately',async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,client,call}=await join('Thyme');
   w.food=1;a.hunger=60;
   const meal=client.callTool({name:'select_duty',arguments:{duty:'eat_supper'}});
   await until(()=>a.order?.duty==='eat_supper');
   run(2);
+  assert.deepEqual((await call('get_resources')).assignment.context,{food:1,portionsPerMeal:1});
+  w.food=0;run(1);
+  const failed=failedDuty(await meal,'eat_supper');
+  assert.match(failed.reason,/pantry is empty/);
+  assert.equal(failed.clock.tick,3);
+});
+
+test('a starvation rescue needs the helper’s ration throughout the trip, even with stocked stores',{timeout:5000},async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,client,call}=await join('Thyme');
   const p=v.joinVillage(w,'Lark');
-  Object.assign(p,{x:120,down:v.woundTicks,downCause:'hunger',life:0});
-  run(1);
-  const reserved=failedDuty(await meal,'eat_supper');
-  assert.match(reserved.reason,/reserved/);
-  assert.equal(reserved.clock.tick,3);
-  assert.equal(w.food,1);
+  Object.assign(p,{x:120,down:v.woundTicks,downCause:'hunger',life:0,hunger:100});
+  a.x=0;a.ration=true;w.food=4;
   const rescue=client.callTool({name:'select_duty',arguments:{duty:'rescue'}});
   await until(()=>a.order?.duty==='rescue');
   run(2);
   assert.equal(a.task.id,p.id);
-  w.food=0;run(1);
+  a.hunger=99.99;run(1);
   const stopped=failedDuty(await rescue,'rescue');
-  assert.match(stopped.reason,/Lark.*food/i);
-  assert.equal(stopped.clock.tick,6);
+  assert.match(stopped.reason,/Lark.*carried ration/i);
+  assert.equal(stopped.clock.tick,3);
+  assert.equal(a.ration,false);
+  assert.equal(a.hunger,50);
+  assert.equal(w.food,4);
+  assert.ok(!a.task&&p.down);
   const again=failedDuty(await client.callTool({name:'select_duty',arguments:{duty:'rescue'}}),'rescue');
   assert.equal(again.elapsedSeconds,0);
+  assert.match(again.reason,/carried ration/);
   const q=v.joinVillage(w,'Reed');
   Object.assign(q,{x:a.x+14,down:v.woundTicks,life:0});
   const aid=call('select_duty',{duty:'rescue'});
@@ -2692,7 +2703,32 @@ test('loss of food ends supper or a hunger rescue, with other patients still tre
   run(v.aidTicks);
   assert.equal((await aid).completedDuty,'rescue');
   assert.equal(q.down,0);
+  assert.equal(w.food,4);
   assert.ok(p.down);
+});
+
+test('a visitor gives their ration to a starving patient with an empty pantry',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Thyme');
+  const p=v.joinVillage(w,'Lark');
+  Object.assign(p,{x:0,down:v.woundTicks,downCause:'hunger',life:0,hunger:100});
+  a.x=14;a.ration=true;w.food=0;
+  const job=(await call('list_duties')).duties.find(d=>d.id==='rescue');
+  assert.equal(job.state,'ready');
+  assert.ok(job.context.patients[0].reachable);
+  const task=call('select_duty',{duty:'rescue'});
+  await until(()=>a.order?.duty==='rescue');
+  run(v.aidTicks-1);
+  assert.ok(p.down&&a.ration);
+  run(1);
+  const result=await task;
+  assert.equal(result.completedDuty,'rescue');
+  assert.equal(result.villager.ration,false);
+  assert.equal(result.villager.mealHungerAvg,50);
+  assert.ok(!result.alerts?.some(e=>e.type==='ration_eaten'));
+  assert.equal(p.down,0);
+  assert.equal(p.mealHungerAvg,60);
+  assert.equal(w.food,0);
 });
 
 test('simultaneous rescue orders release the extra visitor on dispatch and credit only the helper',{timeout:6000},async t=>{

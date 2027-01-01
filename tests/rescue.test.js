@@ -87,20 +87,21 @@ test('only the nearest adult runs to the patient and completes 2.5 seconds of ca
 
 test('an interrupted rescue resumes the countdown and another adult can take over',()=>{
   const {w,patient,helper,ranger,brute}=casualty();
-  helper.x=14;w.actors.push(helper);
+  helper.x=14;helper.ration=true;w.actors.push(helper);
   run(w,10);
   assert.equal(helper.task.work,10);
   brute.x=65;w.actors.push(brute);
   run(w,30);
   assert.ok(helper.fear);
+  assert.ok(helper.ration);
   assert.ok(patient.down<v.woundTicks-20&&patient.down>0);
   assert.equal(w.stats.rescues,0);
   w.actors=[patient,ranger];ranger.x=-14;
   w.food=2;
   run(w,25);
   assert.equal(w.stats.rescues,1);
-  assert.equal(patient.life,8);
-  assert.equal(w.food,0);
+  assert.equal(patient.life,4);
+  assert.equal(w.food,2);
 });
 
 test('a distant helper cannot revive someone remotely and old saves get one fresh deadline',()=>{

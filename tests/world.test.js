@@ -55,8 +55,8 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 });
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
-  // This valley sees an injury before the first founder reaches old age.
-  const w=v.create(13), seasons=new Set(), weather=new Set(), kinds=new Set();
+  // This valley sees both injuries and regular hunts within the first cycle.
+  const w=v.create(19), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){

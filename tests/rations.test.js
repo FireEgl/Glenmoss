@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const v=require('../src/world');
+const {mealStats}=require('../src/work');
 const backup=require('../src/backup');
 const monster=require('./monster');
 const run=(w,n)=>{for(let i=0;i<n;i++)v.tick(w)};
@@ -55,29 +56,36 @@ for(const visitor of [false,true])test((visitor?'a visitor':'a resident')+' pack
   assert.equal(a.life,9.9);
 });
 
-test('food used during rescue counts as one meal even with two portions, and unaided hunger relief does not',()=>{
-  for(const food of [0,1,2]){
+test('only the patient eats a donated ration, and first aid alone does not count as a meal',()=>{
+  for(const ration of [true,false])for(const cause of ['wounds','exhaustion']){
     const {w,a}=homestead(true),helper=v.joinVillage(w,'Pine');
-    Object.assign(a,{down:v.woundTicks,life:0,hunger:100,inside:false});
-    Object.assign(helper,{x:a.x,travel:undefined});
-    w.food=food;
+    Object.assign(a,{x:0,down:v.woundTicks,life:2,hunger:90,inside:false,rest:0});
+    if(cause==='exhaustion')a.downCause=cause;
+    Object.assign(helper,{x:14,travel:undefined,ration});
+    w.food=5;
     assert.ok(v.selectDuty(w,helper,'rescue'));
-    for(let i=0;i<60&&a.down;i++)v.tick(w);
+    run(w,v.aidTicks);
     assert.equal(a.down,0);
-    assert.equal(a.mealHungerAvg,food?60:50);
-    assert.equal(w.food,0);
+    assert.equal(a.life,4);
+    assert.equal(a.hunger,ration?50:88);
+    assert.equal(mealStats(a).mealHungerAvg,ration?58:50);
+    assert.equal(helper.mealHungerAvg,50);
+    assert.equal(helper.ration,false);
+    assert.equal(w.food,5);
+    assert.equal(w.events.some(e=>e.msg.includes('shared a ration')),ration);
   }
 });
 
-test('the last shared meal and reserved aid cannot be taken as a ration',()=>{
-  const {w,a}=homestead(true);
-  const patient=v.joinVillage(w,'Briar');
-  Object.assign(patient,{life:0,down:v.woundTicks,downCause:'hunger'});
-  w.food=2;
-  setOff(w,a);
-  assert.equal(a.ration,false);
-  assert.equal(w.food,2);
-  assert.equal(v.reservedMeals(w),1);
+test('packing a ration leaves the last shared meal free even with a starving patient',()=>{
+  for(const food of [1,2]){
+    const {w,a}=homestead(true);
+    const patient=v.joinVillage(w,'Briar');
+    Object.assign(patient,{life:0,down:v.woundTicks,downCause:'hunger'});
+    w.food=food;
+    setOff(w,a);
+    assert.equal(a.ration,food===2);
+    assert.equal(w.food,1);
+  }
 });
 
 test('a visit to the mill can supply a ration, passing by or staying indoors cannot',()=>{

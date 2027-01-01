@@ -731,23 +731,20 @@ test('a direct hit before the visitor reacts stops supper even when it knocks th
   assert.equal(a.completedCycles.eat_supper,undefined);
 });
 
-test('a visitor under siege leaves the last ration for a patient and flees an unsafe dining room',()=>{
+test('a visitor can eat the last pantry meal under siege and flees if the dining room falls',()=>{
   const {w,a}=workshop(),foe=monster(w);
   const patient=v.joinVillage(w,'Skye');
   Object.assign(patient,{x:400,down:v.woundTicks,downCause:'hunger',life:0});
   a.x=w.houses[0].x;a.hunger=60;foe.x=a.x+24;
   w.actors.push(foe);w.food=1;
-  v.selectDuty(w,a,'eat_supper');
-  v.tick(w);
-  assert.ok(a.inside&&a.fear);
-  assert.equal(a.order,undefined);
-  assert.match(a.failedDuty.reason,/No food/);
-  assert.equal(w.food,1);
+  assert.equal(duties(w,a,'eat_supper')[0].state,'ready');
+  assert.ok(v.selectDuty(w,a,'eat_supper'));
+  run(w,20);
+  assert.equal(w.food,0);
+  assert.ok(a.inside&&a.fear&&patient.down);
+  assert.equal(a.completedCycles.eat_supper,1);
   assert.equal(duties(w,a,'eat_supper')[0].state,'waiting');
   w.food=2;
-  run(w,20);
-  assert.equal(w.food,2);
-  assert.ok(a.inside&&!a.completedCycles.eat_supper);
   assert.ok(v.selectDuty(w,a,'eat_supper'));
   run(w,4);
   assert.ok(a.inside&&a.task?.job==='eat');
@@ -757,7 +754,7 @@ test('a visitor under siege leaves the last ration for a patient and flees an un
   assert.equal(a.failedDuty.requestedDuty,'eat_supper');
   assert.equal(a.order,undefined);
   assert.equal(w.food,2);
-  assert.equal(a.completedCycles.eat_supper,undefined);
+  assert.equal(a.completedCycles.eat_supper,1);
 });
 
 test('cowering ends a harvest without discarding its load or awarding a cycle later',()=>{

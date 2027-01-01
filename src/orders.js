@@ -126,13 +126,7 @@ const GlenmossOrders = (() => {
     if(id==='sleep')a.stayAsleep=true;
     endOrder(a);
   }
-  // Protect the last portion for each starving patient while aid is on the way.
-  function reservedMeals(w,stock=w.food){
-    let count=0;
-    for(const p of w.actors)if(p.downCause==='hunger'&&p.down&&!p.dead)count++;
-    return Math.min(count,stock);
-  }
-  const mealAvailable=(w,incoming=0)=>w.food+incoming>reservedMeals(w,w.food+incoming);
+  const mealAvailable=(w,incoming=0)=>w.food+incoming>0;
   const deliveryX=(w,x)=>nearestHome(w,x)?.x??220;
   function carry(w,a,load,amount,grain=0,duty=a.cargo?.duty){
     a.load=load;a.cargo={amount,grain};
@@ -166,6 +160,6 @@ const GlenmossOrders = (() => {
   }
 
   return {interrupt,releaseTask,observeOrder,danger,suitableSite,checkFieldwork,standby,responds,startOrder,failDuty,unsafeDutyReason,
-    completed,needsPass,dutyHold,reservedMeals,mealAvailable,deliveryX,carry,unload};
+    completed,needsPass,dutyHold,mealAvailable,deliveryX,carry,unload};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossOrders;

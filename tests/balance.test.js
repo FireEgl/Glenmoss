@@ -112,40 +112,47 @@ test('a winter pine is claimed, harvested once and credited only on delivery',()
   assert.deepEqual(copy,w);
 });
 
-test('the last portion waits for a starving patient, even when a hungry neighbor is already home',()=>{
-  const w=quiet(),[patient,helper,neighbor]=w.actors;
-  w.food=0;patient.hunger=100;patient.life=.1;patient.x=0;patient.wait=4;helper.x=14;
-  neighbor.inside=true;neighbor.x=w.houses[0].x;neighbor.hunger=74;
-  v.tick(w);run(w,30);
+test('a starving patient gets the nearest adult with a ration, even across a save',()=>{
+  const w=quiet(),[patient,neighbor,helper]=w.actors;
+  w.food=0;patient.hunger=100;patient.life=.1;patient.x=0;patient.wait=4;
+  run(w,30);
   assert.equal(patient.downCause,'hunger');
   assert.equal(w.stats.rescues,0);
-  helper.x=14;w.food=1;
-  assert.equal(v.reservedMeals(w),1);
-  run(w,v.aidTicks-1);
-  assert.equal(w.food,1);assert.ok(patient.down);
+  neighbor.x=14;helper.x=-55;helper.ration=true;w.food=5;
   v.tick(w);
-  assert.equal(w.food,0);assert.equal(patient.down,0);
-  assert.ok(patient.hunger<51&&neighbor.hunger>74);
-  assert.equal(w.stats.rescues,1);
+  assert.equal(helper.task.id,patient.id);
+  assert.notEqual(neighbor.task?.job,'rescue');
+  for(let i=0;i<60&&helper.task.work<v.aidTicks-1;i++)v.tick(w);
+  assert.equal(helper.task.work,v.aidTicks-1);
+  assert.ok(helper.ration&&patient.down);
+  const copy=reload(w);
+  for(const world of [w,copy]){
+    v.tick(world);
+    const [p,,rescuer]=world.actors;
+    assert.equal(world.food,5);
+    assert.equal(p.down,0);
+    assert.equal(p.hunger,50);
+    assert.equal(rescuer.ration,false);
+    assert.equal(world.stats.rescues,1);
+  }
+  assert.deepEqual(w,copy);
 });
 
-test('visitor duty contexts distinguish food in stores from portions available for supper',()=>{
+test('supper depends on stores and starvation rescue depends on the visitor’s ration',()=>{
   const w=quiet(),[patient]=w.actors;
   w.actors=[patient];patient.hunger=100;patient.life=.1;w.food=0;
   run(w,30);
   const helper=v.joinVillage(w,'Bea');
   delete helper.travel;helper.x=patient.x+8;helper.hunger=60;
-  const context=id=>duties(w,helper,id)[0].context;
-  const empty=context('rescue');
-  assert.equal(empty.foodInStores,0);
-  assert.equal(empty.patients[0].foodRequired,1);
-  assert.equal(empty.patients[0].reachable,false);
-  w.food=1;
-  assert.equal(context('rescue').patients[0].reachable,true);
-  assert.deepEqual(context('eat_supper'),{food:1,portionsPerMeal:1,reservedForAid:1});
-  assert.ok(!v.dutyTasks(w,helper).eat_supper);
-  w.food++;
-  assert.equal(v.dutyTasks(w,helper).eat_supper.job,'eat');
+  for(const food of [0,1])for(const ration of [false,true]){
+    w.food=food;helper.ration=ration;
+    const [aid]=duties(w,helper,'rescue'),[meal]=duties(w,helper,'eat_supper');
+    assert.equal(aid.context.patients[0].foodRequired,1);
+    assert.equal(aid.context.patients[0].reachable,ration);
+    assert.equal(aid.state,ration?'ready':'waiting');
+    assert.deepEqual(meal.context,{food,portionsPerMeal:1});
+    assert.equal(meal.state,food?'ready':'waiting');
+  }
 });
 
 test('a fleeing group fans out at either bank without teleporting or changing slots on reload',()=>{

@@ -386,11 +386,13 @@ for(const cause of ['hunger','exhaustion'])for(const agent of [false,true]){
     run(w,80);
     assert.equal(p.x,x);
     assert.equal(p.down,v.woundTicks-80);
-    helper.x=x+14;w.actors.push(helper);
+    helper.x=x+14;helper.ration=true;w.actors.push(helper);
     run(w,v.aidTicks-1);
-    assert.ok(p.down);
+    assert.ok(p.down&&helper.ration);
     v.tick(w);
     assert.equal(p.down,0);
+    assert.equal(helper.ration,false);
+    assert.equal(w.food,5);
     assert.ok(!p.downCause&&p.life>0&&p.hunger<100&&p.rest>0);
     assert.equal(w.stats.rescues,1);
     assert.ok(helper.story.entries[0].msg.includes(cause));

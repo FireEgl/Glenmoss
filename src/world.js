@@ -8,7 +8,7 @@ const Glenmoss = (() => {
     arrivals,safeHome,cottagePercent,species,animals,monsters,sites,fruitTrees,treeHeight,
     appleX,newNests,creature,settler,enter,pitX,crossbowRange,exhausted,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,closeRow,rollDay,dailySummary,beginStory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
-  const {suitableSite,failDuty,unsafeDutyReason,dutyHold,reservedMeals,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
+  const {suitableSite,failDuty,unsafeDutyReason,dutyHold,deliveryX}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {newMine,restoreMine,tunnelIndex,mineTunnels}=typeof module!=='undefined'?require('./mining'):GlenmossMining;
   const {lanternReduction,monsterPressure,lanterns,lampReport,lastLantern,initLanterns,burnDuration,
     burnWicks,lampTime,reachableLamp}=typeof module!=='undefined'?require('./lanterns'):GlenmossLanterns;
@@ -352,7 +352,7 @@ const Glenmoss = (() => {
   }
   return {validateSave,validFirework,footLength,joinVillage,leaveVillage,dutyJobs,dutyTasks,dutyHold,selectDuty,resources,dailySummary,workClaim,claimText,mineTunnels,tunnelIndex,lampReport,lastLantern,deliveryX,workTicks,restMax,lanternReduction,reachableLamp,
     aiming,weatherName,weatherBlend,tornadoAt,tornadoCountdown,bladeRate,restLoss,cottagePercent,safeHome,cottageOccupants,sleeping,villagerSignal,onTick,rescueTimers,
-    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,reservedMeals,
+    aidTicks,funeralQuiet,funeralGather,suitableSite,farmPlots,isProject,cottageIssue,cottageByNumber,projectSites,nextSection,projectCost,canReachPatient,clearProcession,
     create,restore,setPaused,setTimeZone,setClockMode,setTimeLock,refreshClock,setSeasonMode,refreshSeason,lanterns,burnDuration,lampTime,crossbowRange,actorY,boltPose,boltFrame,monsterHeights,wildflowers,roostHeight,soundTree,treeHeight,appleX,firePoint,valleyWidth,entry,pitX,woundTicks,monsterPressure,walkingPace,tick,time,day,step,hour,edge,ground,clamp,wet,dark,season,animals,monsters,species};
 })();
 if(typeof module!=='undefined')module.exports=Glenmoss;
