@@ -6,7 +6,7 @@ const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
-const {boltDamage,guardReload,retreatSpeed,blocksPursuit,firingGap}=require('./combat');
+const {boltDamage,guardReload,retreatSpeed,blocksPursuit,firingGap,turnGap,chargeSpeed}=require('./combat');
 const {deliveryX}=require('./orders');
 const {onShift,waterTrip,restedInBed,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
@@ -22,25 +22,32 @@ function mineTicks(w,a,t,delay=0){
 function afterTravel(a,x,ticks){
   return {...a,x,vx:0,rest:Work.afterAwake(a.rest,ticks)};
 }
+const reloadTicks=Math.ceil(guardReload/step);
+function volleyTicks(foe,blocking=false){
+  const reloads=Math.ceil(foe.life/boltDamage)-1;
+  // A charging foe can keep the guard running past the reload. The
+  // last hit before a kill makes it flee, so that reload is unopposed.
+  const gain=speed.run-chargeSpeed(foe.kind);
+  const run=gain>0?Math.ceil((firingGap-turnGap)/(gain*step)):0;
+  const delay=Math.max(0,run-reloadTicks)*Math.max(0,reloads-1);
+  // After a detour, allow time to cover the lost ground again.
+  return reloads*reloadTicks+delay*(blocking?2:1);
+}
 function interceptTicks(w,a,t,approach,delay){
-  const cycle=Math.ceil(guardReload/step);
-  // Include the reload after each intervening foe's last shot. Backing
-  // away from the closest one can overlap the current reload.
   let extra=0,nearest=Math.abs(t.x-a.x);
   for(const b of w.actors)if(blocksPursuit(a,t,b)){
-    extra+=Math.ceil(b.life/boltDamage)*cycle;
+    extra+=volleyTicks(b,true)+reloadTicks;
     nearest=Math.min(nearest,Math.abs(b.x-a.x));
   }
-  const backstep=Math.ceil(Math.max(0,firingGap-nearest)/(speed.guard*step));
-  const ready=Math.max(approach+backstep,Math.ceil((a.cd||0)/step)-delay);
+  const room=Math.ceil(Math.max(0,firingGap-nearest)/(speed.run*step));
+  const ready=Math.max(approach,Math.ceil((a.cd||0)/step)-delay)+room*(extra?2:1);
   const flight=Math.ceil(crossbowRange/boltSpeed)+1;
-  const shots=Math.ceil(t.life/boltDamage);
-  const attack=extra+ready+(shots-1)*cycle+flight;
+  const attack=extra+ready+volleyTicks(t)+flight;
   const pace=retreatSpeed(t.kind);
   if(!t.retreat){
     // A faster monster can pull away after the next hit. Allow for
     // running to the far edge in that direction instead of a final shot.
-    if(pace<speed.run||shots===1)return attack;
+    if(pace<speed.run||t.life<=boltDamage)return attack;
     const distance=entry-Math.sign(t.x-a.x)*a.x;
     return Math.max(attack,extra+Math.ceil(distance/(speed.run*step)));
   }

@@ -545,6 +545,22 @@ test('targeted guard estimates include a prior delivery and survive a reload at 
   }
 });
 
+test('a guard estimate allows time to regain ground after a charging wolf blocks the route',()=>{
+  for(const age of [25,80]){
+    const {w,a}=village();
+    a.x=0;a.age=age;
+    const wolf=Object.assign(monster(w,'Dire wolf'),{x:0,life:7});
+    const target=Object.assign(monster(w),{x:-152});
+    w.actors.push(target,wolf);
+    assert.ok(sim.selectDuty(w,a,'guard',undefined,{monsterId:target.id}));
+    const estimate=duties(w,a,'guard')[0];
+    for(let i=0;i<350&&a.order;i++)sim.tick(w);
+    assert.ok(wolf.dead&&target.dead);
+    assert.equal(a.completedCycles.guard,1);
+    assert.ok(w.tick*sim.step<=estimate.estimatedSeconds);
+  }
+});
+
 test('a pursuit plans for each monster on the path and takes the nearest first, even in the air',()=>{
   for(const side of [-1,1]){
     const {w,a}=village();

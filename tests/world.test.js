@@ -55,9 +55,8 @@ test('rain speeds up growth, snow accumulates, the mill processes grain',()=>{
 });
 
 test('ecosystem remains active through a full seasonal cycle and every species appears over time',()=>{
-  // With guards backing away to shoot, use a valley that still sees
-  // an injury before the first founder reaches old age.
-  const w=v.create(7), seasons=new Set(), weather=new Set(), kinds=new Set();
+  // This valley sees an injury before the first founder reaches old age.
+  const w=v.create(8), seasons=new Set(), weather=new Set(), kinds=new Set();
   const firstOldAge=Math.min(...w.actors.filter(p=>p.role).map(p=>(p.lifespan-p.age)*yearTicks));
   let peakResidents=0;
   for(let i=0;i<26500;i++){
@@ -169,17 +168,20 @@ test('the opening raids leave time for work, a hunt, defense, damage and repair'
   assert.ok(w.events.some(e=>e.msg.includes('portions of meat')));
   assert.ok(w.actors.some(a=>a.task?.phase==='extract'));
   assert.equal(w.mine.delivered,0);
-  // Only the night watch encounters the first wave.
-  for(let i=0;i<1000&&w.houses[0].health===100;i++)v.tick(w);
+  // Start at the repair threshold so even one hit before the ranger
+  // arrives calls for a repair, without relying on later storm damage.
+  const wall=w.houses[0];
+  wall.health=86;
+  for(let i=0;i<1000&&wall.health===86;i++)v.tick(w);
   assert.ok(w.mine.delivered>0);
-  assert.ok(w.houses[0].health<100);
-  assert.equal(w.houses[0].attackedAt,w.tick);
+  assert.ok(wall.health<86);
+  assert.equal(wall.attackedAt,w.tick);
   // Isolate repairs after the raid from a second evacuation and total
   // destruction. Rebuilding after a tornado has its own scenario below.
   w.nextTornado=w.tick+6*24*v.hour/v.step;
-  for(let i=0;i<6*24*v.hour/v.step&&(!w.stats.repairs||w.houses[0].health<100);i++)v.tick(w);
+  for(let i=0;i<6*24*v.hour/v.step&&(!w.stats.repairs||wall.health<100);i++)v.tick(w);
   assert.ok(w.stats.repairs>0);
-  assert.equal(w.houses[0].health,100);
+  assert.equal(wall.health,100);
   // Include meal and sleep breaks as well as further interruptions.
   for(let i=0;i<3*24*v.hour/v.step&&w.houses[1].build<10;i++)v.tick(w);
   assert.equal(w.houses[1].build,10);

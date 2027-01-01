@@ -169,23 +169,60 @@ test('the ranger closes the distance before firing, including near the valley ed
   }
 });
 
-test('rangers and visitor guards step back from a close monster and keep their distance on reload',()=>{
+test('a reloading guard backs up at a tenth of sprint speed, then turns to run until safe',()=>{
+  const {speed,step,paceFactor}=require('../src/motion');
+  const {guardReload}=require('../src/combat');
+  for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',100+side*40);
+    guard.x=100;guard.age=25;guard.cd=guardReload; // Flat ground in both directions.
+    const backstep=speed.run*.1*step*paceFactor(guard.id);
+    target.attacker=guard.id;
+    let backing=0,running=0;
+    for(let i=0;i<60;i++){
+      const gap=Math.abs(target.x-guard.x);
+      v.tick(w);
+      if(guard.shot===w.tick){
+        assert.ok(gap>=36);
+        assert.equal(guard.dir,side);
+        assert.ok(!guard.move);
+        break;
+      }
+      assert.ok(guard.vx*side<0);
+      if(guard.sprinting){
+        if(!running)assert.ok(gap<=24);
+        assert.equal(guard.dir,-side);
+        running++;
+      }else{
+        assert.ok(!running&&guard.cd>0);
+        assert.equal(guard.dir,side);
+        backing=Math.max(backing,Math.abs(guard.vx));
+      }
+    }
+    assert.ok(Math.abs(backing-backstep)<1e-8);
+    assert.ok(running>1);
+    assert.equal(guard.shot,w.tick);
+  }
+});
+
+test('rangers and visitor guards turn to run from a close monster and face it again to fire',()=>{
   for(const type of ['ranger','patrol','targeted'])for(const side of [-1,1]){
     const {w,guard,target}=scene('Stone brute',side*6);
     const a=type==='ranger'?guard:v.joinVillage(w,'Ashen');
     delete a.travel;a.x=0;w.actors=[a,target];
     if(a.agent)assert.ok(v.selectDuty(w,a,'guard',undefined,type==='targeted'?{monsterId:target.id}:{}));
     v.tick(w);
-    assert.ok(a.move&&a.x*side<0&&a.dir===side&&v.aiming(a));
+    assert.ok(a.sprinting&&a.x*side<0&&a.dir===-side&&v.aiming(a));
     assert.equal(a.shot,undefined);
     assert.equal(target.life,8);
     const copy=v.restore(structuredClone(w));
     let shots=0;
     for(let i=0;i<100&&!target.dead;i++){
       v.tick(w);v.tick(copy);
+      if(a.sprinting)assert.ok(a.vx*a.dir>0);
       if(a.shot!==w.tick)continue;
       const bolt=w.arrows.find(b=>b.owner===a.id&&b.born===w.tick);
       assert.equal(bolt.id,target.id);
+      assert.equal(a.dir,Math.sign(bolt.endX-a.x));
       assert.ok(Math.abs(bolt.endX-a.x)>=36);
       shots++;
     }

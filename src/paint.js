@@ -1657,9 +1657,8 @@ const Paint=(()=>{
     const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfit(k);
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfit(a.look??k);
     const scared=!!a.fear&&!a.inside,run=running(a);
-    // A guard can step backwards while keeping the crossbow on the foe.
-    // Reverse the footfalls and lean with travel so the planted boot stays put.
-    const stride=a.vx*a.dir<0?-1:1,lean=run?2*stride:0;
+    // Reverse the footfalls during a guard's slow reloading backstep.
+    const stride=a.vx*a.dir<0?-1:1,lean=run?2:0;
     const pace=steps*PI*stride,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
