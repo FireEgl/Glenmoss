@@ -6,15 +6,12 @@ const {performance}=require('node:perf_hooks');
 const Glenmoss=require('./src/world');
 const {version}=require('./package.json');
 const bundle=require('./bundle');
+const {serverOptions,urlHost}=require('./src/access');
 const port=Number(process.env.PORT||3000);
-const host=process.env.HOST||'127.0.0.1';
-const standalone=process.argv.includes('--standalone');
-const visitorsOnly=process.argv.includes('--visitors-only');
-const enableMcp=visitorsOnly||process.argv.includes('--mcp');
-if(enableMcp&&(standalone||!['127.0.0.1','localhost','::1'].includes(host))){
-  console.error('MCP requires the shared Node.js server with a loopback HOST.');
-  process.exit(1);
-}
+let options;
+try{options=serverOptions(process.argv.slice(2),process.env)}
+catch(err){console.error(err.message);process.exit(1)}
+const {host,canControl,standalone,visitorsOnly,enableMcp}=options;
 if(enableMcp){
   try{require.resolve('@modelcontextprotocol/sdk/server/mcp.js');require.resolve('zod')}
   catch{
@@ -23,7 +20,7 @@ if(enableMcp){
   }
 }
 // Keep the default server and standalone viewer dependency-free.
-const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w});
+const mcp=enableMcp&&require('./mcp/http').endpoint(()=>{startWorld();advance();return w},{canControl});
 const page=bundle(!standalone,visitorsOnly);
 const filename=visitorsOnly?'valley-visitors.json':'valley.json';
 const save=path.resolve(process.env.GLENMOSS_SAVE||process.env.MOSSVALE_SAVE||path.join(__dirname,filename));
@@ -94,7 +91,9 @@ const server=http.createServer((req,res)=>{
   if(!standalone&&url.pathname==='/world'&&['GET','POST'].includes(req.method)){
     res.setHeader('X-Glenmoss-Version',version);
     if(enableMcp)res.setHeader('X-Glenmoss-MCP','1');
-    if(req.method==='POST'&&(req.headers['x-glenmoss']!=='watch'||req.headers['sec-fetch-site']==='cross-site'))return send(403,'text/plain','Forbidden');
+    const control=canControl(req);
+    res.setHeader('X-Glenmoss-Access',control?'control':'read-only');
+    if(req.method==='POST'&&(!control||req.headers['x-glenmoss']!=='watch'))return send(403,'text/plain','Forbidden');
     try{
       startWorld();advance();
       if(req.method==='POST'){
@@ -131,8 +130,11 @@ const server=http.createServer((req,res)=>{
   send(404,'text/plain','Not found');
 });
 server.listen(port,host,()=>{
-  const base='http://'+(host==='::1'?'[::1]':host)+':'+server.address().port;
+  const local=!host||host==='0.0.0.0'?'127.0.0.1':host==='::'?'::1':host;
+  const base='http://'+urlHost(local)+':'+server.address().port;
   console.log('Glenmoss is ready at '+base);
+  if(!host||host==='0.0.0.0'||host==='::')
+    console.log('Listening on all interfaces. Anyone who can reach this port can view the world and visitor chat.');
   if(visitorsOnly)console.log('MCP visitors only · '+save);
   if(mcp)console.log('MCP · '+base+'/mcp');
 });

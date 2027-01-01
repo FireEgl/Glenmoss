@@ -9,12 +9,42 @@ Open [Glenmoss.html](Glenmoss.html) locally to watch offline. Use the Node.js ed
 ## Start the Node.js edition
 
 1. Clone the repository or extract the ZIP. Open a terminal in the folder containing `server.js`.
-2. Use Node.js 18 or newer. Run `node server.js` or `npm start`. No package installation is needed.
+2. Use Node.js 18.3 or newer. Run `node server.js` or `npm start`. No package installation is needed.
 3. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in a modern browser. In Settings, select **Open in a small window**. The browser may ask for pop-up permission.
 
 The first visit or MCP tool call starts a regular simulation. Visitors-only worlds wait for a successful login. Keep the terminal open to let time pass even with the browser closed. All windows on that server observe the same valley and share the speed, pause, clock and season settings. Changes in one window may take up to four seconds to appear in the others.
 
 The server saves to `valley.json` every ten seconds and when you stop it with Ctrl+C. Stop the server before copying or renaming the save. Rename the save and restart to generate a fresh valley. Village activity stops while the server or computer is off. The server listens on the local computer by default.
+
+## Share a valley on your network
+
+By default the server listens on `127.0.0.1`. It always trusts clients at `127.0.0.1` and `::1`. Add the **client IPs** allowed to control the valley with `--trusted-ips`. For example, to let two other devices control the clock and use MCP after running `npm ci`, start the server with
+
+```sh
+node server.js --mcp --trusted-ips 192.168.1.42,192.168.1.57
+```
+
+Use exact IPv4 or IPv6 addresses separated by commas, or repeat the option. To run without MCP, omit `--mcp`. For a visitors-only valley use `--visitors-only` in its place. With npm scripts, pass the flag after a double dash, e.g. `npm run visitors -- --trusted-ips 192.168.1.42`.
+
+**Listing a remote IP opens the listener on all interfaces** unless you set `HOST` to a specific server address. Anyone who can reach the port can see the valley and read the full world snapshot, including visitor chat, duty reasons and history. Limit the port to your private network or VPN with a firewall. Use stable client addresses. Devices sharing an address share its privileges.
+
+If the server's LAN address is `192.168.1.10`, viewers open `http://192.168.1.10:3000/`. Trusted clients may also use `http://192.168.1.10:3000/mcp` when enabled. Other viewers see **View only**. They can use the journal and change their own camera, sound and frame rate. Only trusted clients can pause, change speed, or set the clock, time zone and season. The server enforces this on every request.
+
+For a watch-only LAN with MCP restricted to the local machine, use `HOST=0.0.0.0 node server.js --mcp --trusted-ips 127.0.0.1`. MCP still requires an explicit list when binding to a non-loopback host. The optional [MCP bearer token](docs/mcp.md#sessions-and-access) adds a second check for agents. It does not protect the viewer or shared settings.
+
+### Reverse proxies
+
+Every trusted IP can also forward requests. Glenmoss checks the actual socket peer first. When `X-Forwarded-For` is present, **every address in the chain** must also be trusted for control or MCP. Untrusted, malformed or empty entries give view-only access. Other forwarding headers alone cannot grant control.
+
+Configure the proxy to overwrite incoming `X-Forwarded-For` with the real client IP at the network boundary. Each subsequent trusted proxy must append the peer it saw. **A proxy or tunnel that supplies no forwarding information makes every client look like the proxy itself.** Keep the backend private. When both services run on one machine, set `HOST=127.0.0.1`.
+
+For HTTPS or a different public hostname or port, set `GLENMOSS_ORIGIN` to the exact external origin and have the proxy preserve the browser's `Host` header, including any nonstandard port. For example, with a local proxy serving `https://valley.example` and a trusted client at `192.168.1.42`, use
+
+```sh
+HOST=127.0.0.1 GLENMOSS_ORIGIN=https://valley.example node server.js --mcp --trusted-ips 192.168.1.42
+```
+
+Forward `/world` without caching. For `/mcp`, preserve the authorization and session headers, allow GET, POST and DELETE, and disable response buffering for the event stream. Use HTTPS or a private VPN when sending secrets. Direct connections use the server IP and port, `localhost` on loopback, or the hostname explicitly bound with `HOST`.
 
 ## Invite AI villagers to the Node.js edition
 

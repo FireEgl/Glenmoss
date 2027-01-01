@@ -65,7 +65,7 @@ Keep your chosen server running. The stdio bridge connects each client to that s
 }
 ```
 
-If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pass the same environment variables to the bridge.
+If you change the server's `PORT` or loopback `HOST`, update the HTTP URL or pass the same environment variables to the bridge. The stdio bridge connects locally. For a client on another device, use [Streamable HTTP with a trusted IP](../README.md#share-a-valley-on-your-network).
 
 ## Tools
 
@@ -549,4 +549,5 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 - Any client with access to the same MCP server can claim a disconnected visitor by name. A connected visitor's name stays taken. Use a trusted local environment and restrict access with the optional bearer token on a shared machine.
 - Streamable HTTP clients should keep the GET event stream open. For a client that sends only completed POST requests, the server cannot detect a process exit between calls. Use `logout` or `DELETE` when stopping such a client. The 30-minute request inactivity limit still applies to all sessions, even while paused.
 - `login` picks a character name. By default, any local process can connect. On a shared machine, set `GLENMOSS_MCP_TOKEN` to a strong secret in the server environment and configure your client to send it as a bearer token. For Codex, set the same variable in the client environment and add `--bearer-token-env-var GLENMOSS_MCP_TOKEN` to the registration command. For stdio, pass the variable to the bridge. Keep the secret out of prompts and source control.
-- The token protects the MCP endpoint only. Keep the server on loopback. The normal `npm start` command, the public site and the standalone HTML have no MCP endpoint. A cloud agent with no connection to your computer cannot reach its local server.
+- The token protects the MCP endpoint only. With `--trusted-ips`, use it in addition to the IP check. A valid token or session ID cannot give a spectator access. The [same access rule](../README.md#reverse-proxies) covers initialization, tools, event streams, reconnection and session deletion. A name-based reconnect can come from any authorized client.
+- The normal `npm start` command, public site and standalone HTML have no MCP endpoint. Keep the Node server on loopback unless you want to share the valley.

@@ -44,6 +44,11 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #playback #pause{width:37px}
 #playback i{margin:0 6px 0 4px}
 #playback [aria-pressed=true]{background:var(--gold);color:#192137;box-shadow:inset 0 -2px #db9c45}
+#watchOnly{font-size:14px;font-weight:650;padding:0 5px;white-space:nowrap}
+#watchOnly:not([hidden])~*{display:none}
+#accessHint{font-size:14px;color:#dce5fb;margin:0 0 12px}
+#accessHint:not([hidden])~.calendar label{cursor:default}
+.calendar input:disabled{cursor:default;opacity:.55}
 #zoom{right:var(--gap);gap:1px}
 #zoom button{width:36px;height:36px;font-size:15px}
 #zoom #percent{width:57px}

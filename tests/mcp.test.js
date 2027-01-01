@@ -22,12 +22,12 @@ const monster=require('./monster');
 const token='temporary-test-world';
 const auth={Authorization:'Bearer '+token};
 
-async function valley(t,enabled=true){
+async function valley(t,enabled=true,args=[]){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'glenmoss-test-'));
   const save=path.join(dir,'valley.json'),w=v.create(1);
   w.paused=true;
   fs.writeFileSync(save,JSON.stringify(w));
-  const server=await launchValley(t,save,enabled?['--mcp']:[]);
+  const server=await launchValley(t,save,enabled?['--mcp',...args]:args);
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   return server;
 }
@@ -44,11 +44,11 @@ async function launchValley(t,save,args){
   const url=String(line[0]).split('\n')[0].split(' ').at(-1);
   return {url,save,stop,snapshot:async()=>await (await fetch(url+'/world')).json()};
 }
-async function connect(t,url,stdio=false){
+async function connect(t,url,stdio=false,headers=auth){
   const transport=stdio?new StdioClientTransport({
     command:process.execPath,args:[require.resolve('../mcp/stdio')],
     env:{PORT:new URL(url).port,GLENMOSS_MCP_TOKEN:token,HOST:'127.0.0.1'}
-  }):new StreamableHTTPClientTransport(new URL(url+'/mcp'),{requestInit:{headers:auth}});
+  }):new StreamableHTTPClientTransport(new URL(url+'/mcp'),{requestInit:{headers}});
   const client=new Client({name:'glenmoss-tests',version:'1'});
   await client.connect(transport);
   const close=async()=>{
@@ -94,6 +94,10 @@ test('MCP is opt-in, checks origin and optional bearer token, and rejects unknow
   assert.equal((await fetch(normal.url+'/mcp')).status,404);
   const ordinary=await fetch(normal.url+'/world');
   assert.equal(ordinary.headers.get('x-glenmoss-version'),require('../package.json').version);
+  assert.equal(ordinary.headers.get('x-glenmoss-access'),'control');
+  const watcher={'x-forwarded-for':'192.0.2.10','x-glenmoss':'watch'};
+  assert.equal((await fetch(normal.url+'/world?speed=10',{method:'POST',headers:watcher})).status,403);
+  assert.equal((await normal.snapshot()).speed,1);
   assert.equal(ordinary.headers.has('x-glenmoss-mcp'),false);
   const {url}=await valley(t);
   const shared=await fetch(url+'/world');
@@ -104,6 +108,35 @@ test('MCP is opt-in, checks origin and optional bearer token, and rejects unknow
   assert.equal((await req({...auth,Origin:'https://elsewhere.example'})).status,403);
   assert.equal((await req({...auth,'mcp-session-id':'not-a-session'})).status,404);
   assert.equal((await req(auth)).status,400);
+});
+
+test('spectators can watch but cannot write settings or use any part of an MCP session',async t=>{
+  const {url,snapshot}=await valley(t,true,['--trusted-ips','192.0.2.5,2001:db8::8']);
+  const trusted={'x-forwarded-for':'2001:db8::8, 192.0.2.5'};
+  const spectator={'x-forwarded-for':'127.0.0.1, 192.0.2.9'};
+  const post=(headers,query)=>fetch(url+'/world?'+query,{method:'POST',headers:{'x-glenmoss':'watch',...headers}});
+  const before=await snapshot();
+  assert.equal((await fetch(url+'/',{headers:spectator})).status,200);
+  const watch=await fetch(url+'/world',{headers:spectator});
+  assert.equal(watch.headers.get('x-glenmoss-access'),'read-only');
+  assert.deepEqual(await watch.json(),before);
+  for(const headers of [spectator,{'x-glenmoss':''},{Origin:'https://other.example'},{'sec-fetch-site':'cross-site'}])
+    assert.equal((await post(headers,'speed=10&paused=false&timeLock=true&timeZone=UTC&seasonMode=north')).status,403);
+  assert.deepEqual(await snapshot(),before);
+  const changed=await post({...trusted,origin:url},'speed=2&timeLock=true');
+  assert.equal(changed.headers.get('x-glenmoss-access'),'control');
+  const world=await snapshot();
+  assert.equal(world.speed,2);
+  assert.ok(world.timeLock);
+  assert.equal((await fetch(url+'/mcp',{headers:trusted})).status,401);
+  const {call,transport}=await connect(t,url,false,{...trusted,...auth});
+  await call('login',{name:'Clover'});
+  for(const method of ['GET','POST','DELETE']){
+    const headers={...auth,...spectator,'mcp-session-id':transport.sessionId};
+    assert.equal((await fetch(url+'/mcp',{method,headers})).status,403);
+  }
+  await call('say',{message:'Still here'});
+  assert.ok((await snapshot()).actors.some(a=>a.agent&&a.kind==='Clover'));
 });
 
 test('HTTP and stdio visitors share one valley, never one identity or job reservation',async t=>{

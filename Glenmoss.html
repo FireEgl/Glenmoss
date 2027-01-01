@@ -51,6 +51,11 @@ h1{padding-bottom:2px;text-shadow:0 2px #0c1528}
 #playback #pause{width:37px}
 #playback i{margin:0 6px 0 4px}
 #playback [aria-pressed=true]{background:var(--gold);color:#192137;box-shadow:inset 0 -2px #db9c45}
+#watchOnly{font-size:14px;font-weight:650;padding:0 5px;white-space:nowrap}
+#watchOnly:not([hidden])~*{display:none}
+#accessHint{font-size:14px;color:#dce5fb;margin:0 0 12px}
+#accessHint:not([hidden])~.calendar label{cursor:default}
+.calendar input:disabled{cursor:default;opacity:.55}
 #zoom{right:var(--gap);gap:1px}
 #zoom button{width:36px;height:36px;font-size:15px}
 #zoom #percent{width:57px}
@@ -571,6 +576,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </div>
   <button id="journal" class="bar surface" title="World journal (J)" aria-expanded="false"><canvas class="pixel" id="book" width="20" height="20"></canvas><span>Journal</span></button>
   <div class="bar surface" id="playback" role="group" aria-label="Time controls">
+    <span id="watchOnly" title="Only trusted devices can change the shared clock, speed and seasons." hidden></span>
     <button id="pause" title="Pause (Space)" aria-label="Pause" data-icon="pause"></button><i></i>
     <button data-rate="1" aria-pressed="true">1×</button><button data-rate="2">2×</button><button data-rate="5">5×</button><button data-rate="10">10×</button>
   </div>
@@ -582,6 +588,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </div>
   <section class="panel surface" id="options" hidden>
     <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
+    <p id="accessHint" hidden>View only. You can adjust camera, sound and display settings on this device.</p>
     <p id="loadWarning" role="alert" hidden>Glenmoss couldn’t open your saved world. This temporary village won’t overwrite it. Import a backup to resume.</p>
     <div id="transfer" role="group" aria-label="World backup" hidden>
       <button id="exportWorld" data-icon="download">Export world</button>
@@ -645,7 +652,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.77.0</footer>
+    <footer id="version">Glenmoss v1.78.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -10926,13 +10933,31 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
   }
+  // Permissions belong to this connection, never to a save or a device
+  // preference. Start connected viewers locked until the first snapshot.
+  let readOnly=false;
+  function setReadOnly(value){
+    if(value===readOnly)return;
+    readOnly=value;
+    if(value)closeZones();
+    $('#watchOnly').hidden=$('#accessHint').hidden=!value;
+    for(const control of $$('[data-rate],.calendar input,.calendar button'))control.disabled=value;
+    displayStamp=seasonStamp='';
+  }
   async function sync(command){
+    if(command&&readOnly)return;
     clearTimeout(syncTimer);
     const id=++requestId;
     const started=performance.now();
     try{
       const url='/world'+(command?'?'+new URLSearchParams(command):'');
       const response=await fetch(url,command?{method:'POST',headers:{'X-Glenmoss':'watch'}}:{cache:'no-store'});
+      if(id!==requestId)return;
+      if(command&&response.status===403){
+        // A restart or network change may have revoked control mid-click.
+        setReadOnly(true);
+        return sync();
+      }
       if(response.status===400&&(command?.clockMode||command?.timeZone)){
         clockLock.checked=!!w.localClock;
         note('The server couldn’t use this time zone.',4200);
@@ -10946,6 +10971,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       if(version&&$('#version').textContent!=='Glenmoss v'+version){
         saveCamera();reloading=true;location.reload();return;
       }
+      setReadOnly(response.headers.get('X-Glenmoss-Access')!=='control');
       // A server snapshot can cross a strike between frames. Recover only a
       // short gap during normal playback, never a backlog from a hidden tab.
       const gap=fresh.tick-w.tick;
@@ -10994,6 +11020,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
   }
   function change(settings){
+    if(readOnly)return;
     Object.assign(w,settings);
     if('paused' in settings)Glenmoss.setPaused(w,settings.paused);
     update();dirty=true;
@@ -11620,7 +11647,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
-    const stamp=current+' '+Glenmoss.day(w)+Glenmoss.weatherName(w)+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
+    const stamp=current+' '+Glenmoss.day(w)+Glenmoss.weatherName(w)+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked+ready;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
@@ -11639,7 +11666,8 @@ if(typeof module!=='undefined')module.exports=glideCamera;
       $('#time').title=locked?'Time locked':w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
       const pause=$('#pause');
-      pause.disabled=!!w.autoPaused;
+      pause.disabled=readOnly||!!w.autoPaused;
+      if(readOnly)$('#watchOnly').textContent=ready?'View only · '+(w.paused?'Paused':w.speed+'×'):'Connecting…';
       if(w.autoPaused)setButton(pause,'play','Paused until an MCP visitor logs in');
       else setButton(pause,w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));
@@ -12171,6 +12199,7 @@ if(typeof module!=='undefined')module.exports=glideCamera;
     }
     if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,viewWidth);
   }
+  setReadOnly(connected);
   resize();restoreCamera();update();
   // Save on refresh even when paused. Checkpoint moving views sparingly.
   setInterval(()=>{if(!document.hidden)saveCamera()},1000);

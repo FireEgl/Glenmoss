@@ -295,13 +295,31 @@
       showVisitTime(cells[6],minutes,a.reconnectSeconds);
     });
   }
+  // Permissions belong to this connection, never to a save or a device
+  // preference. Start connected viewers locked until the first snapshot.
+  let readOnly=false;
+  function setReadOnly(value){
+    if(value===readOnly)return;
+    readOnly=value;
+    if(value)closeZones();
+    $('#watchOnly').hidden=$('#accessHint').hidden=!value;
+    for(const control of $$('[data-rate],.calendar input,.calendar button'))control.disabled=value;
+    displayStamp=seasonStamp='';
+  }
   async function sync(command){
+    if(command&&readOnly)return;
     clearTimeout(syncTimer);
     const id=++requestId;
     const started=performance.now();
     try{
       const url='/world'+(command?'?'+new URLSearchParams(command):'');
       const response=await fetch(url,command?{method:'POST',headers:{'X-Glenmoss':'watch'}}:{cache:'no-store'});
+      if(id!==requestId)return;
+      if(command&&response.status===403){
+        // A restart or network change may have revoked control mid-click.
+        setReadOnly(true);
+        return sync();
+      }
       if(response.status===400&&(command?.clockMode||command?.timeZone)){
         clockLock.checked=!!w.localClock;
         note('The server couldn’t use this time zone.',4200);
@@ -315,6 +333,7 @@
       if(version&&$('#version').textContent!=='Glenmoss v'+version){
         saveCamera();reloading=true;location.reload();return;
       }
+      setReadOnly(response.headers.get('X-Glenmoss-Access')!=='control');
       // A server snapshot can cross a strike between frames. Recover only a
       // short gap during normal playback, never a backlog from a hidden tab.
       const gap=fresh.tick-w.tick;
@@ -363,6 +382,7 @@
     }
   }
   function change(settings){
+    if(readOnly)return;
     Object.assign(w,settings);
     if('paused' in settings)Glenmoss.setPaused(w,settings.paused);
     update();dirty=true;
@@ -989,7 +1009,7 @@
     }
     const current=clock(Glenmoss.time(w)),zone=w.localClock?.zone;
     const locked=!!w.timeLock;
-    const stamp=current+' '+Glenmoss.day(w)+Glenmoss.weatherName(w)+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked;
+    const stamp=current+' '+Glenmoss.day(w)+Glenmoss.weatherName(w)+w.speed+w.paused+!!w.autoPaused+Glenmoss.season(w)+!!w.localClock+zone+w.timeZone+!!w.realSeason+locked+ready;
     if(stamp!==displayStamp){
       displayStamp=stamp;
       $('#day').textContent='Day '+Glenmoss.day(w);$('#time').textContent=current;weatherIcon();
@@ -1008,7 +1028,8 @@
       $('#time').title=locked?'Time locked':w.localClock?(zone||'Local time'):'Valley time';
       if(w.paused&&!$('#diary').hidden)journal();
       const pause=$('#pause');
-      pause.disabled=!!w.autoPaused;
+      pause.disabled=readOnly||!!w.autoPaused;
+      if(readOnly)$('#watchOnly').textContent=ready?'View only · '+(w.paused?'Paused':w.speed+'×'):'Connecting…';
       if(w.autoPaused)setButton(pause,'play','Paused until an MCP visitor logs in');
       else setButton(pause,w.paused?'play':'pause',w.paused?'Resume':'Pause','Space');
       $$('[data-rate]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rate===w.speed)));
@@ -1540,6 +1561,7 @@
     }
     if(audio&&!muted&&ready&&!w.paused)audio.scene(w,cam,viewWidth);
   }
+  setReadOnly(connected);
   resize();restoreCamera();update();
   // Save on refresh even when paused. Checkpoint moving views sparingly.
   setInterval(()=>{if(!document.hidden)saveCamera()},1000);

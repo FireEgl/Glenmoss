@@ -50,6 +50,7 @@
   </div>
   <button id="journal" class="bar surface" title="World journal (J)" aria-expanded="false"><canvas class="pixel" id="book" width="20" height="20"></canvas><span>Journal</span></button>
   <div class="bar surface" id="playback" role="group" aria-label="Time controls">
+    <span id="watchOnly" title="Only trusted devices can change the shared clock, speed and seasons." hidden></span>
     <button id="pause" title="Pause (Space)" aria-label="Pause" data-icon="pause"></button><i></i>
     <button data-rate="1" aria-pressed="true">1×</button><button data-rate="2">2×</button><button data-rate="5">5×</button><button data-rate="10">10×</button>
   </div>
@@ -61,6 +62,7 @@
   </div>
   <section class="panel surface" id="options" hidden>
     <div class="heading"><h2>Settings</h2><button data-close aria-label="Close settings" data-icon="close"></button></div>
+    <p id="accessHint" hidden>View only. You can adjust camera, sound and display settings on this device.</p>
     <p id="loadWarning" role="alert" hidden>Glenmoss couldn’t open your saved world. This temporary village won’t overwrite it. Import a backup to resume.</p>
     <div id="transfer" role="group" aria-label="World backup" hidden>
       <button id="exportWorld" data-icon="download">Export world</button>
@@ -124,7 +126,7 @@
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.77.0</footer>
+    <footer id="version">Glenmoss v1.78.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>

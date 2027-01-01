@@ -5,6 +5,7 @@ const {isInitializeRequest}=require('@modelcontextprotocol/sdk/types.js');
 const {villageSession}=require('./tools');
 const {viewerActor}=require('./visitor');
 const {onTick}=require('../src/world');
+const {access}=require('../src/access');
 const reconnectMs=300_000;
 
 function authorized(token,header){
@@ -13,9 +14,10 @@ function authorized(token,header){
   return expected.length===actual.length&&timingSafeEqual(expected,actual);
 }
 
-// The MCP route is opt-in and loopback only. Each initialize gets a fresh
+// The MCP route is opt-in and defaults to loopback. Each initialize gets a fresh
 // protocol server, transport and villager. SSE reconnects keep the same visit.
-function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*1000,disconnectMs=reconnectMs}={}){
+function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLENMOSS_MCP_TOKEN,
+  idleMs=30*60*1000,disconnectMs=reconnectMs}={}){
   const sessions=new Map(),departures=new Map();
   function open(){
     const visit=villageSession(getWorld,departures);
@@ -90,11 +92,7 @@ function endpoint(getWorld,{token=process.env.GLENMOSS_MCP_TOKEN,idleMs=30*60*10
       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
       res.end(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32000,message}}));
     }
-    const host=req.headers.host,port=req.socket.localPort;
-    if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
-       !['127.0.0.1','localhost','[::1]'].some(ip=>host===ip+':'+port||(port===80&&ip===host))||
-       (req.headers.origin!==undefined&&req.headers.origin!=='http://'+host)||
-       req.headers['sec-fetch-site']==='cross-site')return reject(403,'Local MCP clients only');
+    if(!canControl(req))return reject(403,'MCP requires a trusted direct connection');
     if(!authorized(token,req.headers.authorization)){
       res.setHeader('WWW-Authenticate','Bearer');
       return reject(401,'Bearer token required');

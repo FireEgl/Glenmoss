@@ -122,7 +122,7 @@ function events(w,{after,limit=6,category='all'}={}){
     ...(after!==undefined&&after<last-w.events.length?{truncated:true}:{})};
 }
 // A transport owns at most one visit. A new login can take over only a
-// disconnected visit, after the HTTP endpoint has checked local access.
+// disconnected visit, after the HTTP endpoint has checked access.
 function villageSession(getWorld,departures){
   let visit;
   const server=serverFor((name,args,request)=>{
