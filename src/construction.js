@@ -22,11 +22,12 @@ const GlenmossConstruction = (() => {
     log(w,'The builders fitted iron braces to cottage '+(h.style+1)+'.','mine',h);
   }
   const cottageByNumber=(w,n)=>w.houses.find(h=>h.style+1===n);
-  function cottageIssue(w,id,n){
+  function cottageIssue(w,id,n,queued=false){
     if(n===undefined||catalog[id]?.preferHome)return;
     if(!isProject(id)&&id!=='fight_fire')return 'The '+id+' duty does not accept a cottage number.';
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
+    if(queued)return; // The state of the site can change before dispatch.
     const name='Cottage '+n;
     if(h.fire)return id==='fight_fire'?undefined:name+' is on fire.';
     if(id==='fight_fire'){

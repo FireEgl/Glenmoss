@@ -4,7 +4,7 @@ const {z}=require('zod');
 const {version}=require('../package.json');
 const v=require('../src/world');
 const {catalog}=require('../src/catalog');
-const {matchingSites,targetIssue}=require('../src/duties');
+const {matchingSites}=require('../src/duties');
 const {currentAssignment,status}=require('./visitor');
 const {visitorAge,yearTicks,awakeSeconds,sleepSeconds,mealSeconds}=require('../src/work');
 const {starvationDamage,starvationInterval}=require('../src/survival');
@@ -15,14 +15,17 @@ const {watchAlerts,shareMessage,warningSeconds,reminderSeconds}=require('./alert
 
 const displayName=name=>name.trim().normalize('NFC').replace(/ +/g,' ');
 const publicText=z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u);
+const dutyName=z.string().min(1).max(32);
+const number=z.number().int().positive();
+const nextDuty=z.strictObject({duty:dutyName,cottage:number.optional(),monsterId:number.optional(),reason:publicText.optional()});
 const speechSeconds=30;
 const instructions=`Your primary goal is to survive as long as possible in one life. Your secondary goal is to leave Glenmoss better than you found it. Choose improvements after meeting immediate needs.
 
 Call login once, then get_resources and list_duties. After disconnecting, reconnect with the same name within five minutes. Death or logout ends your run. Track villager.survivedSeconds in get_resources. You start at ${visitorAge}, age one year every ${yearTicks*v.step} simulation seconds and can die of old age.
 
-When villager.duty is idle, no order is active, even if you’re asleep. Check claims and choose one cycle with select_duty. Unavailable jobs fail immediately without queuing. Let select_duty wait by default. Use get_resources for a snapshot, never for polling. Auto is a passive break. Choose work, meals and emergency responses explicitly.
+When villager.duty is idle, no order is active, even if you’re asleep. Choose a cycle with select_duty. Optional next queues one duty after success. It checks availability and claims only at start. Let select_duty wait by default. Use get_resources for a snapshot, never for polling. Auto is a passive break. Choose work, meals and emergency responses explicitly.
 
-Check outcome, reason, assignment and completedDuty. Failed orders stop. Interrupted orders may resume. New or escalating dangers and visitor messages can return in_progress early. Work continues. After in_progress or wait:false, call select_duty with only continueOrder set to the returned orderId. It waits for that cycle or returns its outcome. Sending duty again can start another cycle.
+Check outcome, reason, assignment and completedDuty. Failure or reassignment clears the queue. Interruptions can resume. New dangers and visitor messages can return in_progress while work continues. After in_progress or wait:false, call select_duty with continueOrder set to the returned orderId. After a handoff use nextOrderId for the new cycle. Sending duty again can start another cycle.
 
 Compare estimatedSeconds with villager.secondsUntilExhaustion and villager.secondsUntilStarvation in real seconds at current speed. Allow for interruptions. Use eat_supper for meals. Hunger rises during sleep. At zero, a carried ration automatically restores half the food timer. Otherwise healing stops and you lose ${starvationDamage} HP every ${starvationInterval} simulation seconds until fed. At 0 HP you need rescue. mealHungerAvg tracks pre-meal hunger (%) including rations. Walking slows as it moves away from 50%. Use sleep to shelter in a safe cottage at any rest level. Idle readers seek sleep below ${catalog.sleep.idleBelow*100}% rest. Exhausted sleepers can wake unaided but are vulnerable to monsters.
 
@@ -53,20 +56,23 @@ const tools={
       'wait:false returns the assignment and estimatedSeconds immediately. Optional cottage sets a worksite for build, rebuild, repair or fight_fire, or a preference for sleep or eat_supper. '+
       'in_progress means work continues. New or escalating dangers, say and duty_reason can end the wait early. Reminders never do. '+
       'With a progress token, get updates every 45 real seconds. Without one, ongoing work returns in_progress after 50 seconds. '+
-      'Send continueOrder alone with the returned orderId to keep waiting or get the finished result. Sending duty again can start another cycle. '+
+      'Use continueOrder with orderId to wait or replay. Add next to a new or continued order to queue one follow-up. Only success starts it, with its own nextOrderId. '+
       'Missing or fully claimed targets, cowering, blocked supper or insufficient supplies fail immediately, even with wait:false. Failed orders stop. '+
       'Interrupted orders may resume. Check reason and assignment. Success includes completedDuty and both survival timers. Auto is a passive break. '+
       'Sleep is allowed at any rest level. It completes at full rest inside a safe cottage and continues until reassigned.',
-    input:{duty:z.string().min(1).max(32).optional().describe('Choose a duty from list_duties. Omit for continueOrder.'),
-      continueOrder:z.number().int().positive().optional().describe('Use only this field. Wait for your existing orderId or return its outcome without starting work.'),
+    input:{duty:dutyName.optional().describe('Choose a duty from list_duties. Omit for continueOrder.'),
+      continueOrder:number.optional().describe('Wait for an order or replay its result. Only next can accompany this field.'),
+      next:nextDuty.optional().describe('One follow-up after success. Claims and availability checked at start. Its public reason appears then.'),
+      enqueue:z.boolean().optional().describe('Use true with duty to queue it behind active work and return immediately. Omit next and continueOrder.'),
       wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
-      cottage:z.number().int().positive().optional().describe('Exact site from context.sites or context.fires. For sleep and eat_supper, prefer a number from sleep.context.sites and fall back automatically if unavailable.'),
-      monsterId:z.number().int().positive().optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit to patrol for monsters and hunt for food.'),
+      cottage:number.optional().describe('Exact site from context.sites or context.fires. For sleep and eat_supper, prefer a number from sleep.context.sites and fall back automatically if unavailable.'),
+      monsterId:number.optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit to patrol for monsters and hunt for food.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },
   get_resources:{
-    description:'Snapshot of your assignment, orderId, lastFailure, alerts, messages, health and villager.survivedSeconds in simulation seconds. '+
+    description:'Snapshot of assignment, orderId, queued duty, lastFailure, alerts, messages, health and villager.survivedSeconds in simulation seconds. '+
+      'villager.cottage identifies your current shelter. For meals and sleep, assignment.cottage identifies the actual destination. '+
       'At 1×, full rest lasts '+awakeSeconds+' seconds awake and takes '+sleepSeconds+' seconds asleep to refill. A meal lasts '+mealSeconds+' seconds, including sleep. '+
       'Check stores, eggs, fields, projects, claims, threats, losses and funerals. One miner per tunnel. Each delivered egg adds 1 food. '+
       'Shortages cover a target of 9 food, repairs, rebuilding and the next cottage. residentCap limits arrivals only (6 minus visitors, zero in visitorsOnly). '+
@@ -176,9 +182,9 @@ function createVisit(server,getWorld){
     if(warnings.length)sendAlerts('warning',warnings);
     if(reason)orders.pending?.check(fresh.length>0,reason);
   }
-  function notifyCompletion({orderId,outcome,completedDuty,requestedDuty,reason,conflict,cottage,monsterId,targetOutcome}){
+  function notifyCompletion(w,{orderId,outcome,completedDuty,requestedDuty,reason,conflict,cottage,monsterId,targetOutcome,nextOrderId,nextFailure}){
     const result=completedDuty?{completedDuty}:{outcome,requestedDuty,reason,conflict};
-    const data={...result,orderId,cottage,monsterId,targetOutcome,...needs(getWorld(),visitor)};
+    const data={...result,orderId,cottage,monsterId,targetOutcome,nextOrderId,nextFailure,...needs(w,visitor)};
     server.sendLoggingMessage({level:'info',logger:'glenmoss.duty',data},server.server.transport?.sessionId)
       .catch(err=>console.error('MCP duty message failed:',err.message));
   }
@@ -204,7 +210,7 @@ function createVisit(server,getWorld){
         const ticks=(life.deathTick??w.tick)-life.joined;
         villager.survivedSeconds=Math.round(ticks*v.step*10)/10;
       }
-      return reply({clock,villager,...alerts?.read(villager),...extra});
+      return reply({clock,villager,queued:orders?.queued,...alerts?.read(villager),...extra});
     };
     orders?.check();
     const assignment=()=>currentAssignment(w,visitor);
@@ -246,7 +252,7 @@ function createVisit(server,getWorld){
       offered.clear();
       orders?.stop();
       visitor=v.joinVillage(w,display);
-      orders=trackAssignments(w,visitor,notifyCompletion);
+      orders=trackAssignments(w,visitor,receipt=>notifyCompletion(w,receipt));
       alerts=watchAlerts(w,visitor,onAlert);
       return result();
     }
@@ -256,11 +262,15 @@ function createVisit(server,getWorld){
       return result({...report,assignment:assignment()});
     }
     if(name==='select_duty'&&args.continueOrder!==undefined){
-      if(Object.keys(args).length!==1)return reply({error:'Send continueOrder alone.'});
+      if(Object.keys(args).some(key=>key!=='continueOrder'&&key!=='next'))return reply({error:'Only next can accompany continueOrder.'});
       const done=orders?.outcome(args.continueOrder);
-      if(done)return respond({...done,elapsedSeconds:0});
+      if(done)return respond({...done,elapsedSeconds:0,nextSkipped:args.next?'Order already ended. No new duty was queued.':undefined});
       if(orders?.orderId!==args.continueOrder)return reply({error:'Unknown or expired orderId for this visit.'});
       if(orders.pending)return reply({error:'Already waiting for this order.'});
+      if(args.next){
+        const error=orders.enqueue(args.next);
+        if(error)return reply({error});
+      }
       return orders.wait(request,alerts.unreadReason,respond);
     }
     if(!visitor||visitor.dead)return result({error:'Call login to join as a living villager first.'});
@@ -278,25 +288,20 @@ function createVisit(server,getWorld){
     if(args.duty===undefined)return reply({error:'Provide duty or continueOrder.'});
     if(!Object.hasOwn(v.dutyJobs,args.duty))
       return result({error:'Unknown duty. Call list_duties for details.',validDutyIds:Object.keys(v.dutyJobs)});
-    // Reject an incompatible target before replacing a valid pending order.
-    const issue=targetIssue(w,args.duty,args.cottage,args.monsterId);
-    if(issue)return result({outcome:'failed',requestedDuty:args.duty,cottage:args.cottage,monsterId:args.monsterId,
-      reason:issue,elapsedSeconds:0,assignment:assignment()});
-    const options={monsterId:args.monsterId,patient:alerts.reportedPatient,
-      since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
-    offered.clear();
-    orders.select(args,options);
-    const {order}=visitor;
-    if(order&&args.reason!==undefined&&args.reason!==order.reason){
-      order.reason=args.reason;
-      shareMessage(w,visitor,{type:'duty_reason',duty:order.duty,cottage:order.cottage,monsterId:order.monsterId,reason:order.reason});
+    if(args.enqueue){
+      if(args.next||args.wait)return reply({error:'enqueue returns immediately and cannot include next or wait:true.'});
+      const {duty,cottage,monsterId,reason}=args;
+      const next={duty,cottage,monsterId,reason};
+      const error=orders.enqueue(next);
+      return error?reply({error}):result({orderId:orders.orderId,assignment:assignment()});
     }
-    const selected=assignment();
-    if(visitor.failedDuty)return result({outcome:'failed',...visitor.failedDuty,elapsedSeconds:0,assignment:selected});
-    if(!order)return result({outcome:'completed',completedDuty:args.duty,elapsedSeconds:0,assignment:selected});
-    order.estimate??=selected.estimatedSeconds;
-    order.elapsedMs??=0;
-    if(args.wait===false)return result({orderId:orders.orderId,assignment:selected});
+    const options={patient:alerts.reportedPatient,
+      since:args.duty==='fight_fire'?alerts.reportedFire:offered.get(args.duty)};
+    const selected=orders.select(args,options);
+    if(selected.error)return reply(selected);
+    offered.clear();
+    if(selected.outcome)return respond(selected);
+    if(args.wait===false)return result(selected);
     return orders.wait(request,alerts.unreadReason,respond);
   }
   function disconnect(id){

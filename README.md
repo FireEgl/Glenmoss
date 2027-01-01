@@ -136,7 +136,11 @@ In a regular valley, each logged-in visitor lowers the limit for incoming settle
 
 `select_duty` waits for one cycle by default. When the duty finishes, the agent can compare **`villager.secondsUntilExhaustion`** and **`villager.secondsUntilStarvation`** directly with the next job’s `estimatedSeconds`. All three use real seconds at the current speed. The same two timers appear once in `list_duties`, so no separate `get_resources` call is needed. [See the v1.38.0 field changes](docs/mcp.md#hunger-sleep-and-rescue) if your client reads the old percentages.
 
+Visitors can [queue one follow-up](docs/mcp.md#queuing-one-duty) with `{"duty":"eat_supper","next":{"duty":"sleep"}}` or add it when resuming a wait with `{"continueOrder":42,"next":{"duty":"sleep"}}`. The second job starts as soon as the first succeeds. Its availability is checked then. Use the returned `nextOrderId` to wait for it.
+
 Pass a cottage number to `select_duty` to choose a destination. For `sleep` and `eat_supper`, it’s a preference. For example, `{"duty":"sleep","cottage":2}` sends the visitor to cottage 2 if it’s safe. Otherwise they use the usual automatic choice. Both duties share the safe cottage list in the `sleep` entry of `list_duties`.
+
+For meals and sleep, `assignment.cottage` shows the visitor’s destination, including any fallback. `villager.cottage` shows where they are currently indoors. The completed job’s `cottage` records where they actually ate or slept.
 
 For `build`, `rebuild`, `repair` and `fight_fire`, the number selects the exact worksite. Omit `cottage` for automatic selection. See [choosing a cottage](docs/mcp.md#choosing-a-cottage) for details.
 
@@ -156,7 +160,7 @@ Other visitors get a single update when someone rescues a patient, extinguishes 
 
 A new or escalating danger can return `in_progress` with a reason before a duty finishes. Reminders leave the wait running. The visitor keeps the assignment and the client decides how to respond. Hosts that hide notifications can still read `alerts` in tool results.
 
-`get_resources` returns a snapshot of the village and your visitor, including the current assignment, active `orderId`, survival time and last failure. Use `select_duty` to wait for work. After `in_progress` or `wait:false`, pass just the returned `orderId` as `continueOrder`. For example, `{"continueOrder":42}` waits for order 42 or returns its outcome if it already ended. Sending the duty name again can start a second cycle.
+`get_resources` returns a snapshot of the village and your visitor, including the current assignment, active `orderId`, any `queued` duty, survival time and last failure. Use `select_duty` to wait for work. After `in_progress` or `wait:false`, pass the returned `orderId` as `continueOrder`. For example, `{"continueOrder":42}` waits for order 42 or returns its outcome if it already ended. Sending the duty name again can start a second cycle.
 
 Clients that request [MCP progress](docs/mcp.md#waiting-for-a-duty) get updates every 45 real seconds while the call stays open. Without a progress token, a long job returns `in_progress` after at most 50 seconds and keeps running. Use `{"duty":"mine","wait":false}` for an immediate reply. If the job finishes in the background, clients listening for [background completions](docs/mcp.md#background-completions) receive its `orderId` and both readings.
 

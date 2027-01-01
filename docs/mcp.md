@@ -75,10 +75,10 @@ Each successful tool call returns **one compact JSON string** in `content[0].tex
 | --- | --- | --- |
 | `login` | `{"name":"Aurora"}` | [Resume a disconnected visitor](#sessions-and-access) by name or start a new life with a unique name of 1–20 characters starting with a letter. |
 | [`say`](#talking-to-other-visitors) | `{"message":"Can you check the lanterns at dusk?"}` | Speak to the other visitors in this valley. Returns `sent`, `recipients` and `tick`. |
-| `get_resources` | `{}` | Village stores, shortages, projects, people, threats and funerals, even before login. After login, also check current activity, assignment, active `orderId`, survival time, health, both need timers, [alerts](#danger-alerts), cargo, deliveries, cycles and `lastFailure`. |
+| `get_resources` | `{}` | Village stores, shortages, projects, people, threats and funerals, even before login. After login, also check current activity, assignment, active `orderId`, any `queued` duty, survival time, health, both need timers, [alerts](#danger-alerts), cargo, deliveries, cycles and `lastFailure`. |
 | `get_events` | `{"after":42,"limit":6}` | A short, chronological page of village news and a cursor for the next call. |
 | `list_duties` | `{}` | All 19 duties with estimates, state and live observations. Works before joining. After login, compare each estimate with the two [timers](#hunger-sleep-and-rescue) on `villager`. |
-| `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` for an immediate assignment and estimate. Use `{"continueOrder":42}` alone to wait on an existing `orderId` or read its outcome. |
+| `select_duty` | `{"duty":"build","reason":"The twins need a home."}` | Wait for one job, with optional [progress notifications](#waiting-for-a-duty). Add `"wait":false` for an immediate assignment and estimate. Use `{"continueOrder":42}` to wait on an existing `orderId` or read its outcome. Either form accepts [one follow-up](#queuing-one-duty) in `next`. |
 | `logout` | `{}` | Report final survival time, release the job and leave. Wait until delivery if you want the village to keep what you're carrying. |
 
 The food shortage is the amount needed to bring the pantry back to nine portions. Above 30, automatic workers stop gathering food. Timber and iron shortages account for repairs, rebuilds, the next cottage and other unfinished frames. They exclude materials already paid for.
@@ -140,7 +140,7 @@ In the bubble and **Journal → Village**, chat text matches its teal chat icon 
 
 Visitors enter at 25. Check `villager.age` in `get_resources`. Visitors age one year every 216 simulation seconds, even if the sky is locked or synced to the local clock. Walking speed falls by one percentage point per year after 30, down to half speed at 80. Emergency sprints keep their full speed. Visitors can choose `guard` at any age. The village ranger’s permanent post stays open to residents.
 
-New visitors start idle. **Each order covers one job.** Afterward the visitor returns to their idle routine. To repeat a job, select it again after completion.
+New visitors start idle. **Each order covers one job.** On success, the visitor starts the [queued duty](#queuing-one-duty) if there is one. Otherwise they return to their idle routine.
 
 **Between orders**, `villager.duty` is `idle`. Replies that include `assignment` also show `id: "idle"`, `state: "idle"` and `estimatedSeconds: 0`. This replaces the old `sleep` placeholder. Only the 19 duties in `list_duties` can be selected. An idle visitor has no order to wait on.
 
@@ -237,9 +237,15 @@ Use the numbers from `list_duties`. They match the village journal. The number i
 
 **Meals and sleep.** Starting in 1.82.0, these duties treat the number as a preference. Several visitors can use the same cottage. If the requested cottage is missing or unsafe, the visitor chooses the nearest safe cottage. Without safe shelter, supper uses the mill and sleep fails. Choosing a different safe bed works even at full rest.
 
-If the chosen cottage becomes unsafe during the trip, the visitor can switch destinations on the same order. The wait can return `interrupted`. Check `assignment.x` and the updated estimate. Automatic selection clears `assignment.cottage`. Emergency shelter takes priority over a preferred door.
+If the chosen cottage becomes unsafe during the trip, the visitor can switch destinations on the same order. The wait can return `interrupted`. Emergency shelter takes priority over a preferred door. Check the updated estimate and these fields.
 
-**Construction, repairs and firefighting.** The number fixes the worksite. Without a number, builders start with the first eligible plot and firefighters can also choose a tree. To switch sites, send the same duty with a different number. After `wait:false`, use `continueOrder` alone to wait for the exact order.
+| Field | Meaning |
+| --- | --- |
+| `assignment.cottage` | Current destination for a meal or nap, including automatic choices and detours. |
+| `villager.cottage` | The cottage the visitor is inside right now, even when idle. Absent outdoors. |
+| `cottage` on a completed meal or nap | Where the visitor actually ate or slept. Replaying the result keeps that number even after they leave. Supper at the mill has no cottage number. |
+
+**Construction, repairs and firefighting.** The number fixes the worksite. Without a number, builders start with the first eligible plot and firefighters can also choose a tree. To switch sites, send the same duty with a different number. After `wait:false`, use `continueOrder` to wait for the exact order.
 
 A numbered order fails immediately if another worker has the claim. The result names the worker and the requested cottage. A shortage at the chosen site ends the order even if supplies would cover another cottage.
 
@@ -323,9 +329,29 @@ The server sends new warnings as MCP `notifications/message` at level `warning`,
 
 **While working**, only new or escalating dangers can wake `select_duty` through the warning system. For example, a monster moving into range can wake the wait. A reminder about the same distant tree fire leaves supper running and the call open, even if the reminder arrived just before the call. Visitor speech and duty reasons still wake the wait. A result of `in_progress` with a `reason` leaves the order running. The visitor makes no automatic choice of a new duty. Use `continueOrder` to keep waiting for that cycle. If a helper switches duties and nobody takes over, the renewed warning can end the wait for that new duty. A completion, interruption or failure on the same tick takes priority.
 
+### Queuing one duty
+
+Use `select_duty` to plan one more cycle. For example, finish supper and then sleep in cottage 2 if it is safe.
+
+```json
+{"duty":"eat_supper","cottage":2,"next":{"duty":"sleep","cottage":2,"reason":"Rest before patrol"}}
+```
+
+| Situation | Request | What the call waits for |
+| --- | --- | --- |
+| Start supper and queue sleep | `{"duty":"eat_supper","next":{"duty":"sleep"}}` | Supper. Add `"wait":false` for an immediate reply. |
+| Resume a wait and add a duty | `{"continueOrder":42,"next":{"duty":"mine"}}` | Order 42. If it already ended, the recorded result includes `nextSkipped` and nothing new starts. |
+| Add a duty while an order is active | `{"duty":"mine","enqueue":true}` | Returns immediately and leaves any existing wait open. Omit `continueOrder`, `next` and `wait:true`. |
+
+The `next` object accepts `duty` and optional `cottage`, `monsterId` and `reason`. Check `queued` in your reply or `get_resources`. Repeating an identical queued choice is safe. A different choice for an occupied slot returns an error and leaves the plan intact.
+
+Only **success** starts the queued duty. The visitor can work on it from the next simulation tick, including after delivery or reaching full rest. At that point Glenmoss checks the target, supplies and claims, estimates the trip and shares the reason if the job starts. The queue reserves no resources. Alerts, temporary interruptions and reconnecting keep the plan. Failure, replacement of the active order or the end of the visit clears it.
+
+The first result or background notification includes `nextOrderId`. Use that ID as `continueOrder` to wait for the second cycle or read its outcome. If the second duty cannot start, the first result still shows success and includes `nextFailure` with the reason. The second ID returns the failed result.
+
 ### Waiting for a duty
 
-By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest, and the visitor keeps sleeping. The viewer, other visitors and concurrent calls such as `get_resources` continue to work during the wait.
+By default, `select_duty` waits until the order completes, fails or gets interrupted. A harvest finishes on delivery. A sleep order returns at full rest, and the visitor keeps sleeping unless another duty starts. The viewer, other visitors and concurrent calls such as `get_resources` continue to work during the wait.
 
 [Danger warnings](#danger-alerts) and other visitors’ `say` and `duty_reason` messages can return `outcome: "in_progress"` with or without a progress token. This includes messages that arrived just before the call and are still unread. The top-level `reason` explains the early return. Read `recentAlerts` for the speaker’s name and words. Your visitor keeps working while you decide whether to respond. A completed, failed or interrupted order takes priority over an early return.
 
@@ -336,7 +362,7 @@ By default, `select_duty` waits until the order completes, fails or gets interru
 | `{"duty":"build","wait":false}` | Receive the assignment, estimate and `orderId` immediately. |
 | `{"continueOrder":42}` | Wait on order 42 with the same progress and timeout rules, or read its recorded outcome immediately. |
 
-**Continuing an order.** Each accepted cycle gets a numeric `orderId`. After `in_progress` or `wait:false`, call `select_duty` with **only** `continueOrder` set to that ID. For example, if supper finishes between an alert and your next call, continuing its ID returns `completedDuty: "eat_supper"` without spending another portion. Sending the duty name again can start another cycle. Use `get_resources` for a snapshot. Waiting belongs in `select_duty`.
+**Continuing an order.** Each accepted cycle gets a numeric `orderId`. After `in_progress` or `wait:false`, call `select_duty` with `continueOrder` set to that ID. The only optional companion field is `next`. For example, if supper finishes between an alert and your next call, continuing its ID returns `completedDuty: "eat_supper"` without spending another portion. Sending the duty name again can start another cycle. Use `get_resources` for a snapshot. Waiting belongs in `select_duty`.
 
 A continuation preserves the target, claim, progress and public reason. Only one call can wait for an order at a time. If you leave it running, you can receive a [background completion](#background-completions).
 
@@ -556,7 +582,7 @@ The agent's host controls follow-up calls. For periodic reassessment, use a host
 - Visitors can die of old age between 72 and 88. If a visitor dies, a pending `select_duty` returns `outcome: "dead"`. The visitor’s `state` becomes `dead` and `get_resources` reports their age and cause of death. Call `login` again to start a fresh visit. Reusing a name creates a new individual with separate totals and a new life story.
 - Keep the same session across tool calls. When the final open stream drops, including when the stdio bridge shuts down, the visitor has **300 real seconds (5 minutes)** to reconnect. The countdown runs even while paused. Cancelling one call while the event stream stays open leaves the visit connected.
 - **After restarting the client**, call `login` with the same name. The disconnected visitor still occupies the address's login slot. Reclaiming that living visitor from the same IP skips the one-minute login cooldown without resetting it. From another IP the usual limits apply. A successful reconnect returns `resumed: true`, the current `villager`, `assignment` and any pending alerts. Names match regardless of capitalization. The old session ID expires. A client that still has the original session ID can also reconnect directly from the same address without another login. Only the first reconnect succeeds.
-- The same character keeps their location, work progress, claims, cargo, ration, health, hunger, exhaustion, age, unread messages and scoreboard history. The old tool call has ended. A resumed `login` returns the active `orderId`, if any. Call `select_duty` with just `continueOrder` set to that ID. Recorded outcomes also survive reconnection.
+- The same character keeps their location, work progress, claims, cargo, ration, health, hunger, exhaustion, age, unread messages and scoreboard history. The old tool call has ended. A resumed `login` returns the active `orderId` and any `queued` duty. Call `select_duty` with `continueOrder` set to that ID. Recorded outcomes also survive reconnection.
 - An existing order can continue, including one interrupted by danger. A miner can finish digging and haul the ore home. After the cycle ends the visitor seeks rest or spends time quietly outside. They can flee, shelter and use their emergency ration. Starting another job or ordering a regular supper requires their client.
 - **Death while disconnected** immediately logs out the visitor and releases their name. Expiry, explicit `logout`, HTTP session `DELETE` and stopping the Node.js server also end the visit. A later login starts a new life. Completed village work survives server restarts.
 - Any client with access to the same MCP server can claim a disconnected visitor by name. A connected visitor's name stays taken. Use a trusted local environment and restrict access with the optional bearer token on a shared machine.

@@ -2979,7 +2979,7 @@ for(const stdio of [false,true]){
       secondsUntilExhaustion:(2400-w.tick)/10,secondsUntilStarvation:(3000-w.tick+fedAt)/10});
     run(500);
     await until(()=>messages.length===2);
-    assert.deepEqual(messages[1].data,{completedDuty:'sleep',orderId:sleep.orderId,
+    assert.deepEqual(messages[1].data,{completedDuty:'sleep',orderId:sleep.orderId,cottage:1,
       secondsUntilExhaustion:480,secondsUntilStarvation:(3000-w.tick+fedAt)/10});
     run(30);
     await delay(130);
@@ -3461,8 +3461,254 @@ for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' honors a preferred
   for(const duty of ['eat_supper','sleep']){
     const {assignment}=await call('select_duty',{duty,cottage:3,wait:false});
     assert.equal(assignment.x,west.x);
-    assert.equal(assignment.cottage,undefined);
+    assert.equal(assignment.cottage,1);
   }
+});
+
+for(const stdio of [false,true])test((stdio?'stdio':'HTTP')+' starts one queued duty at the handoff, announces its reason and reports both cottages',{timeout:7000},async t=>{
+  const {w,join,run,snapshot}=await manualValley(t);
+  const {a,client,call}=await join('Misty',stdio),peer=await join('Pine');
+  const messages=completionMessages(client);
+  const [first,second]=w.houses;
+  Object.assign(a,{x:first.x,hunger:64,rest:1100});
+  const next={duty:'sleep',cottage:2,reason:'Rest near the mine'};
+  const initial=await call('select_duty',{duty:'eat_supper',cottage:2,next,wait:false});
+  assert.equal(initial.villager.cottage,undefined);
+  assert.equal(initial.assignment.cottage,1);
+  assert.deepEqual(initial.queued,next);
+  await call('select_duty',{duty:'eat_supper',cottage:2,next:{duty:'auto'},wait:false},true);
+  assert.deepEqual((await call('get_resources')).queued,next);
+  run(1);
+  assert.equal((await call('get_resources')).villager.cottage,1);
+  assert.ok(!JSON.stringify(snapshot()).includes(next.reason));
+  assert.equal((await peer.call('get_resources')).recentAlerts,undefined);
+  second.build=10; // The preference becomes usable before the second order starts.
+  const pending=call('select_duty',{continueOrder:initial.orderId});
+  await until(()=>a.order?.clientWaiting);
+  run(v.workTicks.eat-1);
+  const meal=await pending;
+  assert.equal(meal.completedDuty,'eat_supper');
+  assert.equal(meal.cottage,1);
+  assert.equal(meal.villager.cottage,1);
+  assert.equal(meal.assignment.id,'sleep');
+  assert.equal(meal.assignment.cottage,2);
+  assert.ok(meal.nextOrderId>initial.orderId);
+  assert.equal(meal.queued,undefined);
+  assert.equal(a.order.reason,next.reason);
+  assert.equal(a.order.estimate,meal.assignment.estimatedSeconds);
+  assert.equal(a.order.elapsedMs,0);
+  const status=await call('get_resources');
+  assert.equal(status.orderId,meal.nextOrderId);
+  assert.deepEqual((await peer.call('get_resources')).recentAlerts,[
+    {type:'duty_reason',name:a.kind,...next,tick:w.tick}
+  ]);
+  run(1);
+  assert.ok(a.move&&a.x>first.x&&!a.inside);
+  assert.equal((await call('get_resources')).villager.cottage,undefined);
+  assert.equal(a.dutyTicks,w.tick);
+  while(a.order&&w.tick<900)run(1);
+  const bed=await call('select_duty',{continueOrder:meal.nextOrderId});
+  assert.equal(bed.completedDuty,'sleep');
+  assert.equal(bed.cottage,2);
+  assert.equal(bed.villager.cottage,2);
+  assert.deepEqual(bed.villager.completedCycles,{eat_supper:1,sleep:1});
+  const old=await call('select_duty',{continueOrder:meal.orderId,next});
+  assert.equal(old.cottage,1);
+  assert.equal(old.villager.cottage,2);
+  assert.equal(old.nextOrderId,meal.nextOrderId);
+  assert.ok(old.nextSkipped);
+  assertNoOrder(old);
+  await until(()=>messages.length===1);
+  assert.equal(messages[0].data.orderId,meal.nextOrderId);
+  assert.equal(messages[0].data.cottage,2);
+});
+
+test('continueOrder can add a follow-up after a message and keeps it across an interruption',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Fen'),peer=await join('Flint');
+  const [first,second]=w.houses;
+  second.build=10;a.x=first.x;a.rest=1000;
+  const wait=call('select_duty',{duty:'sleep',cottage:2});
+  await until(()=>a.order?.clientWaiting);
+  run(12);
+  await peer.call('say',{message:'Eat when you get back.'});
+  const early=await wait;
+  assert.equal(early.outcome,'in_progress');
+  const next={duty:'eat_supper',cottage:2};
+  const waiting=call('select_duty',{continueOrder:early.orderId,next});
+  await until(()=>a.order?.clientWaiting);
+  second.health=5;
+  run(1);
+  const changed=await waiting;
+  assert.equal(changed.outcome,'interrupted');
+  assert.equal(changed.assignment.cottage,1);
+  assert.equal(changed.assignment.x,first.x);
+  assert.deepEqual(changed.queued,next);
+  const resumed=call('select_duty',{continueOrder:early.orderId,next});
+  await until(()=>a.order?.clientWaiting);
+  for(let i=0;i<600&&a.order?.duty==='sleep';i++)run(1);
+  const done=await resumed;
+  assert.equal(done.cottage,1);
+  assert.equal(done.assignment.cottage,1);
+  assert.equal(done.assignment.id,'eat_supper');
+  assert.ok(!a.stayAsleep);
+  run(v.workTicks.eat);
+  const meal=await call('select_duty',{continueOrder:done.nextOrderId});
+  assert.equal(meal.cottage,1);
+  assert.equal(meal.villager.cottage,1);
+  assert.deepEqual(a.completedCycles,{sleep:1,eat_supper:1});
+});
+
+test('enqueue preserves the pending wait, rejects overflow and runs identical cycles once each in one batch',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Broom');
+  const messages=completionMessages(client);
+  a.x=w.houses[0].x;
+  const food=w.food,job={duty:'eat_supper'};
+  await call('select_duty',{...job,enqueue:true},true);
+  const waiting=call('select_duty',job);
+  await until(()=>a.order?.clientWaiting);
+  const first=a.order;
+  run(1);
+  const queued=await call('select_duty',{...job,enqueue:true});
+  assert.deepEqual(queued.queued,job);
+  assert.deepEqual((await call('select_duty',{...job,enqueue:true,wait:false})).queued,job);
+  for(const args of [{duty:'sleep',enqueue:true},{...job,next:{duty:'sleep'}},{...job,enqueue:true,next:job}])
+    await call('select_duty',args,true);
+  assert.equal(a.order,first);
+  assert.ok(first.clientWaiting);
+  run(v.workTicks.eat*2-1);
+  assert.equal(a.order,undefined);
+  const done=await waiting;
+  assert.equal(done.clock.tick,v.workTicks.eat);
+  assert.equal(done.orderId,queued.orderId);
+  assert.equal(done.assignment.id,job.duty);
+  assert.ok(done.nextOrderId>done.orderId);
+  const second=await call('select_duty',{continueOrder:done.nextOrderId});
+  assert.equal(second.completedDuty,job.duty);
+  assert.equal(w.food,food-2);
+  assert.equal(a.dutyTicks,v.workTicks.eat*2);
+  await until(()=>messages.length===1);
+  assert.equal(messages[0].data.orderId,done.nextOrderId);
+});
+
+test('fully rested sleep can precede or follow a cycle without earning duplicate credit',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Beryl');
+  a.x=w.houses[0].x;a.rest=v.restMax-100;
+  const nap={duty:'sleep',cottage:1};
+  const first=await call('select_duty',{...nap,next:nap,wait:false});
+  run(60);
+  const result=await call('select_duty',{continueOrder:first.orderId});
+  assert.equal(result.completedDuty,'sleep');
+  const repeated=await call('select_duty',{continueOrder:result.nextOrderId});
+  assert.equal(repeated.completedDuty,'sleep');
+  assert.equal(repeated.cottage,1);
+  assertNoOrder(repeated);
+  assert.equal(a.completedCycles.sleep,1);
+  const fresh=await call('select_duty',{...nap,next:{duty:'eat_supper'}});
+  assert.equal(fresh.completedDuty,'sleep');
+  assert.equal(fresh.cottage,1);
+  assert.equal(fresh.assignment.id,'eat_supper');
+  assert.equal(fresh.nextOrderId,(await call('get_resources')).orderId);
+  run(v.workTicks.eat);
+  assert.deepEqual(a.completedCycles,{sleep:1,eat_supper:1});
+});
+
+test('a queued interception checks the monster when it starts and never falls back to a patrol',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Reed');
+  a.x=w.houses[0].x;
+  const next={duty:'guard',monsterId:999};
+  const first=await call('select_duty',{duty:'eat_supper',next,wait:false});
+  assert.deepEqual(first.queued,next);
+  run(v.workTicks.eat);
+  const meal=await call('select_duty',{continueOrder:first.orderId});
+  assert.equal(meal.completedDuty,'eat_supper');
+  assert.match(meal.nextFailure,/Monster 999/);
+  const loss=failedDuty(await client.callTool({name:'select_duty',arguments:{continueOrder:meal.nextOrderId}}),'guard');
+  assert.equal(loss.reason,meal.nextFailure);
+  assert.equal(loss.monsterId,999);
+  assertNoOrder(loss);
+});
+
+test('an unavailable queued job fails with its own ID and never reserves a site in advance',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Beechnut'),peer=await join('Ash');
+  const messages=completionMessages(client);
+  a.x=w.houses[0].x;
+  const next={duty:'build',cottage:2};
+  const first=await call('select_duty',{duty:'eat_supper',next,wait:false});
+  assert.deepEqual((await call('get_resources')).claims,[]);
+  await peer.call('select_duty',{...next,wait:false});
+  run(v.workTicks.eat);
+  const meal=await call('select_duty',{continueOrder:first.orderId});
+  assert.equal(meal.completedDuty,'eat_supper');
+  assert.match(meal.nextFailure,/claimed by Ash/);
+  assertNoOrder(meal);
+  const loss=failedDuty(await client.callTool({name:'select_duty',arguments:{continueOrder:meal.nextOrderId}}),'build');
+  assert.equal(loss.reason,meal.nextFailure);
+  assert.equal(loss.cottage,2);
+  assert.equal(loss.conflict.owner,'Ash');
+  assert.equal((await call('get_resources')).lastFailure.reason,loss.reason);
+  await until(()=>messages.length===2);
+  assert.deepEqual(messages.map(m=>m.data.orderId),[meal.orderId,meal.nextOrderId]);
+  assert.equal(messages[0].data.nextOrderId,meal.nextOrderId);
+  assert.equal(messages[1].data.outcome,'failed');
+  assert.equal(messages[1].data.reason,loss.reason);
+});
+
+test('a queued duty survives reconnect and starts after a delivery without an idle tick',async t=>{
+  const {w,join,run,url,snapshot}=await manualValley(t);
+  const first=await join('Wolf');
+  const next={duty:'mine',reason:'Fetch iron'};
+  const order=await first.call('select_duty',{duty:'harvest',next,wait:false});
+  run(28);
+  assert.ok(first.a.cargo);
+  await first.client.close();
+  await until(()=>reconnecting(snapshot));
+  const back=await connect(t,url);
+  const resumed=await back.call('login',{name:'Wolf'});
+  assert.equal(resumed.orderId,order.orderId);
+  assert.deepEqual(resumed.queued,next);
+  while(first.a.cargo&&w.tick<300)run(1);
+  assert.equal(first.a.order.duty,'mine');
+  assert.equal(first.a.order.reason,next.reason);
+  assert.equal(first.a.delivered.food,1);
+  const delivered=await back.call('select_duty',{continueOrder:order.orderId});
+  assert.equal(delivered.completedDuty,'harvest');
+  assert.equal(delivered.nextOrderId,(await back.call('get_resources')).orderId);
+  assert.ok(!delivered.queued);
+});
+
+test('invalid queued choices leave work intact and failures or reassignment discard the follow-up',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call,client}=await join('Holly');
+  a.x=w.houses[0].x;
+  const job={duty:'eat_supper',wait:false},next={duty:'sleep'};
+  const first=await call('select_duty',{...job,next});
+  const current=a.order;
+  for(const invalid of [{},{duty:'bogus'},{...next,enqueue:true},{...next,wait:false},{...next,next},
+    {...next,monsterId:8},{...next,cottage:0},{...next,reason:' '},{duty:'mine',cottage:1},{duty:'guard',monsterId:1,cottage:1}]){
+    await call('select_duty',{duty:'mine',next:invalid,wait:false},true);
+    await call('select_duty',{continueOrder:first.orderId,next:invalid},true);
+  }
+  assert.equal(a.order,current);
+  assert.deepEqual((await call('get_resources')).queued,next);
+  w.food=0;
+  run(1);
+  const failed=failedDuty(await client.callTool({name:'select_duty',arguments:{continueOrder:first.orderId}}),'eat_supper');
+  assert.match(failed.reason,/empty/);
+  assert.equal(failed.queued,undefined);
+  w.food=10;
+  const second=await call('select_duty',{...job,next});
+  const replacement=await call('select_duty',{duty:'auto',wait:false});
+  assert.equal(replacement.queued,undefined);
+  const prior=await call('select_duty',{continueOrder:second.orderId,next});
+  assert.equal(prior.outcome,'reassigned');
+  assert.ok(prior.nextSkipped);
+  run(300);
+  assert.deepEqual(a.completedCycles,{auto:1});
 });
 
 test('incompatible cottage requests leave the pending job intact',async t=>{

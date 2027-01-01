@@ -1,7 +1,7 @@
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,pendingLoad,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
-  const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {dutyHold,pendingLoad,finishing,taskFor,condition,insideCottage}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {catalog,suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
 
@@ -117,6 +117,11 @@ const GlenmossOrders = (() => {
     if(order.estimate!==undefined){
       row.estimates++;
       row.errorMs+=order.elapsedMs-order.estimate*1000;
+    }
+    // Receipts can be read long after the visitor has left this building.
+    if(catalog[id].preferHome){
+      const home=insideCottage(w,a);
+      order.cottage=home?home.style+1:undefined;
     }
     if(id==='sleep')a.stayAsleep=true;
     endOrder(a);

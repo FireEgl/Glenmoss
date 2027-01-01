@@ -4,7 +4,7 @@ const {wallAttacker}=require('../src/combat');
 const {estimatedSecondsUntilCollapse}=require('../src/construction');
 const {responsesThisTick}=require('../src/chronicle');
 const {ateRation,rescueHelper}=require('../src/survival');
-const {sleeping}=require('../src/villagers');
+const {sleeping,insideCottage}=require('../src/villagers');
 const needs=require('./needs');
 const warningSeconds=60,reminderSeconds=10;
 const reminderTicks=Math.round(reminderSeconds/v.step);
@@ -60,7 +60,7 @@ function watchAlerts(w,visitor,onAlert){
     // into range. A patrol or a queued order cannot cover a different threat.
     const helperFor=target=>responses.find(r=>r.target===target&&!r.outcome&&
       !r.helper.dead&&!r.helper.down&&!r.helper.fear)?.helper.kind;
-    const inside=visitor.inside&&w.houses.find(h=>Math.abs(visitor.x-h.x)<=3);
+    const inside=insideCottage(w,visitor);
     function add(key,data){
       if(data.type==='fire')reportedFire=w.tick;
       const old=active.get(key);

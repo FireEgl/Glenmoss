@@ -68,8 +68,10 @@ const GlenmossVillagers=(()=>{
   }
   // Entry stops within three pixels of the door. A visitor can shelter
   // in any cottage, and people outside can stand at the same position.
+  const atDoor=(a,h)=>Math.abs(a.x-h.x)<=3;
+  const insideCottage=(w,a)=>a.inside?w.houses.find(h=>atDoor(a,h)):undefined;
   function cottageOccupants(w,h){
-    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&Math.abs(a.x-h.x)<=3);
+    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&atDoor(a,h));
   }
   function assignmentState(w,a,id,preview,joined){
     const task=taskFor(a,id);
@@ -86,6 +88,6 @@ const GlenmossVillagers=(()=>{
   }
 
   return {aiming,doingDuty,onShift,waterTrip,hasDelivery,pendingLoad,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
-    restedInBed,wantsBed,assignmentState};
+    insideCottage,restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;

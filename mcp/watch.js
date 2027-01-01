@@ -9,7 +9,7 @@ const {observeOrder}=require('../src/orders');
 // counters, even when a visitor spends much longer than estimated on a job.
 // After an early reply, keep observing the cycle without a request, timeout
 // or progress token. A session notification can still report its completion.
-function watchDuty(w,a,request,reply){
+function watchDuty(w,a,request,reply,record){
   const {requestId,signal,notify}=request||{};
   const order=a.order,requestedDuty=order.duty,start=performance.now();
   const elapsed=()=>performance.now()-start;
@@ -33,9 +33,9 @@ function watchDuty(w,a,request,reply){
     if(signal?.aborted)return cancel();
     const result=observe();
     if(result){
-      // Report an interruption on its exact tick, even in a long batch.
-      // A credited cycle can use the usual end-of-batch snapshot.
-      if(!atTick||result.outcome!=='completed')finish(result.outcome,result.reason);
+      // A queued duty needs the exact handoff tick even in a long batch.
+      // Other completions can use the usual end-of-batch snapshot.
+      if(!atTick||record?.next||result.outcome!=='completed')finish(result.outcome,result.reason);
       return;
     }
     // Completion, failure and actual interruptions on this tick win over
@@ -62,7 +62,9 @@ function watchDuty(w,a,request,reply){
     }catch{finish('disconnected')}
   }
   const checkTimer=setInterval(check,100);
-  const unsubscribe=request?v.onTick(w,()=>check(true)):undefined;
+  const unsubscribe=v.onTick(w,()=>{
+    if(request||record?.next)check(true);
+  });
   // A background order must not keep a stopped server alive.
   if(!request)checkTimer.unref?.();
   // Allow 15 seconds for delivery before the SDK's default 60-second timeout.

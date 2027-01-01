@@ -658,7 +658,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.82.0</footer>
+    <footer id="version">Glenmoss v1.83.0</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -1318,8 +1318,10 @@ const GlenmossVillagers=(()=>{
   }
   // Entry stops within three pixels of the door. A visitor can shelter
   // in any cottage, and people outside can stand at the same position.
+  const atDoor=(a,h)=>Math.abs(a.x-h.x)<=3;
+  const insideCottage=(w,a)=>a.inside?w.houses.find(h=>atDoor(a,h)):undefined;
   function cottageOccupants(w,h){
-    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&Math.abs(a.x-h.x)<=3);
+    return w.actors.filter(a=>a.inside&&a.group==='person'&&!a.dead&&atDoor(a,h));
   }
   function assignmentState(w,a,id,preview,joined){
     const task=taskFor(a,id);
@@ -1336,7 +1338,7 @@ const GlenmossVillagers=(()=>{
   }
 
   return {aiming,doingDuty,onShift,waterTrip,hasDelivery,pendingLoad,finishing,taskFor,dutyHold,displayedHealth,condition,sleeping,cottageOccupants,
-    restedInBed,wantsBed,assignmentState};
+    insideCottage,restedInBed,wantsBed,assignmentState};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossVillagers;
 
@@ -1458,8 +1460,8 @@ if(typeof module!=='undefined')module.exports=GlenmossChronicle;
 <script>
 /* Assignment lifecycle, shared claims and deliveries. A task can change without ending its order. */
 const GlenmossOrders = (() => {
-  const {dutyHold,pendingLoad,finishing,taskFor,condition}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
-  const {suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
+  const {dutyHold,pendingLoad,finishing,taskFor,condition,insideCottage}=typeof module!=='undefined'?require('./villagers'):GlenmossVillagers;
+  const {catalog,suitableSite,standby}=typeof module!=='undefined'?require('./catalog'):GlenmossCatalog;
   const {safeHome,pitX,nearestHome,growing}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,tally,memory,chapter}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
 
@@ -1575,6 +1577,11 @@ const GlenmossOrders = (() => {
     if(order.estimate!==undefined){
       row.estimates++;
       row.errorMs+=order.elapsedMs-order.estimate*1000;
+    }
+    // Receipts can be read long after the visitor has left this building.
+    if(catalog[id].preferHome){
+      const home=insideCottage(w,a);
+      order.cottage=home?home.style+1:undefined;
     }
     if(id==='sleep')a.stayAsleep=true;
     endOrder(a);
@@ -2222,11 +2229,12 @@ const GlenmossConstruction = (() => {
     log(w,'The builders fitted iron braces to cottage '+(h.style+1)+'.','mine',h);
   }
   const cottageByNumber=(w,n)=>w.houses.find(h=>h.style+1===n);
-  function cottageIssue(w,id,n){
+  function cottageIssue(w,id,n,queued=false){
     if(n===undefined||catalog[id]?.preferHome)return;
     if(!isProject(id)&&id!=='fight_fire')return 'The '+id+' duty does not accept a cottage number.';
     const h=cottageByNumber(w,n);
     if(!h)return 'There is no cottage '+n+'.';
+    if(queued)return; // The state of the site can change before dispatch.
     const name='Cottage '+n;
     if(h.fire)return id==='fight_fire'?undefined:name+' is on fire.';
     if(id==='fight_fire'){
@@ -5184,11 +5192,17 @@ const GlenmossDuties = (() => {
   function dutyHome(w,a,id,nearest){
     return a.order?.duty===id&&preferredHome(w,a.order.cottage)||nearest;
   }
+  // An unavailable bedroom or supper preference is the automatic order,
+  // including when a client retries the same request.
+  function orderCottage(w,duty,n){
+    return catalog[duty].preferHome&&!preferredHome(w,n)?undefined:n;
+  }
   // Validate explicit destinations before replacing an existing order.
-  function targetIssue(w,duty,cottage,monsterId){
-    if(monsterId===undefined)return cottageIssue(w,duty,cottage);
+  function targetIssue(w,duty,cottage,monsterId,queued=false){
+    if(monsterId===undefined)return cottageIssue(w,duty,cottage,queued);
     if(duty!=='guard')return 'Only guard accepts a monsterId.';
     if(cottage!==undefined)return 'A guard order cannot also target a cottage.';
+    if(queued)return;
     const foe=monsterById(w,monsterId);
     if(!foe)return 'Monster '+monsterId+' is no longer present or the ID is invalid.';
   }
@@ -5376,10 +5390,9 @@ const GlenmossDuties = (() => {
   function selectDuty(w,a,duty,cottage,options={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||targetIssue(w,duty,cottage,options.monsterId))return false;
     delete a.failedDuty;
-    const preferred=catalog[duty].preferHome&&preferredHome(w,cottage);
-    if(catalog[duty].preferHome&&!preferred)cottage=undefined;
+    cottage=orderCottage(w,duty,cottage);
     const nap=duty==='sleep'&&a.task?.job==='sleep';
-    const sameBed=nap&&(!preferred||a.task.x===preferred.x);
+    const sameBed=nap&&(cottage===undefined||a.task.x===cottageByNumber(w,cottage).x);
     // An explicit nap lasts until reassignment. Repeating it at full rest
     // in the same safe bed needs no new order or second cycle of credit.
     if(sameBed&&restedInBed(w,a))return true;
@@ -5452,7 +5465,7 @@ const GlenmossDuties = (() => {
     };
   }
 
-  return {matchingSites,siteTasks,huntingTask,dutyHome,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
+  return {matchingSites,siteTasks,huntingTask,dutyHome,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,orderCottage,selectDuty,resources};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossDuties;
 

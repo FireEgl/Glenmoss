@@ -246,10 +246,15 @@ for(const duty of ['sleep','eat_supper']){
     assert.equal(a.order.cottage,undefined);
     assert.equal(a.task.x,home.x);
     assert.equal(duties(w,a,duty)[0].x,home.x);
+    assert.equal(duties(w,a,duty)[0].cottage,1);
     other.health=100;
     for(let i=0;i<100&&a.order;i++)sim.tick(w);
     assert.deepEqual(watch(),{outcome:'completed'});
     assert.ok(a.inside&&Math.abs(a.x-home.x)<=3);
+    assert.equal(order.cottage,1);
+    assert.equal(status(a,w).cottage,1);
+    a.inside=false;
+    assert.equal(status(a,w).cottage,undefined);
   });
 
   test(duty+' keeps a visitor inside the current shelter when danger blocks a requested move',()=>{
@@ -292,10 +297,14 @@ test('a cottage preference still allows supper at the mill when there is no safe
   assert.equal(sim.selectDuty(w,a,'sleep',1),false);
   assert.match(a.failedDuty.reason,/No safe cottage/);
   assert.ok(sim.selectDuty(w,a,'eat_supper',1));
+  const order=a.order;
   assert.equal(a.task.x,220);
+  assert.equal(duties(w,a,'eat_supper')[0].cottage,undefined);
   for(let i=0;i<300&&a.order;i++)sim.tick(w);
   assert.equal(a.completedCycles.eat_supper,1);
   assert.ok(!a.inside);
+  assert.equal(status(a,w).cottage,undefined);
+  assert.equal(order.cottage,undefined);
 });
 
 test('a sleep order follows a safe detour and stops when both routes are blocked',()=>{

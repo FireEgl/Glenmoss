@@ -1,6 +1,6 @@
 'use strict';
 const v=require('../src/world');
-const {condition,displayedHealth,sleeping}=require('../src/villagers');
+const {condition,displayedHealth,sleeping,insideCottage}=require('../src/villagers');
 const {mealStats}=require('../src/work');
 const {fullBucket}=require('../src/construction');
 const duties=require('./duties');
@@ -20,7 +20,8 @@ function status(a,w){
   if(!a)return {state:'not_logged_in'};
   if(a.dead)return {state:'dead',name:a.kind,age:a.age,cause:a.deathCause};
   const {food,grain,wood,ore}=a.delivered;
-  return {name:a.kind,age:a.age,state:condition(a),
+  const home=insideCottage(w,a);
+  return {name:a.kind,age:a.age,state:condition(a),cottage:home&&home.style+1,
     ...(a.down?{cause:a.downCause||'wounds',...v.rescueTimers(a,w.speed)}:{}),
     lastLantern:v.lastLantern(w,a),reason:a.order?.reason,
     duty:a.order?.duty??'idle',activity:a.action,task:a.task?.job??null,x:Math.round(a.x),depth:Math.round(a.depth||0),

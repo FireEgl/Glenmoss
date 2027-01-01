@@ -188,10 +188,12 @@ function plans(w,visitor,only){
     const nap=id==='sleep'&&a.task?.job==='sleep'?a.task:undefined;
     const bucket=id==='fight_fire'&&waterTrip(a.task)&&a.order?.duty!==id?a.task:undefined;
     const {target,task,combat,active,hold,state}=assignmentState(w,a,id,nap||bucket||jobs[id],joined);
-    const cottage=a.order?.duty===id?a.order.cottage:undefined;
-    // A claim can delay the start. Estimate the trip to the selected site
-    // even when the task cannot be assigned yet.
-    const site=cottage===undefined?undefined:cottageByNumber(w,cottage);
+    // A meal or nap can change doors. Report the actual destination while
+    // keeping the preference on the order for retries and route planning.
+    const requested=a.order?.duty===id?a.order.cottage:undefined;
+    const site=catalog[id].preferHome&&target?w.houses.find(h=>h.x===target.x):
+      requested===undefined?undefined:cottageByNumber(w,requested);
+    const cottage=site&&site.style+1;
     // A bed switch starts while the visitor is still inside the old home.
     const inBed=nap&&a.inside&&Math.abs(a.x-nap.x)<=3;
     const resting=id==='sleep'&&restedInBed(w,a);

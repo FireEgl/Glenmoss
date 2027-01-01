@@ -123,11 +123,17 @@ const GlenmossDuties = (() => {
   function dutyHome(w,a,id,nearest){
     return a.order?.duty===id&&preferredHome(w,a.order.cottage)||nearest;
   }
+  // An unavailable bedroom or supper preference is the automatic order,
+  // including when a client retries the same request.
+  function orderCottage(w,duty,n){
+    return catalog[duty].preferHome&&!preferredHome(w,n)?undefined:n;
+  }
   // Validate explicit destinations before replacing an existing order.
-  function targetIssue(w,duty,cottage,monsterId){
-    if(monsterId===undefined)return cottageIssue(w,duty,cottage);
+  function targetIssue(w,duty,cottage,monsterId,queued=false){
+    if(monsterId===undefined)return cottageIssue(w,duty,cottage,queued);
     if(duty!=='guard')return 'Only guard accepts a monsterId.';
     if(cottage!==undefined)return 'A guard order cannot also target a cottage.';
+    if(queued)return;
     const foe=monsterById(w,monsterId);
     if(!foe)return 'Monster '+monsterId+' is no longer present or the ID is invalid.';
   }
@@ -315,10 +321,9 @@ const GlenmossDuties = (() => {
   function selectDuty(w,a,duty,cottage,options={}){
     if(!a.agent||a.dead||!Object.hasOwn(dutyJobs,duty)||targetIssue(w,duty,cottage,options.monsterId))return false;
     delete a.failedDuty;
-    const preferred=catalog[duty].preferHome&&preferredHome(w,cottage);
-    if(catalog[duty].preferHome&&!preferred)cottage=undefined;
+    cottage=orderCottage(w,duty,cottage);
     const nap=duty==='sleep'&&a.task?.job==='sleep';
-    const sameBed=nap&&(!preferred||a.task.x===preferred.x);
+    const sameBed=nap&&(cottage===undefined||a.task.x===cottageByNumber(w,cottage).x);
     // An explicit nap lasts until reassignment. Repeating it at full rest
     // in the same safe bed needs no new order or second cycle of credit.
     if(sameBed&&restedInBed(w,a))return true;
@@ -391,6 +396,6 @@ const GlenmossDuties = (() => {
     };
   }
 
-  return {matchingSites,siteTasks,huntingTask,dutyHome,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,selectDuty,resources};
+  return {matchingSites,siteTasks,huntingTask,dutyHome,dutyTasks,workClaim,claimText,reviewVisitorOrders,targetIssue,orderCottage,selectDuty,resources};
 })();
 if(typeof module!=='undefined')module.exports=GlenmossDuties;
