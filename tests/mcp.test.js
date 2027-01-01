@@ -11,6 +11,7 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {Client}=require('@modelcontextprotocol/sdk/client/index.js');
 const {LoggingMessageNotificationSchema}=require('@modelcontextprotocol/sdk/types.js');
 const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/streamableHttp.js');
+const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const {StdioClientTransport}=require('@modelcontextprotocol/sdk/client/stdio.js');
 const {endpoint}=require('../mcp/http');
 const {access}=require('../src/access');
@@ -752,6 +753,85 @@ test('MCP counts whole batches, keeps duty reasons separate from chat and always
   assert.ok(!w.actors.includes(a));
 });
 
+test('a same-IP reconnect resumes work without spending or resetting the login cooldown',async t=>{
+  const {url,w,snapshot}=await manualValley(t,proxyAccess);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const first=await connect(t,url,false,forwarded('192.0.2.41'));
+  await first.call('login',{name:'Étoile Vale'});
+  const actor=w.actors[0];
+  const {orderId}=await first.call('select_duty',{duty:'mine',wait:false});
+  assert.ok(orderId);
+  now=1000;
+  await first.call('say',{message:'Heading down.'});
+  await first.client.close();
+  await until(()=>reconnecting(snapshot));
+
+  now=2000;
+  const next=await connect(t,url,false,forwarded('::ffff:192.0.2.41'));
+  const limited=err=>err.code===429&&/minute/.test(err.message);
+  await assert.rejects(next.call('login',{name:'Bay'}),limited);
+  const resumed=await next.call('login',{name:' e\u0301toile  VALE '});
+  assert.equal(resumed.resumed,true);
+  assert.equal(resumed.orderId,orderId);
+  assert.equal(w.actors[0],actor);
+  assert.ok(!reconnecting(snapshot));
+  await next.call('get_resources');
+  await assert.rejects(next.call('get_resources'),err=>err.code===429&&/three/.test(err.message));
+  now=3000;
+  await assert.rejects(next.call('say',{message:'Back.'}),err=>err.code===429&&/say/.test(err.message));
+  await next.call('logout');
+  now=59000;
+  await assert.rejects(next.call('login',{name:actor.kind}),limited);
+  now=60000;
+  assert.equal((await next.call('login',{name:'Bay'})).villager.name,'Bay');
+});
+
+test('connected, other-IP and expired visitors never bypass the login cooldown',async t=>{
+  const {url,snapshot}=await manualValley(t,{...proxyAccess,disconnectMs:5000});
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const via=forwarded('192.0.2.42');
+  const first=await connect(t,url,false,via);
+  await first.call('login',{name:'Pine'});
+  const rival=await connect(t,url,false,forwarded('192.0.2.43'));
+  await rival.call('login',{name:'Bay'});
+  await rival.call('logout');
+  const limited=err=>err.code===429&&/minute/.test(err.message);
+  now=1000;
+  const next=await connect(t,url,false,via);
+  await assert.rejects(next.call('login',{name:'Pine'}),limited);
+  await first.client.close();
+  await until(()=>reconnecting(snapshot));
+  now=2000;
+  await assert.rejects(rival.call('login',{name:'Pine'}),limited);
+  now=6000;
+  await assert.rejects(next.call('login',{name:'Pine'}),limited);
+});
+
+test('a reconnect that expires during MCP dispatch cannot start a fresh visit',async t=>{
+  const {url,w,snapshot}=await manualValley(t,{...proxyAccess,disconnectMs:5000});
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const via=forwarded('192.0.2.44');
+  const first=await connect(t,url,false,via);
+  await first.call('login',{name:'Pine'});
+  await first.client.close();
+  await until(()=>reconnecting(snapshot));
+  now=1000;
+  const next=await connect(t,url,false,via);
+  // Cross the deadline between the HTTP quota check and the tool call.
+  const transport=StreamableHTTPServerTransport.prototype,dispatch=transport.handleRequest;
+  t.mock.method(transport,'handleRequest',function(req,res,body){
+    if(body?.params?.name==='login')now=5000;
+    return dispatch.call(this,req,res,body);
+  });
+  const result=await next.client.callTool({name:'login',arguments:{name:'Pine'}});
+  assert.ok(result.isError);
+  assert.match(result.content[0].text,/no longer available to resume/);
+  assert.equal(v.resources(w).visitors,0);
+});
+
 test('one logged-in session per IP survives disconnect, permits handoff and releases on logout',async t=>{
   const {url,w,snapshot}=await manualValley(t,proxyAccess);
   let now=0;
@@ -774,7 +854,7 @@ test('one logged-in session per IP survives disconnect, permits handoff and rele
   await until(()=>reconnecting(snapshot));
   now+=60000;
   assert.ok((await login('Bay')).isError);
-  now+=60000;
+  now+=1000;
   assert.ok((await second.call('login',{name:'Pine'})).resumed);
   assert.ok(w.actors.includes(pine));
   await second.call('logout');

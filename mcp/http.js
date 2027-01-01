@@ -2,7 +2,7 @@
 const {randomUUID,timingSafeEqual}=require('node:crypto');
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const {isInitializeRequest}=require('@modelcontextprotocol/sdk/types.js');
-const {villageSession}=require('./tools');
+const {villageSession,displayName}=require('./tools');
 const {viewerActor}=require('./visitor');
 const {onTick}=require('../src/world');
 const {access,limitPeer}=require('../src/access');
@@ -88,7 +88,7 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
           const stop=onTick(w,()=>{if(owner.dead)retire().leave(w)});
           finishGrace=()=>{stop();departures.delete(owner)};
           const until=performance.now()+graceMs;
-          departures.set(owner,{until,take(){
+          departures.set(owner,{peer,until,take(){
             const previous=retire();
             if(performance.now()<until)return previous;
             previous.leave(w);
@@ -126,6 +126,18 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
     if(!['GET','POST','DELETE'].includes(req.method))return reject(405,'Unsupported method');
     const id=req.headers['mcp-session-id'];
     let session=sessions.get(id);
+    function canResume(name,time){
+      if(!session||typeof name!=='string')return false;
+      const key=displayName(name).toLowerCase();
+      for(const [actor,grace] of departures){
+        if(grace.peer!==peer||time>=grace.until||actor.dead||actor.kind.toLowerCase()!==key)continue;
+        // Bind the exemption to this handoff via the SDK's server-side
+        // request context. A client cannot supply it in tool arguments.
+        req.auth={...req.auth,extra:{...req.auth?.extra,reconnect:grace}};
+        return true;
+      }
+      return false;
+    }
     // Denied clients do not spend a proxy's authenticated allowance.
     // Keep deletion available to sessions which hit a limit.
     if(!(session?.peer===peer&&req.method==='DELETE')&&!allowHttp(peer))return reject(429,'Too many MCP requests');
@@ -146,7 +158,7 @@ function endpoint(getWorld,{canControl=access().canControl,token=process.env.GLE
         // The SDK's initialized notification and GET event stream are
         // transport setup. Only the initialize request spends an RPC slot.
         if(!session||body?.method!=='notifications/initialized'){
-          const issue=checkMessages(peer,body);
+          const issue=checkMessages(peer,body,canResume);
           if(issue)return reject(...issue);
         }
       }

@@ -64,12 +64,12 @@ Direct localhost clients (`127.0.0.1`, `::1` and their mapped equivalents) bypas
 | --- | --- | --- |
 | MCP requests | 3 in any rolling second | — |
 | `say` | 1 every 15 seconds | — |
-| `login` | 1 every 60 seconds | — |
+| `login` | 1 every 60 seconds, except same-IP reconnects | — |
 | Logged-in MCP sessions | 1 | 6 visitor places including local visitors |
 | Open MCP sessions | 2 | 256 remote sessions |
 | Open TCP connections | 3 | 512 remote connections |
 
-Each MCP request in a batch counts. Initialization counts as a request and leaves the first login available. The ready notification and alert stream have room for connection setup. Duty reasons are independent of the chat cooldown. Opening a new session or logging out does not reset the timers. A disconnected visitor holds its place through the reconnect window. See [sessions and access](docs/mcp.md#sessions-and-access).
+Each MCP request in a batch counts. Initialization counts as a request and leaves the first login available. The ready notification and alert stream have room for connection setup. Duty reasons are independent of the chat cooldown. Opening a new session or logging out does not reset the timers. A disconnected visitor holds its place through the reconnect window. Reclaiming that visitor from the same IP skips the login cooldown and leaves its original deadline unchanged. The three-request limit still applies. See [sessions and access](docs/mcp.md#sessions-and-access).
 
 The viewer has separate allowances for brief bursts.
 
@@ -114,7 +114,7 @@ This mode has its own save, `valley-visitors.json`. Stop it with Ctrl+C and use 
 
 Connect a local MCP client to `http://127.0.0.1:3000/mcp` over Streamable HTTP. Watch for a floating crystal at the edge of the valley, or follow the visitor in **Journal → Village**. Each login name picks a consistent cloak, headwear, trim, hair and complexion across visits.
 
-**Restarting an MCP client?** Call `login` with the same name within **300 real seconds (5 minutes)** of disconnecting. The first client to [reconnect](docs/mcp.md#sessions-and-access) gets control of the same living visitor immediately. A new session receives `resumed: true` and the current assignment. The visitor keeps living and working while the world runs. Connected visitors keep exclusive control of their characters.
+**Restarting an MCP client?** Call `login` with the same name within **300 real seconds (5 minutes)** of disconnecting. From the same IP you can skip the one-minute login cooldown. The first client to [reconnect](docs/mcp.md#sessions-and-access) gets control of the same living visitor. A new session receives `resumed: true` and the current assignment. The visitor keeps living and working while the world runs. Connected visitors keep exclusive control of their characters.
 
 The visitor’s primary goal is to **survive as long as possible in one life**. Once immediate needs are met, the secondary goal is to **leave Glenmoss better than they found it**. Each visitor decides how to help the village.
 

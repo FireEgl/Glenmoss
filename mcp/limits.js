@@ -6,16 +6,16 @@ const requestsPerSecond=3,loginMs=60_000,sayMs=15_000;
 // whole batch before allowing any tool to change the world.
 function requestLimits(now=()=>performance.now()){
   const peers=new Map();
-  return (peer,body)=>{
+  return (peer,body,canResume)=>{
     if(peer===null)return;
     const messages=Array.isArray(body)?body:[body];
     if(messages.length>requestsPerSecond)return [413,'Send at most three MCP requests per batch.'];
-    let login=false,say=false;
+    let login,say=false;
     for(const msg of messages){
       if(msg?.method!=='tools/call')continue;
       if(msg.params?.name==='login'){
         if(login)return [413,'Send only one login per batch.'];
-        login=true;
+        login=msg;
       }
       if(msg.params?.name==='say'){
         if(say)return [413,'Send only one say per batch.'];
@@ -34,14 +34,15 @@ function requestLimits(now=()=>performance.now()){
     usage.requests=usage.requests.filter(t=>time-t<1000);
     // Report the longest applicable delay so a retry need not hit a
     // second cooldown, even when login and say arrive together.
-    const joinDelay=login?usage.login-time:0,sayDelay=say?usage.say-time:0;
+    const chargeLogin=login&&!canResume?.(login.params.arguments?.name,time);
+    const joinDelay=chargeLogin?usage.login-time:0,sayDelay=say?usage.say-time:0;
     if(joinDelay>0&&joinDelay>=sayDelay)return [429,'One login per minute per IP.',Math.ceil(joinDelay/1000)];
     if(sayDelay>0)return [429,'One say every 15 seconds per IP.',Math.ceil(sayDelay/1000)];
     if(usage.requests.length+messages.length>requestsPerSecond)
       return [429,'At most three MCP requests per second per IP.',1];
     usage.requests.push(...messages.map(()=>time));
     usage.expiry.refresh();
-    if(login)usage.login=time+loginMs;
+    if(chargeLogin)usage.login=time+loginMs;
     if(say)usage.say=time+sayMs;
   };
 }
