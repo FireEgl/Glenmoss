@@ -18,7 +18,7 @@ const GlenmossCatalog=(()=>{
     },
     guard:{
       job:'patrol',shortLabel:'Guard the village',
-      label:'Patrol with crossbows to kill monsters first and hunt at 30 food or less. Collect nearby meat before hunting adult rabbits (2 food), deer or boar (4). Set monsterId to pursue only that monster.',
+      label:'Patrol with crossbows to kill monsters first and hunt at 30 food or less. Collect nearby meat before hunting adult rabbits (2 food), deer or boar (4). Set monsterId to pursue one monster and shoot others in the way.',
       estimateFor:'one patrol leg',targetEstimateFor:'until the selected monster dies or escapes'
     },
     harvest:{

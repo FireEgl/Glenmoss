@@ -6,7 +6,7 @@ const {stopAt}=require('./motion');
 const {speed,workTicks,step,restMax}=Work;
 const {catalog,dutyJobs}=require('./catalog');
 const {pitX,edge,entry,nearestHome,crossbowRange,boltSpeed}=require('./core');
-const {boltDamage,guardReload,retreatSpeed}=require('./combat');
+const {boltDamage,guardReload,retreatSpeed,blocksPursuit,firingGap}=require('./combat');
 const {deliveryX}=require('./orders');
 const {onShift,waterTrip,restedInBed,assignmentState}=require('./villagers');
 const {aidTicks,rescueSpot,supperTask}=require('./survival');
@@ -22,18 +22,27 @@ function mineTicks(w,a,t,delay=0){
 function afterTravel(a,x,ticks){
   return {...a,x,vx:0,rest:Work.afterAwake(a.rest,ticks)};
 }
-function interceptTicks(a,t,approach,delay){
-  const reload=Math.ceil((a.cd||0)/step)-delay;
+function interceptTicks(w,a,t,approach,delay){
+  const cycle=Math.ceil(guardReload/step);
+  // Include the reload after each intervening foe's last shot. Backing
+  // away from the closest one can overlap the current reload.
+  let extra=0,nearest=Math.abs(t.x-a.x);
+  for(const b of w.actors)if(blocksPursuit(a,t,b)){
+    extra+=Math.ceil(b.life/boltDamage)*cycle;
+    nearest=Math.min(nearest,Math.abs(b.x-a.x));
+  }
+  const backstep=Math.ceil(Math.max(0,firingGap-nearest)/(speed.guard*step));
+  const ready=Math.max(approach+backstep,Math.ceil((a.cd||0)/step)-delay);
   const flight=Math.ceil(crossbowRange/boltSpeed)+1;
   const shots=Math.ceil(t.life/boltDamage);
-  const attack=Math.max(approach,reload)+(shots-1)*Math.ceil(guardReload/step)+flight;
+  const attack=extra+ready+(shots-1)*cycle+flight;
   const pace=retreatSpeed(t.kind);
   if(!t.retreat){
     // A faster monster can pull away after the next hit. Allow for
     // running to the far edge in that direction instead of a final shot.
     if(pace<speed.run||shots===1)return attack;
     const distance=entry-Math.sign(t.x-a.x)*a.x;
-    return Math.max(attack,Math.ceil(distance/(speed.run*step)));
+    return Math.max(attack,extra+Math.ceil(distance/(speed.run*step)));
   }
   // A fleeing target needs one more hit. Close enough of the gap for
   // the bolt to catch up, or finish sooner if it will escape first.
@@ -41,9 +50,9 @@ function interceptTicks(a,t,approach,delay){
   const gap=(t.x-a.x)*t.retreat;
   if(gap<=0)return Math.min(exit,attack);
   if(pace>=speed.run)return exit;
-  const distance=gap+pace*step*(delay+flight)-crossbowRange;
+  const distance=gap+pace*step*(delay+extra+flight)-crossbowRange;
   const chase=Math.ceil(distance/((speed.run-pace)*step));
-  return Math.min(exit,Math.max(0,chase,reload)+flight);
+  return Math.min(exit,extra+Math.max(ready,chase)+flight);
 }
 // A firefighting order can require two buckets. An unrelated order waits
 // only for the bucket already in hand, including the flight of the water.
@@ -106,7 +115,7 @@ function duration(w,a,id,t,hauling,delay=0){
   if(id==='guard'){
     if(t.monsterId!==undefined){
       const approach=walk(a.x,t.x,speed.run,{stop:crossbowRange});
-      return interceptTicks(a,t,approach,delay);
+      return interceptTicks(w,a,t,approach,delay);
     }
     if(t.job==='hunt'||t.job==='collect'){
       // Aim and fire from range, then walk the rest of the way for the meat.

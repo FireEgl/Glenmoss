@@ -3,7 +3,7 @@ const GlenmossCombat = (() => {
   const Work=typeof module!=='undefined'?require('./work'):GlenmossWork;
   const {step,restMax}=Work;
   const {edge,entry,clamp,pick,rand,nearest,ground,effect,standing,species,creature,enter,walk,pursue,
-    hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
+    liveMonster,hostile,crossbowRange,boltSpeed,exhausted,exposed,leaveBed}=typeof module!=='undefined'?require('./core'):GlenmossCore;
   const {log,memory,recordResponse}=typeof module!=='undefined'?require('./chronicle'):GlenmossChronicle;
   const {failDuty,completed,releaseTask}=typeof module!=='undefined'?require('./orders'):GlenmossOrders;
   const {woundStatus,loseHealth,knockDown}=typeof module!=='undefined'?require('./survival'):GlenmossSurvival;
@@ -188,27 +188,63 @@ const GlenmossCombat = (() => {
     if(first&&first.actor!==target&&first.actor.group!=='monster')return;
     return {shot,rail,pitch};
   }
+  // The order stays on the selected monster. Recheck the path on each
+  // approach and reload, including low or flying foes a bolt might miss.
+  function blocksPursuit(a,goal,b){
+    const dx=goal.x-a.x,ahead=b.x-a.x;
+    return liveMonster(b)&&ahead*dx>=0&&Math.abs(ahead)<Math.abs(dx);
+  }
+  // Leave room for the 19-pixel rail and half the widest monster's body.
+  const firingGap=36;
+  function giveGround(w,a,target,gap){
+    const dir=a.dir,stride=Work.speed.run*step;
+    // Start backing up before contact during a reload. Keep moving until
+    // there is a cushion so a closing monster doesn't cause tiny stop-starts.
+    const cushion=a.cd>0&&!target.retreat?(a.vx*dir<0?6:2)*stride:0;
+    if(gap>=firingGap+cushion)return false;
+    if(target.retreat===dir)return true; // Let it open the gap itself.
+    // A charging flier can match a sprint. Don't run the entire valley
+    // with a loaded crossbow when the gap isn't opening.
+    if(a.cd<=0&&-a.vx*dir>=stride&&-target.vx*dir>=stride)return false;
+    const behind=nearest(w.actors,a.x,b=>liveMonster(b)&&(b.x-a.x)*dir<0);
+    let room=edge+a.x*dir;
+    if(behind)room=Math.min(room,(Math.abs(behind.x-a.x)-gap)/2);
+    if(room<1)return false; // Pinned against the edge or between two foes.
+    // Backstep at patrol pace while loading. Break into a sprint within
+    // twice biting distance, then keep it up until the shot is clear.
+    const pace=a.cd>0&&gap>24&&!a.sprinting?Work.speed.guard:Work.speed.run;
+    walk(w,a,a.x-dir*room,pace,0);
+    a.dir=dir; // Keep facing the threat while stepping back.
+    return true;
+  }
   function aimCrossbow(w,a,target,pace,ready){
-    const dx=target.x-a.x,defending=target.group==='monster';
+    const defending=target.group==='monster';
+    const dx=target.x-a.x;
+    // A monster already on top of us still leaves the direction of
+    // pursuit known. At an exact tie, step toward the valley interior.
+    a.dir=Math.sign(dx)||(defending&&Math.sign(a.x))||a.dir;
     if(defending){
+      target=nearest(w.actors,a.x,b=>blocksPursuit(a,target,b))||target;
       a.activityCode='defend';
       recordResponse(w,target,a);
     }
-    a.dir=Math.sign(dx)||a.dir;
+    const gap=Math.abs(target.x-a.x);
+    const approachX=target.x-a.dir*(defending?Math.min(gap,firingGap):0);
     // Measure range before the walk clamps the guard to the valley edge.
     // Close in during reloads without overtaking the fleeing monster.
     const chase=target.retreat?'Chasing a fleeing '+target.kind.toLowerCase():null;
-    const closingDistance=target.retreat?36:crossbowRange-16;
-    if(Math.abs(dx)>crossbowRange||(target.retreat||a.closingOn===target.id)&&
-        Math.abs(dx)>closingDistance&&!(ready&&a.cd<=0)){
+    const closingDistance=target.retreat?firingGap:crossbowRange-16;
+    if(gap>crossbowRange||(target.retreat||a.closingOn===target.id)&&
+        gap>closingDistance&&!(ready&&a.cd<=0)){
       a.closingOn=target.id;
-      walk(w,a,target.x,pace,0);
+      walk(w,a,approachX,pace,0);
       if(defending)a.action=chase||'Running into range';
       return false;
     }
     delete a.closingOn;
     a.move=false;a.goal=target.x;
     a.action=chase||(defending?'Defending the village':'Aiming at a '+target.kind.toLowerCase());
+    if(defending&&giveGround(w,a,target,gap))return false;
     if(ready&&a.cd<=0){
       // Aim at the centre first. Try higher and lower on the same body
       // before moving past a bystander. Keep the bolt loaded while moving.
@@ -216,7 +252,7 @@ const GlenmossCombat = (() => {
       const aim=sightBolt(w,a,target,centre)||sightBolt(w,a,target,centre-height*.28)||
         sightBolt(w,a,target,centre+height*.25);
       if(!aim){
-        walk(w,a,target.x,pace,0);
+        walk(w,a,approachX,pace,0);
         if(!defending)a.activityCode='reposition';
         a.action='Seeking a clear shot';
         return false;
@@ -550,6 +586,7 @@ const GlenmossCombat = (() => {
   }
 
   return {scheduleRaid,raid,boltDamage,guardReload,monsterMaxLife,feedMonster,damage,meatTask,monsterHeights,aimCrossbow,wallAttacker,
+    blocksPursuit,firingGap,
     boltPose,actorY,villagerSignal,boltFrame,arrows,retreatSpeed,endRetreat,menace,newRoute,planPatrol,
     patrol};
 })();

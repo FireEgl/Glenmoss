@@ -169,6 +169,65 @@ test('the ranger closes the distance before firing, including near the valley ed
   }
 });
 
+test('rangers and visitor guards step back from a close monster and keep their distance on reload',()=>{
+  for(const type of ['ranger','patrol','targeted'])for(const side of [-1,1]){
+    const {w,guard,target}=scene('Stone brute',side*6);
+    const a=type==='ranger'?guard:v.joinVillage(w,'Ashen');
+    delete a.travel;a.x=0;w.actors=[a,target];
+    if(a.agent)assert.ok(v.selectDuty(w,a,'guard',undefined,type==='targeted'?{monsterId:target.id}:{}));
+    v.tick(w);
+    assert.ok(a.move&&a.x*side<0&&a.dir===side&&v.aiming(a));
+    assert.equal(a.shot,undefined);
+    assert.equal(target.life,8);
+    const copy=v.restore(structuredClone(w));
+    let shots=0;
+    for(let i=0;i<100&&!target.dead;i++){
+      v.tick(w);v.tick(copy);
+      if(a.shot!==w.tick)continue;
+      const bolt=w.arrows.find(b=>b.owner===a.id&&b.born===w.tick);
+      assert.equal(bolt.id,target.id);
+      assert.ok(Math.abs(bolt.endX-a.x)>=36);
+      shots++;
+    }
+    assert.equal(shots,4);
+    assert.ok(target.dead);
+    assert.deepEqual(copy,w);
+  }
+});
+
+test('a pinned guard can fire at close range without running off the map or into a second monster',()=>{
+  for(const side of [-1,1])for(const pinned of ['edge','surrounded']){
+    const x=pinned==='edge'?-side*v.edge:0;
+    const {w,guard,target}=scene('Stone brute',x+side*8);
+    guard.x=x;
+    if(pinned==='surrounded')bystander(w,'Moss blob',x-side*9);
+    v.tick(w);
+    assert.equal(guard.x,x);
+    assert.equal(guard.shot,w.tick);
+    assert.equal(target.life,6);
+  }
+});
+
+test('a guard who cannot outrun a charging Nightwing fires instead of backing away forever',()=>{
+  const {w,guard,target}=scene('Nightwing',22);
+  Object.assign(target,{alt:8,attacker:guard.id,vx:-4.1});
+  guard.vx=-4;
+  v.tick(w);
+  assert.equal(guard.shot,w.tick);
+  assert.equal(guard.x,0);
+});
+
+test('seeking a clear shot cannot lead a guard into the monster',()=>{
+  const {w,guard,target}=scene('Stone brute',37);
+  const person=bystander(w,'Pip',15);
+  v.tick(w);
+  assert.equal(guard.action,'Seeking a clear shot');
+  assert.equal(guard.shot,undefined);
+  assert.ok(guard.x<=1);
+  assert.equal(person.life,10);
+  assert.equal(target.life,8);
+});
+
 test('a distant alarm makes the ranger sprint in either direction and stop at crossbow range',()=>{
   for(const side of [-1,1]){
     const {w,guard,target}=scene('Stone brute',side*(v.crossbowRange+103));

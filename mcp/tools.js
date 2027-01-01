@@ -66,7 +66,7 @@ const tools={
       enqueue:z.boolean().optional().describe('Use true with duty to queue it behind active work and return immediately. Omit next and continueOrder.'),
       wait:z.boolean().optional().describe('Wait for this cycle to finish. Defaults to true.'),
       cottage:number.optional().describe('Exact site from context.sites or context.fires. For sleep and eat_supper, prefer a number from sleep.context.sites and fall back automatically if unavailable.'),
-      monsterId:number.optional().describe('Guard only. Use the ID from a monster or cottage_attack alert to pursue it until it dies or escapes. Omit to patrol for monsters and hunt for food.'),
+      monsterId:number.optional().describe('Guard only. Use the ID from a monster or cottage_attack alert. Shoot monsters in the way until the target dies or escapes. Omit to patrol and hunt for food.'),
       reason:publicText
         .optional().describe('A short public explanation shown above your visitor and sent immediately to other MCP visitors. Omit on retry to keep the current reason. Leave out private information.')}
   },

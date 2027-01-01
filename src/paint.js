@@ -1657,7 +1657,10 @@ const Paint=(()=>{
     const k=visitor?7:a.style%8, [,,shirt,trim,shadow='#362640',hat=trim]=outfit(k);
     const [hair,light]=a.age>=60?['#998387','#ffe1be']:visitor?.hair??outfit(a.look??k);
     const scared=!!a.fear&&!a.inside,run=running(a);
-    const pace=steps*PI,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
+    // A guard can step backwards while keeping the crossbow on the foe.
+    // Reverse the footfalls and lean with travel so the planted boot stays put.
+    const stride=a.vx*a.dir<0?-1:1,lean=run?2*stride:0;
+    const pace=steps*PI*stride,bob=a.move?R(Math.abs(S(pace))*(run?2:1)):0;
     const tan=[0,5,6].includes(a.look??k);
     const effort=!a.move&&a.task?.work&&['reap','tend','sow','fell','build','repair','collect','gather','water'].includes(a.task.job);
     // The repair hammer lands on the same tick as the chips, sound and health gain.
@@ -1683,14 +1686,14 @@ const Paint=(()=>{
       const y=-4-lift;
       // Keep the trouser legs connected as the coat rises over the boots.
       if(a.move){
-        const hip=(run?2:0)+j;
+        const hip=lean+j;
         line(hip-1,-6-bob,x+1,y,ink,2);
         line(hip,-6-bob,x+2,y,pal.b);
       }
       rect(x,y,4,4,ink);rect(x+1,y+1,2,2,'#85412d');dot(x+1,y+1,'#b16a3c');dot(x+2,y+2,'#9d5438');dot(x+3,y+3,ink);
     }
     const helping=a.task?.job==='rescue'&&!a.move;
-    ctx.save();ctx.translate(-6+(run||helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
+    ctx.save();ctx.translate(-6+(run?lean:helping?2:scared?R(S(t*23)):0),-21-bob+(helping?4:scared&&!run?3:0));
     // Shift the head down by whole pixels to keep the bowed pose crisp.
     const reading=a.agent&&a.resting;
     const bow=a.vigil?2+R(S(t*2+a.id)*.65):reading?1:0;

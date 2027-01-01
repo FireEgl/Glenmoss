@@ -1664,7 +1664,41 @@ test('a shared escape completes both waits and background orders without a kill'
   await guard.call('select_duty',args,true);
 });
 
-test('a different threat can wake a targeted guard without diverting the pursuit',{timeout:5000},async t=>{
+test('an intervening monster receives the first bolt and helper alert while the original guard order and queue stay intact',async t=>{
+  const {w,join,run}=await manualValley(t);
+  const {a,call}=await join('Maple');
+  a.x=0;
+  const target=Object.assign(monster(w),{x:410,dir:-1});
+  const blocker=Object.assign(monster(w),{x:90,dir:-1});
+  w.actors.push(target,blocker);
+  const next={duty:'auto'};
+  const selected=await call('select_duty',{duty:'guard',monsterId:target.id,next,wait:false});
+  run(1);
+  assert.equal(w.arrows[0].id,blocker.id);
+  const status=await call('get_resources');
+  assert.equal(status.assignment.monsterId,target.id);
+  assert.equal(status.assignment.x,Math.round(target.x));
+  assert.equal(status.alerts.find(e=>e.monsterId===blocker.id).helper,a.kind);
+  assert.equal(status.alerts.find(e=>e.monsterId===target.id).helper,undefined);
+  while(!blocker.dead&&w.tick<150)run(1);
+  assert.ok(blocker.dead&&!target.dead);
+  const midway=await call('get_resources');
+  assert.equal(midway.orderId,selected.orderId);
+  assert.equal(midway.assignment.monsterId,target.id);
+  assert.deepEqual(midway.queued,next);
+  assert.equal(a.completedCycles.guard,undefined);
+  while(!target.dead&&w.tick<300)run(1);
+  assert.ok(target.dead);
+  const result=await call('select_duty',{continueOrder:selected.orderId});
+  assert.equal(result.monsterId,target.id);
+  assert.equal(result.targetOutcome,'killed');
+  assert.equal(result.villager.monstersSlain,2);
+  assert.equal(result.villager.completedCycles.guard,1);
+  assert.equal(result.assignment.id,'auto');
+  assert.ok(result.nextOrderId);
+});
+
+test('a threat behind a targeted guard can wake the wait without diverting the pursuit',{timeout:5000},async t=>{
   const {w,join,run}=await manualValley(t);
   const {a,call}=await join('Brook');
   a.x=0;

@@ -545,6 +545,42 @@ test('targeted guard estimates include a prior delivery and survive a reload at 
   }
 });
 
+test('a pursuit plans for each monster on the path and takes the nearest first, even in the air',()=>{
+  for(const side of [-1,1]){
+    const {w,a}=village();
+    a.x=0;
+    const target=Object.assign(monster(w),{x:side*405});
+    const middle=Object.assign(monster(w),{x:side*210});
+    const front=Object.assign(monster(w,'Nightwing'),{x:side*100,life:5});
+    w.actors.push(target);
+    assert.ok(sim.selectDuty(w,a,'guard',undefined,{monsterId:target.id}));
+    const order=a.order,estimate=()=>duties(w,a,'guard')[0].estimatedSeconds;
+    const direct=estimate();
+    const behind=Object.assign(monster(w),{x:-side*40});
+    w.actors.push(behind);
+    assert.equal(estimate(),direct);
+    w.actors.pop();
+    w.actors.push(middle);
+    const one=estimate();
+    w.actors.push(front);
+    const two=estimate();
+    assert.ok(direct<one&&one<two);
+    sim.tick(w);
+    assert.equal(w.arrows[0].id,front.id);
+    assert.equal(a.x,0);
+    const orderOfKills=[];
+    for(let i=0;i<400&&a.order;i++){
+      assert.equal(a.order,order);
+      sim.tick(w);
+      for(const b of [front,middle,target])if(b.dead&&b.hurt===w.tick)orderOfKills.push(b.id);
+    }
+    assert.deepEqual(orderOfKills,[front.id,middle.id,target.id]);
+    assert.equal(order.targetOutcome,'killed');
+    assert.equal(a.completedCycles.guard,1);
+    assert.ok(w.tick*sim.step<=two);
+  }
+});
+
 test('switching targets ignores hits on the old monster and shares only pursuit credit',()=>{
   const {w,a}=village(),peer=sim.joinVillage(w,'Pine');
   const first=monster(w),second=monster(w);
