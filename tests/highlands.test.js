@@ -577,6 +577,34 @@ test('clouds, solar position and blades change between ticks and the sky lock ho
   assert.ok(sample(1.05).angle<next.angle);
 });
 
+test('Fit scales a single moving cloud strip and reuses the color fades through snowfall',()=>{
+  const w=Glenmoss.create(11);
+  Object.assign(w,{timeLock:{seconds:16*3600},tick:35,weather:'Snow',windDir:1,
+    previousWeather:{weather:'Clear',windDir:1},changed:0});
+  function frame(t){
+    const screen=canvas();
+    screen.width=Glenmoss.valleyWidth;screen.height=722;
+    paint.render(screen,w,t,0);
+    const bands=screen.layers.filter(l=>l.args.length===4&&cloudLayers(l.image).length);
+    assert.equal(bands.length,1);
+    assert.ok(bands[0].smooth);
+    const [sky,snow]=screen.layers.filter(l=>l.image.width===1);
+    return {strip:bands[0].image,sky:sky.image,snow};
+  }
+  const a=frame(3.5),cloud=cloudLayers(a.strip).at(-1),fills=a.sky.getContext().fills;
+  const b=frame(3.516),moved=cloudLayers(b.strip).at(-1);
+  assert.equal(a.strip,b.strip);
+  assert.equal(cloud.image,moved.image);
+  assert.ok(moved.left>cloud.left&&moved.left-cloud.left<1);
+  assert.equal(a.snow.image,b.snow.image);
+  assert.ok(b.snow.alpha>a.snow.alpha);
+  assert.equal(b.sky.getContext().fills,fills);
+  w.timeLock.seconds=18*3600;
+  const later=frame(4);
+  assert.equal(a.sky,later.sky);
+  assert.equal(later.sky.getContext().fills,fills+1);
+});
+
 test('windmill sails turn anticlockwise through zero at each speed',()=>{
   for(const [weather,grain,speed] of [['Clear',0,.18],['Clear',1,.32],['Wind',0,.52],['Storm',0,.77]]){
     const w=Glenmoss.create(13);

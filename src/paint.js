@@ -90,6 +90,13 @@ const Paint=(()=>{
       return paper;
     };
   }
+  // Every column of a sky or weather fade is identical. Stretch one cached
+  // column across the view and replace it only when the colors change.
+  const fades={};
+  function wash(name,w,h,colors,y=0){
+    const column=fades[name]??=latest(1,512,stops=>grad(0,512,stops.split('|'),0,1));
+    ctx.drawImage(column(colors.join('|')),0,R(y),Math.ceil(w),R(h));
+  }
   // Each sprite keeps its silhouette. Paint it once from each side using
   // the same seed, then update just the blend when the light changes.
   const sunlight={};
@@ -173,7 +180,7 @@ const Paint=(()=>{
   function overcast(t,W,H,cam,amount){
     ctx.save();
     ctx.globalAlpha=amount;
-    grad(0,H*.63,['#131d38','#3f4d6a','#89909e','#96a3b600'],0,W);
+    wash('overcast',W,H*.63,['#131d38','#3f4d6a','#89909e','#96a3b600']);
     for(let j=0;j<2;j++){
       const shift=t*(9+7*j)+cam*.22;
       ctx.globalAlpha=amount*(j?1:.69);
@@ -222,7 +229,7 @@ const Paint=(()=>{
   }
   function sky(w,t,cam,W,H,Y,daylight,dusk,h,air,season){
     const day=landscape[season].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
-    grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
+    wash('sky',W,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)));
     if(daylight<.88){
       seed=8417;
       for(let i=0;i<225;i++){
@@ -257,14 +264,14 @@ const Paint=(()=>{
     // Snow mutes the distant hills and sky together. Keep the village clear.
     if(air.snow&&daylight){
       ctx.globalAlpha=daylight*air.snow;
-      grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
+      wash('snow',W,H*.68,['#162b50b0','#35578795','#49638a46']);
       ctx.globalAlpha=1;
     }
     const offset=R((W/2-cam*.42)*scale)/scale;
     ctx.save();ctx.translate(offset,Y);woodland(season,R(sunMix*16)/16);lake(t,-offset,W-offset,season);ctx.restore();
     if(daylight<1){
       ctx.globalAlpha=(1-daylight)*.81;
-      grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
+      wash('night',W,H*.76,['#060c2400','#07103322','#081336e8','#07132b']);
       ctx.globalAlpha=1;
     }
     if(dusk>0)rect(0,0,W,H,'#fa7764'+R(dusk*63).toString(16).padStart(2,'0'));
@@ -2334,12 +2341,12 @@ const Paint=(()=>{
     if(weather==='Mist')alpha*=1-.8*ease(Math.min(h-4.5,12.5-h));
     if(weather!=='Snow'){
       ctx.globalAlpha=alpha*(1-light);
-      if(light<1)grad(0,Y,['#050b2466','#101c3933','#10213b00'],0,W);
+      if(light<1)wash('rainNight',W,Y,['#050b2466','#101c3933','#10213b00']);
       ctx.globalAlpha=alpha*light;
-      if(light)grad(0,Y,['#2029516a','#49658c66','#acc7dd33','#aac5ff00'],0,W);
+      if(light)wash('rainDay',W,Y,['#2029516a','#49658c66','#acc7dd33','#aac5ff00']);
     }
     ctx.globalAlpha=alpha;
-    if(severe)grad(0,Y,['#16213b66','#24304762','#36425935'],0,W);
+    if(severe)wash('storm',W,Y,['#16213b66','#24304762','#36425935']);
     if(weather==='Mist'){
       fogBanks(t,W,Y,dir,light,alpha);
       ctx.globalAlpha=1;
@@ -2439,8 +2446,8 @@ const Paint=(()=>{
     ctx.save();ctx.scale(.5,.5);ctx.imageSmoothingEnabled=true;
     const surface=Math.max(2,2*R(Y/2));
     rect(0,0,W+1,H+1,'#fff');
-    grad(0,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0'],0,width*2);
-    grad(surface,Math.max(2,height*2-surface),['#464f8cf0','#575f99ab','#656fa088'],0,width*2);
+    wash('surface',width*2,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0']);
+    wash('underground',width*2,Math.max(2,height*2-surface),['#464f8cf0','#575f99ab','#656fa088'],surface);
     ctx.translate(R(-left),Y);
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;

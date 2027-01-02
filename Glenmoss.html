@@ -658,7 +658,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="help"><span>Drag to explore</span><span>Scroll to zoom</span><span>V for the whole valley · B for the mine</span><span>Select a creature or villager to follow</span></div>
     <button class="option" id="hideUI" data-icon="eyeOff">Hide UI <kbd>H</kbd></button>
     <button class="option" id="pop" data-icon="pop">Open in a small window</button>
-    <footer id="version">Glenmoss v1.90.0</footer>
+    <footer id="version">Glenmoss v1.90.1</footer>
   </section>
   <section class="panel surface" id="diary" hidden>
     <div class="heading"><h2>Journal</h2><button data-close aria-label="Close journal" data-icon="close"></button></div>
@@ -7355,9 +7355,24 @@ function drawClouds(nextSeed){
     return banks;
   }
 
-  return function clouds(ctx,weather,air,cam,travel,W,H,light,dusk){
+  // At Fit and during high-resolution pans, draw the moving clouds at
+  // their native size and enlarge the combined strip just once.
+  const bottom=Math.max(...[...sunlit,...high,...banks].map(c=>c.y+c.h));
+  let strip;
+  return function clouds(scene,weather,air,cam,travel,W,H,light,dusk){
     const previous=skyFor(air.old.weather),current=skyFor(weather);
-    const scale=H/308,period=1104;
+    let ctx=scene,scale=H/308;
+    if(scale>1||scene.getTransform().a>1){
+      if(!strip||strip.width<W){
+        strip=document.createElement('canvas');
+        strip.width=Math.max(Glenmoss.valleyWidth,Math.ceil(W));
+        strip.height=bottom;
+      }
+      ctx=strip.getContext('2d');
+      ctx.clearRect(0,0,strip.width,bottom);
+      scale=1;
+    }
+    const period=1104;
     const storm=air.wet*.48+air.severe*.3;
     const tint=[(1-light)*(1-dusk)*.73,light*(1-.88*dusk)*(1-storm),dusk*(1-storm),storm*(.3+.7*light)];
     function drift(field,weight){
@@ -7382,6 +7397,7 @@ function drawClouds(nextSeed){
       drift(current,air.mix);
     }
     ctx.globalAlpha=1;
+    if(ctx!==scene)scene.drawImage(strip,0,0,strip.width,bottom*H/308);
   };
 }
 
@@ -7571,6 +7587,13 @@ const Paint=(()=>{
       return paper;
     };
   }
+  // Every column of a sky or weather fade is identical. Stretch one cached
+  // column across the view and replace it only when the colors change.
+  const fades={};
+  function wash(name,w,h,colors,y=0){
+    const column=fades[name]??=latest(1,512,stops=>grad(0,512,stops.split('|'),0,1));
+    ctx.drawImage(column(colors.join('|')),0,R(y),Math.ceil(w),R(h));
+  }
   // Each sprite keeps its silhouette. Paint it once from each side using
   // the same seed, then update just the blend when the light changes.
   const sunlight={};
@@ -7654,7 +7677,7 @@ const Paint=(()=>{
   function overcast(t,W,H,cam,amount){
     ctx.save();
     ctx.globalAlpha=amount;
-    grad(0,H*.63,['#131d38','#3f4d6a','#89909e','#96a3b600'],0,W);
+    wash('overcast',W,H*.63,['#131d38','#3f4d6a','#89909e','#96a3b600']);
     for(let j=0;j<2;j++){
       const shift=t*(9+7*j)+cam*.22;
       ctx.globalAlpha=amount*(j?1:.69);
@@ -7703,7 +7726,7 @@ const Paint=(()=>{
   }
   function sky(w,t,cam,W,H,Y,daylight,dusk,h,air,season){
     const day=landscape[season].day,night=['#03071b','#0b1340','#1b285f','#524776'],eve=['#524b9e','#cf78a7','#ffa879','#ffe391'];
-    grad(0,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)),0,W);
+    wash('sky',W,H*.65,day.map((c,i)=>mix(mix(night[i],c,daylight),eve[i],dusk)));
     if(daylight<.88){
       seed=8417;
       for(let i=0;i<225;i++){
@@ -7738,14 +7761,14 @@ const Paint=(()=>{
     // Snow mutes the distant hills and sky together. Keep the village clear.
     if(air.snow&&daylight){
       ctx.globalAlpha=daylight*air.snow;
-      grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
+      wash('snow',W,H*.68,['#162b50b0','#35578795','#49638a46']);
       ctx.globalAlpha=1;
     }
     const offset=R((W/2-cam*.42)*scale)/scale;
     ctx.save();ctx.translate(offset,Y);woodland(season,R(sunMix*16)/16);lake(t,-offset,W-offset,season);ctx.restore();
     if(daylight<1){
       ctx.globalAlpha=(1-daylight)*.81;
-      grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
+      wash('night',W,H*.76,['#060c2400','#07103322','#081336e8','#07132b']);
       ctx.globalAlpha=1;
     }
     if(dusk>0)rect(0,0,W,H,'#fa7764'+R(dusk*63).toString(16).padStart(2,'0'));
@@ -9815,12 +9838,12 @@ const Paint=(()=>{
     if(weather==='Mist')alpha*=1-.8*ease(Math.min(h-4.5,12.5-h));
     if(weather!=='Snow'){
       ctx.globalAlpha=alpha*(1-light);
-      if(light<1)grad(0,Y,['#050b2466','#101c3933','#10213b00'],0,W);
+      if(light<1)wash('rainNight',W,Y,['#050b2466','#101c3933','#10213b00']);
       ctx.globalAlpha=alpha*light;
-      if(light)grad(0,Y,['#2029516a','#49658c66','#acc7dd33','#aac5ff00'],0,W);
+      if(light)wash('rainDay',W,Y,['#2029516a','#49658c66','#acc7dd33','#aac5ff00']);
     }
     ctx.globalAlpha=alpha;
-    if(severe)grad(0,Y,['#16213b66','#24304762','#36425935'],0,W);
+    if(severe)wash('storm',W,Y,['#16213b66','#24304762','#36425935']);
     if(weather==='Mist'){
       fogBanks(t,W,Y,dir,light,alpha);
       ctx.globalAlpha=1;
@@ -9920,8 +9943,8 @@ const Paint=(()=>{
     ctx.save();ctx.scale(.5,.5);ctx.imageSmoothingEnabled=true;
     const surface=Math.max(2,2*R(Y/2));
     rect(0,0,W+1,H+1,'#fff');
-    grad(0,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0'],0,width*2);
-    grad(surface,Math.max(2,height*2-surface),['#464f8cf0','#575f99ab','#656fa088'],0,width*2);
+    wash('surface',width*2,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0']);
+    wash('underground',width*2,Math.max(2,height*2-surface),['#464f8cf0','#575f99ab','#656fa088'],surface);
     ctx.translate(R(-left),Y);
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;

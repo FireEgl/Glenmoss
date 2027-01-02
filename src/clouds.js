@@ -169,9 +169,24 @@ function drawClouds(nextSeed){
     return banks;
   }
 
-  return function clouds(ctx,weather,air,cam,travel,W,H,light,dusk){
+  // At Fit and during high-resolution pans, draw the moving clouds at
+  // their native size and enlarge the combined strip just once.
+  const bottom=Math.max(...[...sunlit,...high,...banks].map(c=>c.y+c.h));
+  let strip;
+  return function clouds(scene,weather,air,cam,travel,W,H,light,dusk){
     const previous=skyFor(air.old.weather),current=skyFor(weather);
-    const scale=H/308,period=1104;
+    let ctx=scene,scale=H/308;
+    if(scale>1||scene.getTransform().a>1){
+      if(!strip||strip.width<W){
+        strip=document.createElement('canvas');
+        strip.width=Math.max(Glenmoss.valleyWidth,Math.ceil(W));
+        strip.height=bottom;
+      }
+      ctx=strip.getContext('2d');
+      ctx.clearRect(0,0,strip.width,bottom);
+      scale=1;
+    }
+    const period=1104;
     const storm=air.wet*.48+air.severe*.3;
     const tint=[(1-light)*(1-dusk)*.73,light*(1-.88*dusk)*(1-storm),dusk*(1-storm),storm*(.3+.7*light)];
     function drift(field,weight){
@@ -196,5 +211,6 @@ function drawClouds(nextSeed){
       drift(current,air.mix);
     }
     ctx.globalAlpha=1;
+    if(ctx!==scene)scene.drawImage(strip,0,0,strip.width,bottom*H/308);
   };
 }
