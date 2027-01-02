@@ -432,7 +432,7 @@ Residents finish their trip to supper before starting a lantern round.
 
 **Watching the sky.** Clear skies bring billowing sunlit clouds. In windy weather, high wisps drift over the hills. Low banks roll in with mist, rain, snow and storms. The clouds change color at dusk and by moonlight, and fade between shapes over the same seven simulation seconds as the weather.
 
-The sun casts a soft golden glow. Look for blue-grey seas and bright crater rims on the silver full moon. Both take on warmer colors as they approach the hills.
+The sun casts a soft golden glow. It lights the left slopes in the morning and the right slopes in the afternoon. Cloud cover softens the highlights. Look for blue-grey seas and bright crater rims on the silver full moon. Both take on warmer colors as they approach the hills.
 
 Raindrops and snowflakes follow the wind over the landscape as you pan. Pause and drag the view to see them suspended over the same trees and rooftops. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
 
@@ -484,7 +484,7 @@ The front door swings open as a resident or visitor fades through the doorway an
 
 At dawn, residents take turns being the first one out. When everyone is ready together, they leave about **1.1–1.8 seconds apart** at 1×, even when they share a cottage. Hover over a cottage to see who's getting ready. Emergencies take priority, and MCP visitors follow their own orders.
 
-At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky, leaving a clear view of the village through the falling flakes. Turning off **Lightning and firework flashes** removes the full-screen flash. The bolt and the small glow where it strikes stay visible. Thunder and storm damage are unchanged.
+At dusk, lit windows and porch lanterns cast warm light on the ground around safe cottages. Marsh wisps cast a moving turquoise glow over trees and grass. Villagers carry flickering torches outside at night, putting them away to fight fires. Miners use their helmet lamps. The glow fades at dawn. Translucent raindrops and thin morning mist keep the villagers visible. Snow clouds shade the sky and distant peaks, leaving a clear view of the village through the falling flakes. Turning off **Lightning and firework flashes** removes the full-screen flash. The bolt and the small glow where it strikes stay visible. Thunder and storm damage are unchanged.
 
 Wild animals can wander out of either end of the valley or run off the map to escape danger. You can watch the whole trip in the full-valley view. Hens and sheep stay local, and trout stay in the stream. Once an animal is fully offscreen, it leaves the simulation without dropping meat or counting as a death. New arrivals, including juveniles, can fill vacancies.
 

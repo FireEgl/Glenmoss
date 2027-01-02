@@ -1,4 +1,4 @@
-/* Static Highland hills. The painter pans the three layers independently.
+/* Highland hills. The painter pans the three layers independently.
    All distances here are in world pixels, relative to the waterline. */
 function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,rand,int,one}){
   const {floor:F,round:R,sin:S,cos:C}=Math,{clamp,ground}=Glenmoss;
@@ -12,11 +12,11 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
     const a=x-F(x),b=y-F(y);
     return (grit(x,y)*(1-a)+grit(x+1,y)*a)*(1-b)+(grit(x,y+1)*(1-a)+grit(x+1,y+1)*a)*b;
   }
-  function horizon(){
+  function horizon(side){
     const level=x=>R(124+17*(.42*S(x*.029+124)+.63*noise(x/73,124)+.27*noise(x/24,124)+
       .64*(.09*noise(x/8,124)+.045*noise(x/3,124))));
     for(let x=-770;x<770;x++){
-      const h=level(x),slope=level(x-6)-level(x+6);
+      const h=level(x),slope=(level(x-6)-level(x+6))*(side?-1:1);
       const span=R(23+3*S(x/22)+4*S(x/6)+1.4*noise(x/3,25));
       const sun=clamp((5-slope)/12,.14,1);
       rect(x,-h,1,h+26,'#859db4');
@@ -37,10 +37,11 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
   const heather=['#62647a','#7b7480','#978284','#b18b78','#cca071','#e4ba7b'];
   const frost=['#586b85','#768ca2','#a2b5c6','#c7d7df','#ebede2','#fff9e9'];
 
-  // Work out the visible strata once. Store runs of equal shade so later
-  // seasons can recolor the grass without resampling the terrain.
+  // Trace each face once. A run holds its morning and afternoon shades
+  // so changing the light never moves a ridge, a snow line or a rock.
   let strata;
   function traceCrags(){
+    const band=(light,moss,glint)=>(moss?0:6)+Math.min(5,F(Math.max(0,light))+glint);
     const runs=[];
     const visible=new Uint8Array(1540).fill(45);
     for(let i=ridges.length-1;i>=0;i--){
@@ -59,45 +60,41 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
         visible[slot]=top;
         const pitch=(flank(x+6)-flank(x-6))/9;
         const cap=9+5*noise(col*.058,2)+3*noise(col*.19,5)+7*clamp(-pitch,0,.8);
-        let start=top,shade;
+        let start=top,morning,afternoon;
         for(let h=top;h>base;h--){
           const depth=height-h,below=top-h;
           const chip=grit(col,h),fault=2.5*noise(x/13,h/6)+noise(x/4,h/3)+chip*.53;
           const u=x-depth*.15+fault*.73;
           const fold=noise(u/12,crag+depth*.032)+.57*noise(u/4,crag+depth*.075);
           const shale=.55*noise(u*.38,h*.063)+.16*chip;
-          const lit=x-depth*(.17+.26*S(i*12+depth*.029))+5*fold+shale*2<=0;
+          const facing=x-depth*(.17+.26*S(i*12+depth*.029))+5*fold+shale*2<=0?1:-1;
           const shelf=below+fault+3*noise(x*.072,h*.18+crag);
           const moss=shelf<cap||shelf>22+fold*8+3*shale||
             shelf>13&&shelf<18&&noise(col/15,7)>.02;
-          let band;
-          if(moss){
-            const light=1.4+lit*.93+.75*fold+pitch*.53+1.97*clamp(1-below/14,0,1)+shale*.58-.018*below;
-            band=F(clamp(light,0,5));
-          }else{
-            const light=lit*1.77+fold*1.38+shale+.65*pitch+1.15;
-            const glint=(shelf+75)%9<1.6?1:0;
-            band=6+Math.min(5,F(Math.max(0,light))+glint);
-          }
-          if(h<top&&band!==shade){
-            runs.push(col,-start,start-h,shade);
+          const ambient=moss?1.865+.75*fold+1.97*clamp(1-below/14,0,1)+shale*.58-.018*below:
+            2.035+fold*1.38+shale;
+          const sun=moss ? .465*facing+.53*pitch : .885*facing+.65*pitch;
+          const glint=!moss&&(shelf+75)%9<1.6?1:0;
+          const am=band(ambient+sun,moss,glint),pm=band(ambient-sun,moss,glint);
+          if(h<top&&(am!==morning||pm!==afternoon)){
+            runs.push(col,-start,start-h,morning,afternoon);
             start=h;
           }
-          shade=band;
+          morning=am;afternoon=pm;
         }
-        runs.push(col,-start,start-base,shade);
+        runs.push(col,-start,start-base,morning,afternoon);
       }
     }
     return Int16Array.from(runs);
   }
-  function hills(season){
-    horizon();
+  function hills(season,side){
+    horizon(side);
     const turf=season==='Winter'?frost:season==='Autumn'?heather:grass;
     const palette=turf.concat(rock);
     strata??=traceCrags();
     rect(-770,-45,1540,55,turf[0]);
-    for(let i=0;i<strata.length;i+=4)
-      rect(strata[i],strata[i+1],1,strata[i+2],palette[strata[i+3]]);
+    for(let i=0;i<strata.length;i+=5)
+      rect(strata[i],strata[i+1],1,strata[i+2],palette[strata[i+3+side]]);
     grad(-164,115,['#aeb9c000','#a0b8c227','#94abbfbe']);
     grad(-145,115,['#ffd59c00','#f5d5b724','#f6e6c880','#e9e7cd']);
   }

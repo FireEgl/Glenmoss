@@ -203,20 +203,48 @@ test('Highland hills, woods and riverside trees pan at different speeds and reus
     assert.equal(layer.image.getContext().fills,counts[i]);
     assert.equal(layer.smooth,false);
   }
+  const morning=hill=>hill.layers.at(-2).image;
+  const springHills=morning(spring[0].image);
   const season=month=>{
     Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
-    return backdrop(0).map(l=>l.image);
+    return backdrop(0).map((l,i)=>i?l.image:morning(l.image));
   };
   const summer=season(5),autumn=season(8),winter=season(11),again=season(2);
-  assert.equal(summer[0],spring[0].image);
-  assert.ok(spring[0].image.colors.has('#a5b863'));
+  assert.equal(summer[0],springHills);
+  assert.ok(springHills.colors.has('#a5b863'));
   assert.ok(autumn[0].colors.has('#cca071'));
   assert.ok(winter[0].colors.has('#ebede2'));
   for(let i=0;i<3;i++){
-    assert.equal(again[i],spring[i].image);
+    assert.equal(again[i],i?spring[i].image:springHills);
     assert.notDeepEqual([...summer[i].colors],[...autumn[i].colors]);
     assert.notDeepEqual([...autumn[i].colors],[...winter[i].colors]);
   }
+});
+
+test('winter ridges follow the sun, soften under cloud and reuse the blend at a fixed hour',()=>{
+  const w=Glenmoss.create(234);
+  Glenmoss.setSeasonMode(w,'north',new Date(2026,11,15));
+  w.weather='Clear';
+  function hills(hour,t=0){
+    w.timeLock={seconds:hour*3600};
+    return render(w,t).layers.find(l=>l.args[1]===-180).image.layers;
+  }
+  const layers=hills(8.5),morning=layers.at(-1).alpha,count=layers.length;
+  assert.equal(hills(8.5,1).length,count);
+  assert.equal(hills(12.25).at(-1).alpha,.5);
+  const afternoon=hills(16).at(-1).alpha;
+  assert.ok(morning<.2&&afternoon>.8);
+  assert.equal(morning+afternoon,1);
+  assert.equal(hills(23).at(-1).alpha,.5);
+  w.previousWeather={weather:'Clear',windDir:1};w.changed=0;
+  for(const weather of ['Snow','Rain','Storm','Mist']){
+    w.weather=weather;
+    assert.equal(hills(16).at(-1).alpha,afternoon);
+    const halfway=hills(16,3.5).at(-1).alpha,cloudy=hills(16,7).at(-1).alpha;
+    assert.ok(afternoon>halfway&&halfway>cloudy&&cloudy>=.5&&cloudy<.7);
+  }
+  // Only count the winter draws. The same canvas also held earlier seasons.
+  assert.equal(new Set(layers.slice(count-2).map(l=>l.image)).size,2);
 });
 
 test('Twin falls animate both streams over cached rock and pan with the wooded bank',()=>{

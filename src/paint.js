@@ -75,17 +75,17 @@ const Paint=(()=>{
     if(!cache[key]){const save=seed; cache[key]=buffer(w,h,fn);seed=save}
     return cache[key];
   }
-  // Keep one reusable canvas rather than a separate one for every snow depth.
+  // Reuse one canvas as snow depth or mountain light changes.
   function latest(w,h,draw){
-    let paper,previous;
-    return value=>{
-      if(!paper||value!==previous){
+    let paper,previous,previousSeason;
+    return (value,season)=>{
+      if(!paper||value!==previous||season!==previousSeason){
         paper??=buffer(w,h,()=>{});
         const scene=ctx;
         ctx=paper.getContext('2d');ctx.clearRect(0,0,w,h);ctx.save();
-        draw(value);
+        draw(value,season);
         ctx.restore();ctx=scene;
-        previous=value;
+        previous=value;previousSeason=season;
       }
       return paper;
     };
@@ -228,15 +228,19 @@ const Paint=(()=>{
     if(air.severe)overcast(-drift,W,H,cam,air.severe*(.46+.54*daylight));
     clouds(ctx,w.weather,air,cam,drift/.32,W,H,daylight,dusk);
     ctx.restore();
-    // Snow clouds shade the sky only. Leave the village and its lamps clear.
+    // Use the sun's path, independent of camera panning. Cloud cover
+    // softens the difference between the two faces of each ridge.
+    const mist=(air.old.weather==='Mist')*(1-air.mix)+(w.weather==='Mist')*air.mix;
+    const direct=moon?0:C(PI*p)*ease(Math.min(p,1-p)*15)*(1-.88*air.wet-.62*mist);
+    const scale=transform.a;
+    ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);
+    ctx.scale(1,clamp(H/325,.66,1.46));hills(season,direct);ctx.restore();
+    // Snow mutes the distant hills and sky together. Keep the village clear.
     if(air.snow&&daylight){
       ctx.globalAlpha=daylight*air.snow;
       grad(0,H*.68,['#162b50b0','#35578795','#49638a46'],0,W);
       ctx.globalAlpha=1;
     }
-    const scale=transform.a;
-    ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);
-    ctx.scale(1,clamp(H/325,.66,1.46));hills(season);ctx.restore();
     const offset=R((W/2-cam*.42)*scale)/scale;
     ctx.save();ctx.translate(offset,Y);woodland(season);lake(t,-offset,W-offset,season);ctx.restore();
     if(daylight<1){
@@ -532,17 +536,28 @@ const Paint=(()=>{
   // A fixed seed keeps the trees in place when their foliage changes.
   function scenery(key,above,below,start,draw){
     const half=Glenmoss.valleyWidth/2+8;
-    return season=>{
-      const image=get(key+season,half*2,above+below,()=>{
+    function layer(season,side=0){
+      return get(key+season+side,half*2,above+below,()=>{
         seed=start;ctx.translate(half,above);
-        draw(season);
+        draw(season,side);
       });
+    }
+    // Blend only when the change reaches a visible shade. Keep the haze
+    // above the ridgeline at its original opacity in both directions.
+    const blend=latest(half*2,above+below,(shade,season)=>{
+      blit(layer(season,0),0,0);
+      ctx.globalCompositeOperation='source-atop';
+      ctx.globalAlpha=shade/128;
+      blit(layer(season,1),0,0);
+    });
+    return (season,direct)=>{
+      const image=direct==null?layer(season):blend(R((1-direct)*64),season);
       blit(image,-half,-above);
     };
   }
   const highlands=drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,rand,int,one});
   const hillLayer=scenery('hills',180,28,4392,highlands.hills);
-  const hills=season=>hillLayer(season==='Summer'?'Spring':season);
+  const hills=(season,direct)=>hillLayer(season==='Summer'?'Spring':season,direct);
   const woodland=scenery('woodland',143,12,1571,highlands.woodland);
   const copse=scenery('copse',128,32,12259,highlands.copse);
 
