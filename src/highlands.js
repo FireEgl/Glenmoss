@@ -12,17 +12,17 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
     const a=x-F(x),b=y-F(y);
     return (grit(x,y)*(1-a)+grit(x+1,y)*a)*(1-b)+(grit(x,y+1)*(1-a)+grit(x+1,y+1)*a)*b;
   }
-  function horizon(side){
+  function horizon(sun){
     const level=x=>R(124+17*(.42*S(x*.029+124)+.63*noise(x/73,124)+.27*noise(x/24,124)+
       .64*(.09*noise(x/8,124)+.045*noise(x/3,124))));
     for(let x=-770;x<770;x++){
-      const h=level(x),slope=(level(x-6)-level(x+6))*(side?-1:1);
+      const h=level(x),slope=(level(x+6)-level(x-6))*sun;
       const span=R(23+3*S(x/22)+4*S(x/6)+1.4*noise(x/3,25));
-      const sun=clamp((5-slope)/12,.14,1);
+      const light=clamp((5-slope)/12,.14,1);
       rect(x,-h,1,h+26,'#859db4');
       rect(x,-h,1,span,'#91a9b9');
-      rect(x,-h,1,Math.max(1,R(span*sun+noise(x*.08,3)*3)),'#9fb5be');
-      if(slope<-3)rect(x,-h,1,R(span*.28*sun)+int(0,2),'#c6ccbe');
+      rect(x,-h,1,Math.max(1,R(span*light+noise(x*.08,3)*3)),'#9fb5be');
+      if(slope<-3)rect(x,-h,1,R(span*.28*light)+int(0,2),'#c6ccbe');
     }
   }
 
@@ -87,14 +87,14 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
     }
     return Int16Array.from(runs);
   }
-  function hills(season,side){
-    horizon(side);
+  function hills(season,sun){
+    horizon(sun);
     const turf=season==='Winter'?frost:season==='Autumn'?heather:grass;
-    const palette=turf.concat(rock);
+    const palette=turf.concat(rock),shade=sun<0?3:4;
     strata??=traceCrags();
     rect(-770,-45,1540,55,turf[0]);
     for(let i=0;i<strata.length;i+=5)
-      rect(strata[i],strata[i+1],1,strata[i+2],palette[strata[i+3+side]]);
+      rect(strata[i],strata[i+1],1,strata[i+2],palette[strata[i+shade]]);
     grad(-164,115,['#aeb9c000','#a0b8c227','#94abbfbe']);
     grad(-145,115,['#ffd59c00','#f5d5b724','#f6e6c880','#e9e7cd']);
   }
@@ -113,12 +113,12 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
       ['#364e42','#476b49','#698748','#92a944','#b1c151','#dbd268'];
     return {fir:fade(fir),leaves:[sunlit,shade,birch].map(fade),grass:fade(turf)};
   }
-  function thicket(x,y,r,p){
+  function thicket(x,y,r,p,sun){
     // Small broken pixels outside each clump, with clustered upper highlights.
     oval(x,y,r,r*.56,p[0]);
     for(let j=0;j<6;j++){
       const u=R(x+r*(j%3-1)*.55+int(-1,1)),v=R(y+(j<3?.1:-.22)*r+int(-1,1));
-      const w=r*(.35+.28*rand()),t=j<3?1:j===5?2:3;
+      const w=r*(.35+.28*rand()),t=j<3?1:j===4-sun?2:3;
       oval(u,v,w,w*.75,p[t-1]);
       oval(u-1,v-1,w*.89,w*.54,p[t]);
       const crown=v-w*.51;
@@ -130,7 +130,7 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
       }
     }
   }
-  function broadleaf(x,y,h,p){
+  function broadleaf(x,y,h,p,sun){
     const r=R(h*(.27+rand()*.09));
     rect(x-1,y-h*.7,2,R(h*.7),p[0]);
     if(h>30){
@@ -138,12 +138,12 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
       line(x,y-h*.24,x-r*.78,y-h*.57,p[0],2);
       line(x,y-h*.31,x+r*.6,y-h*.62,p[0],2);
     }
-    thicket(x+int(-2,2),y-h*.53,r*1.19,p);
-    thicket(x+r*.57,y-h*.68,r*.89,p);
-    thicket(x-r*.75,y-h*.64,r*.95,p);
-    thicket(x+int(-3,2),y-h*.79,r,p);
+    thicket(x+int(-2,2),y-h*.53,r*1.19,p,sun);
+    thicket(x+r*.57,y-h*.68,r*.89,p,sun);
+    thicket(x-r*.75,y-h*.64,r*.95,p,sun);
+    thicket(x+int(-3,2),y-h*.79,r,p,sun);
   }
-  function firTree(x,y,h,p){
+  function firTree(x,y,h,p,sun){
     const tiers=R(h*.122)+2;
     rect(x,y-h,h<36?1:2,h,p[0]);
     const width=.135+rand()*.095;
@@ -154,26 +154,26 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
         for(let j=0;j<=r;j++){
           const v=R(start+j*.68+S(j*.73+i)*.81+rand()*.86);
           const len=R((1-j/(r+1))*h/tiers*1.06)+int(1,2);
-          const u=x+side*j,k=side===-1?1:0;
+          const u=x+side*j,k=side===sun?1:0;
           rect(u,v,1,len,p[0]);
           rect(u,v,1,R(len*.62),p[k+1]);
           if(rand()>.23)rect(u,v-1,1,int(1,3),p[k+2]);
-          if(k&&j%4===1)rect(u,v-2,2,1,p[4]);
+          if(j%4===1)rect(u,v-2,2,1,p[k?4:1]);
         }
       }
     }
   }
-  function copse(season){
+  function copse(season,sun){
     const {fir,leaves}=woodedPalette(season,0);
     for(const x of [-582,-531,-447,-386,-340,-308,-265,-191,-145,-105,-72,-43,83,147,193,228,271,305,366,394,444,483,539,578,625]){
       const s=ground(x);
       if(Math.abs(x)%3===1){
-        firTree(x,s+2,int(55,93),fir);firTree(x+int(7,22),s+3,int(30,68),fir);
-      }else broadleaf(x,s+3,int(38,70),one(leaves));
-      for(let i=0;i<4;i++)thicket(x+int(-25,25),s-int(6,20),int(8,17),one(leaves));
+        firTree(x,s+2,int(55,93),fir,sun);firTree(x+int(7,22),s+3,int(30,68),fir,sun);
+      }else broadleaf(x,s+3,int(38,70),one(leaves),sun);
+      for(let i=0;i<4;i++)thicket(x+int(-25,25),s-int(6,20),int(8,17),one(leaves),sun);
     }
   }
-  function woodland(season){
+  function woodland(season,sun){
     const snow=season==='Winter';
     for(let j=2;j>=1;j--){
       const {fir,leaves,grass}=woodedPalette(season,j+1);
@@ -184,16 +184,16 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
       }
       for(let x=-770;x<770;x+=int(2,7)){
         const h=int(7,23-j*3)+R(4*C(x*.07));
-        if(noise(x*.038,j*3)<.12)firTree(x,-hill(x)+3,h,fir);
-        else thicket(x,-hill(x),int(5,10),one(leaves));
+        if(noise(x*.038,j*3)<.12)firTree(x,-hill(x)+3,h,fir,sun);
+        else thicket(x,-hill(x),int(5,10),one(leaves),sun);
       }
       grad(-101+j*5,50,[snow?'#b3cdd100':'#d9c69b00',snow?'#a7c4d884':'#b5c4bdac']);
     }
-    banks(season);
+    banks(season,sun);
   }
 
   // Leave an opening in the ledge for the moving water and foam.
-  function banks(season){
+  function banks(season,sun){
     const snow=season==='Winter';
     const rock=snow?['#415573','#536b84','#6d8598','#91a6b1','#bed1d4','#e8f2e9']:
       ['#424c5c','#535963','#656966','#82806b','#a69b77','#cfc38c'];
@@ -222,9 +222,9 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
     for(let x=-770;x<770;x+=int(4,13)){
       if(x>1&&x<36)continue;
       const y=-bank(x);
-      if(rand()<.32)firTree(x,y+1,int(11,33),fir);
-      else if(rand()<.43)broadleaf(x,y+1,int(11,25),one(leaves));
-      thicket(x,y+int(0,3),int(3,8),one(leaves));
+      if(rand()<.32)firTree(x,y+1,int(11,33),fir,sun);
+      else if(rand()<.43)broadleaf(x,y+1,int(11,25),one(leaves),sun);
+      thicket(x,y+int(0,3),int(3,8),one(leaves),sun);
       for(let j=0;j<6;j++){
         let a=x+int(-3,3);
         const v=y+5,n=int(2,13);
@@ -238,7 +238,7 @@ function drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,ran
     for(const s of [-1,1])for(let n=0;n<3;n++){
       const x=18+s*(12+6*n),y=-49+int(-1,2);
       stone(x,y,5,4,[rock[0],rock[2],rock[4]]);
-      thicket(x,y-5,4,one(leaves));
+      thicket(x,y-5,4,one(leaves),sun);
     }
     grad(-50,35,['#75b6c000','#85bcc862','#7fc5cbdb']);
   }

@@ -75,20 +75,36 @@ const Paint=(()=>{
     if(!cache[key]){const save=seed; cache[key]=buffer(w,h,fn);seed=save}
     return cache[key];
   }
-  // Reuse one canvas as snow depth or mountain light changes.
+  // Reuse one canvas as snow depth or sunlight changes.
   function latest(w,h,draw){
-    let paper,previous,previousSeason;
-    return (value,season)=>{
-      if(!paper||value!==previous||season!==previousSeason){
+    let paper,previous;
+    return value=>{
+      if(!paper||value!==previous){
         paper??=buffer(w,h,()=>{});
         const scene=ctx;
         ctx=paper.getContext('2d');ctx.clearRect(0,0,w,h);ctx.save();
-        draw(value,season);
+        draw(value);
         ctx.restore();ctx=scene;
-        previous=value;previousSeason=season;
+        previous=value;
       }
       return paper;
     };
+  }
+  // Each sprite keeps its silhouette. Paint it once from each side using
+  // the same seed, then update just the blend when the light changes.
+  const sunlight={};
+  function inSun(key,w,h,sunMix,draw){
+    if(!sunlight[key]){
+      const morning=get(key+'L',w,h,()=>draw(-1));
+      const afternoon=get(key+'R',w,h,()=>draw(1));
+      sunlight[key]=latest(w,h,shade=>{
+        blit(morning,0,0);
+        ctx.globalCompositeOperation='source-atop';
+        ctx.globalAlpha=shade;
+        blit(afternoon,0,0);
+      });
+    }
+    return sunlight[key](sunMix);
   }
   function stamp(key,rows,colors,x=0,y=0){
     const image=cache[key]||get(key,Math.max(...rows.map(r=>r.length)),rows.length,()=>sprite(rows,colors));
@@ -232,9 +248,12 @@ const Paint=(()=>{
     // softens the difference between the two faces of each ridge.
     const mist=(air.old.weather==='Mist')*(1-air.mix)+(w.weather==='Mist')*air.mix;
     const direct=moon?0:C(PI*p)*ease(Math.min(p,1-p)*15)*(1-.88*air.wet-.62*mist);
+    // Coarser steps suffice for the low-contrast woods. Different step
+    // sizes keep the layers from refreshing together as the sun moves.
+    const sunMix=(1-direct)/2;
     const scale=transform.a;
     ctx.save();ctx.translate(R((W/2-cam*.22)*scale)/scale,Y);
-    ctx.scale(1,clamp(H/325,.66,1.46));hills(season,direct);ctx.restore();
+    ctx.scale(1,clamp(H/325,.66,1.46));hills(season,R(sunMix*128)/128);ctx.restore();
     // Snow mutes the distant hills and sky together. Keep the village clear.
     if(air.snow&&daylight){
       ctx.globalAlpha=daylight*air.snow;
@@ -242,13 +261,14 @@ const Paint=(()=>{
       ctx.globalAlpha=1;
     }
     const offset=R((W/2-cam*.42)*scale)/scale;
-    ctx.save();ctx.translate(offset,Y);woodland(season);lake(t,-offset,W-offset,season);ctx.restore();
+    ctx.save();ctx.translate(offset,Y);woodland(season,R(sunMix*16)/16);lake(t,-offset,W-offset,season);ctx.restore();
     if(daylight<1){
       ctx.globalAlpha=(1-daylight)*.81;
       grad(0,H*.76,['#060c2400','#07103322','#081336e8','#07132b'],0,W);
       ctx.globalAlpha=1;
     }
     if(dusk>0)rect(0,0,W,H,'#fa7764'+R(dusk*63).toString(16).padStart(2,'0'));
+    return sunMix;
   }
 
   // The same cool mountain light underlies each season. Keep the firs green
@@ -288,7 +308,7 @@ const Paint=(()=>{
     }
   };
   const ink='#2c1e30';
-  function spray(x,y,r,pal,tone=0){
+  function spray(x,y,r,pal,tone=0,sun=0){
     const p=n=>pal[clamp(n+tone,0,6)];
     oval(x,y,r*.91,r*.65,p(0));
     for(let i=0;i<14;i++){
@@ -297,19 +317,19 @@ const Paint=(()=>{
       if(i<7&&rand()<.5)for(let j=0;j<r*.34;j+=2)rect(u+S(j*.9),v+j*.86+r*.16,2,2,p(j%4?0:1));
     }
     for(let i=0;i<5;i++){
-      const s=r*(.92-i*.095),b=y+r*(.23-i*.15),l=x-i*r*.038;
+      const s=r*(.92-i*.095),b=y+r*(.23-i*.15),l=sun?x:x-i*r*.038;
       oval(l,b,s*.94,r*.25,p(i+1));
       for(let j=0;j<10;j++){
         const n=rand()-.5,u=l+s*n*1.92,v=b+r*(n*n*.52+rand()*.22-.1);
-        const d=int(1,Math.ceil(r*.18));
-        oval(u,v,d+1,d,p(i+1));rect(u-2,v-1,d,2,p(i+1));dot(u+d,v+d,p(i+1));
-        if(j%2)rect(u-1,v-1,2,1,p(i+2));
+        const d=int(1,Math.ceil(r*.18)),shade=i+1+R(sun*n*2);
+        oval(u,v,d+1,d,p(shade));rect(u-2,v-1,d,2,p(shade));dot(u+d,v+d,p(shade));
+        if(j%2)rect(u-1,v-1,2,1,p(shade+1));
       }
     }
     for(let j=0;j<r*1.65;j++){
       const dx=int(-r,r),dy=int(-R(r*.64),R(r*.55));
       if(dx*dx+dy*dy*1.5>r*r*.9)continue;
-      const q=R(2.5-dy/r*3.5-dx/r)+int(-1,1);
+      const q=R(2.5-dy/r*3.5+(sun||-1)*dx/r)+int(-1,1);
       rect(x+dx,y+dy,int(1,4),1,p(q));rect(x+dx-1,y+dy-1,2,1,p(q));
       dot(x+dx+3,y+dy-1,p(q+1));if(j%5===1)dot(x+dx+2,y+dy+1,p(q-2));
     }
@@ -318,27 +338,29 @@ const Paint=(()=>{
     line(x,y,u,v,c,d);line(x,y,u,v,'#905137',Math.max(1,d*.6));line(x,y,u,v,'#ce8340',1);
   }
   const {treeHeight}=Glenmoss;
-  function treeArt(tree,season){
+  function treeArt(tree,season,sunMix){
     const {x,type}=tree;
-    const id='tree'+x+season,colors=landscape[season];
-    if(cache[id])return cache[id];
+    // A pine needs just two palettes, needles and snow.
+    const pine=type==='Pine';
+    const id='tree'+x+(pine&&season!=='Winter'?'Evergreen':season);
+    if(sunlight[id])return sunlight[id](sunMix);
     // Fit the existing artwork to its crown. Leave a transparent border for
     // filtering and three pixels below the root, including at full size.
-    const h=treeHeight(tree),pine=type==='Pine';
+    const h=treeHeight(tree),colors=landscape[season];
     const radius=pine?28:Math.min(84,Math.ceil(h*.75)+5);
     const top=pine?h+6:Math.ceil(h*1.2)+4;
-    return get(id,radius*2,top+3,()=>{
+    return inSun(id,radius*2,top+3,sunMix,sun=>{
       seed=x*x+1;
       ctx.translate(radius,top);
       if(pine){
-        rect(-3,-h,7,h,ink);rect(-2,-h,3,h,'#9b6841');
+        rect(-3,-h,7,h,ink);rect(sun-1,-h,3,h,'#9b6841');
         for(let j=10;j>=0;j--){
           const y=-h+j*h*.073,r=R((j+3)*2);
           for(let i=-r;i<=r;i++){
             const dy=R(Math.abs(i)/r*16+S(i*.66)*1.7)+int(-2,2);
-            const p=season==='Winter'?frost:i>0?pineShade:pineLight;
-            rect(i,y+dy,1,int(8,14),p[0]);rect(i,y+dy-1,1,int(5,10),p[i>0?1:2]);
-            rect(i,y+dy-2,1,int(2,6),p[i>0?2:4]);
+            const lit=i*sun>=0,p=season==='Winter'?frost:lit?pineLight:pineShade;
+            rect(i,y+dy,1,int(8,14),p[0]);rect(i,y+dy-1,1,int(5,10),p[lit?2:1]);
+            rect(i,y+dy-2,1,int(2,6),p[lit?4:2]);
           }
         }
         return;
@@ -350,7 +372,7 @@ const Paint=(()=>{
         const xx=side*int(22,40)*s,yy=-h*(.51+j*.046)+int(-4,4);
         let rad=R(int(15,24)*s);
         nodes.push([xx,yy,rad]);
-        spray(xx,yy,rad,p,-2);
+        spray(xx,yy,rad,p,-2,sun);
       }
       for(let [xx,yy] of nodes){
         const dx=xx*.48,dy=yy*.74;
@@ -362,20 +384,20 @@ const Paint=(()=>{
         const r=R(width*(1-.62*i/h)+Math.max(0,6-i*.63)),a=R(S(i*.087)*2);
         rect(a-r,-i,r*2+1,1,ink);
         rect(a-r+1,-i,r*2-2,1,type==='Birch'?'#f3d9a0':'#663439');
-        rect(a-r+1,-i,r,1,type==='Birch'?'#fff7db':'#aa6039');
-        if(i%13<10)dot(a-r+1,-i,'#ecaa50');
+        rect(sun<0?a-r+1:a,-i,r,1,type==='Birch'?'#fff7db':'#aa6039');
+        if(i%13<10)dot(a+sun*(r-1),-i,'#ecaa50');
         if(i%16<8)rect(a+R(S(i*.3)),-i,2,1,'#422b32');
         if(rand()<.35)rect(a-r+2,-i,int(1,r),1,'#5b3731');
       }
       for(let i=0;i<6;i++)line(0,-int(3,8),int(-14,14),-1,one(['#744333','#4b2c31','#bd713d']),2);
       for(let j=0;j<nodes.length;j++){
         const [xx,yy,r]=nodes[j];
-        spray(xx,yy-5,r-2,p,xx<0?0:-1);
-        if(j%2===0)spray(xx*.55,yy+1,R(r*.69),p,-1);
+        spray(xx,yy-5,r-2,p,xx*sun>0?0:-1,sun);
+        if(j%2===0)spray(xx*.55,yy+1,R(r*.69),p,-1,sun);
       }
-      for(let j=0;j<4;j++)spray(int(-15,13)*s,-h*.81+int(-7,7),R(int(17,23)*s),p,0);
-      spray(-4,-h*.98,R(21*s),p,1);
-      for(let j=0;j<7;j++)spray(int(-34,31)*s,-h*.75+int(-7,10),R(int(6,10)*s),p,0);
+      for(let j=0;j<4;j++)spray(int(-15,13)*s,-h*.81+int(-7,7),R(int(17,23)*s),p,0,sun);
+      spray(-4,-h*.98,R(21*s),p,1,sun);
+      for(let j=0;j<7;j++)spray(int(-34,31)*s,-h*.75+int(-7,10),R(int(6,10)*s),p,0,sun);
       for(let j=0;j<6;j++) {
         let dx=int(-34,34)*s,y=-h*rand()*.22-h*.38;
         line(dx,y,dx,y+int(3,11),p[1]);
@@ -407,7 +429,7 @@ const Paint=(()=>{
     oval(u,v,2.3,2.3,'#842337');oval(u-.4,v-.5,1.7,1.7,'#ff4831');
     dot(u-1,v-1,'#ffdf7c');rect(u,v-4,1,2,'#59302a');rect(u+1,v-4,2,1,'#caf250');
   }
-  function trees(w,t,left,right,season){
+  function trees(w,t,left,right,season,sunMix){
     const progress=clamp(t-F(w.tick*Glenmoss.step),0,1);
     for(const tree of w.trees){
       const {x,fruit,grewFrom}=tree;
@@ -434,7 +456,7 @@ const Paint=(()=>{
         if(!canopy)continue;
         ctx.globalAlpha=canopy;
       }
-      const art=treeArt(tree,season),rootX=art.width/2,rootY=art.height-3;
+      const art=treeArt(tree,season,sunMix),rootX=art.width/2,rootY=art.height-3;
       if(size===1)blit(art,x-rootX,y-rootY);
       else{
         // Scale around the root in the cached image. Rounding the four edges
@@ -536,28 +558,17 @@ const Paint=(()=>{
   // A fixed seed keeps the trees in place when their foliage changes.
   function scenery(key,above,below,start,draw){
     const half=Glenmoss.valleyWidth/2+8;
-    function layer(season,side=0){
-      return get(key+season+side,half*2,above+below,()=>{
+    return (season,sunMix)=>{
+      const image=inSun(key+season,half*2,above+below,sunMix,side=>{
         seed=start;ctx.translate(half,above);
         draw(season,side);
       });
-    }
-    // Blend only when the change reaches a visible shade. Keep the haze
-    // above the ridgeline at its original opacity in both directions.
-    const blend=latest(half*2,above+below,(shade,season)=>{
-      blit(layer(season,0),0,0);
-      ctx.globalCompositeOperation='source-atop';
-      ctx.globalAlpha=shade/128;
-      blit(layer(season,1),0,0);
-    });
-    return (season,direct)=>{
-      const image=direct==null?layer(season):blend(R((1-direct)*64),season);
       blit(image,-half,-above);
     };
   }
   const highlands=drawHighlands({landscape,rect,dot,line,oval,stone,grad,mix,nextSeed,rand,int,one});
   const hillLayer=scenery('hills',180,28,4392,highlands.hills);
-  const hills=(season,direct)=>hillLayer(season==='Summer'?'Spring':season,direct);
+  const hills=(season,sunMix)=>hillLayer(season==='Summer'?'Spring':season,sunMix);
   const woodland=scenery('woodland',143,12,1571,highlands.woodland);
   const copse=scenery('copse',128,32,12259,highlands.copse);
 
@@ -895,7 +906,7 @@ const Paint=(()=>{
     // The rafters flare out over the last five pixels of the eaves.
     return R(p.radius*drop/height+Math.max(0,drop-height+5)*.6);
   }
-  function cottageWalls(p,b){
+  function cottageWalls(p,b,sun){
     if(b<=3){
       for(const x of [-31,-6,28])beam(x,-34,x,-5,3);
       beam(-31,-34,29,-34,3);beam(-30,-5,-6,-32);beam(-6,-32,28,-5);
@@ -911,15 +922,26 @@ const Paint=(()=>{
       for(const x of [-32,31]){oval(x,y+2,2,2,wood[1]);dot(x-1,y+1,wood[3],2)}
     }
     oak(-6,top,-6,-3,4);oak(25,top,25,-2,4);
+    // Low sunlight reaches around the corner and under the eaves.
+    for(let i=0;i<3;i++){
+      const x=sun*(26-i*10)-5;
+      rect(x,top+3,10,-top-6,['#ffbc6036','#ffbc601c','#ffbc600c'][i]);
+      rect(-x-10,top,10,-top-3,['#19163766','#19163740','#19163722'][i]);
+    }
+    for(const x of [-6,25])rect(x+(sun<0?0:2),top,1,-top-4,wood[4]);
   }
-  function shakeRoof(p,colors){
+  function shakeRoof(p,colors,sun){
     for(let y=p.ridge;y<=-32;y++){
       const k=y-p.ridge,n=R(k*.45),l=-27-n,r=25+n;
+      const shadow=gableOffset(p,y-p.peak)+12;
       rect(l-1,y,r-l+3,1,colors[0]);
       for(let x=l;x<=r;x++){
         const knot=(x+88+F(k/5)%2*3+F(k/4))%7;
         let i=k%5===4||knot===0?1:k%5===0?4:knot===1?2:3;
         if(rand()<.14)i+=rand()<.5?1:-1;
+        const across=(x-p.gable)*sun,chimney=(p.chimney+5-x)*sun;
+        if((across<0&&across>-shadow)||(chimney>3&&chimney<15-k*.5))i--;
+        else if(across>0&&k%5!==4)i++;
         dot(x,y,colors[clamp(i,1,5)]);
       }
     }
@@ -927,7 +949,7 @@ const Paint=(()=>{
     for(let i=-33;i<36;i+=8)rect(i,-31,3,3,wood[0]);
     rect(-27,p.ridge-2,54,3,colors[1]);rect(-27,p.ridge-2,54,1,colors[5]);
   }
-  function gable(p,colors,b){
+  function gable(p,colors,b,sun){
     const {gable:x,peak,radius}=p,height=-34-peak;
     if(b<8){
       beam(x,peak,x,-34,2);
@@ -937,14 +959,16 @@ const Paint=(()=>{
     for(let i=0;i<=height;i++){
       const a=R(radius*i/height);
       rect(x-a,peak+i,2*a+1,1,i%4===0?wood[1]:wood[2]);
+      if(i%4!==0)rect(x+(sun<0?-a:0),peak+i,a,1,wood[3]);
     }
     oak(x-1,peak+4,x-1,-34,3);
     for(const side of [-1,1]){
+      const lit=side===sun;
       oak(x+side*17,-36,x+side*3,-53,2);
       for(let i=0;i<=height;i++){
         const y=peak+i,u=x+side*gableOffset(p,i);
-        rect(u-3,y,7,3,colors[0]);rect(u-2,y-1,5,3,colors[2]);rect(u-1,y-1,3,2,colors[4]);
-        if(i%4===1)dot(u-1,y-1,colors[5]);
+        rect(u-3,y,7,3,colors[0]);rect(u-2,y-1,5,3,colors[lit?3:1]);rect(u-1,y-1,3,2,colors[lit?5:3]);
+        if(i%4===1)dot(u+side,y-1,lit?wood[5]:colors[4]);
       }
       line(x-1,peak,x+side*5,peak-6,wood[0],3);line(x,peak,x+side*5,peak-5,wood[4]);
       line(x+side*19,-36,x+side*27,-36,wood[1],3);
@@ -973,11 +997,14 @@ const Paint=(()=>{
     for(let i=0;i<10;i++)rect(17+i*.68,-39+i*4,9,2,wood[4]);
     for(let i=0;i<=8;i+=8)beam(16+i,-40,23+i,-1,1);
   }
-  function cottage(h){
+  function cottage(h,sunMix){
     const {style=0,build:b}=h,p=profile(h),colors=shakes[F(style/2)]||shakes[0];
-    return get('house'+style+'-'+b,124,106,()=>{
+    const key='house'+style+'-'+b;
+    // Only the frame and foundation are visible before the first walls.
+    return b<3?get(key,124,106,()=>draw(0)):inSun(key,124,106,sunMix,draw);
+    function draw(sun){
       ctx.translate(60,104);seed=3004+style*73;
-      cottageWalls(p,b);
+      cottageWalls(p,b,sun);
       // Reuse the same foundation and stonework as each course goes up.
       seed=733+style;
       fieldstone(-32,-6,65,8);
@@ -995,21 +1022,23 @@ const Paint=(()=>{
       if(b>=6){
         const {chimney:x,top:y}=p;
         rect(x-1,y,12,40,roofInk);fieldstone(x,y,10,38);
+        rect(x+(sun<0?0:7),y,3,38,'#ffd18b55');
+        rect(x+(sun<0?6:0),y,4,38,'#20162f88');
         rect(x-2,y-3,14,5,roofInk);rect(x-1,y-2,12,2,colors[3]);rect(x-1,y-3,12,1,colors[5]);
       }
-      if(b>=7)shakeRoof(p,colors);
-      if(b>=5)gable(p,colors,b);
+      if(b>=7)shakeRoof(p,colors,sun);
+      if(b>=5)gable(p,colors,b,sun);
       if(b>=8){rect(-3,-28,21,3,wood[0]);rect(-2,-28,19,1,colors[4])}
       if(b<10){scaffold();return}
       moss(p);
       rect(18,-28,5,2,wood[1]);rect(20,-27,1,4,ink);
       logs(30,-2);
       if(p.stone)barrel(-38,-2);else logs(-48,-2);
-    });
+    }
   }
-  function snowyRoof(h){
+  function snowyRoof(h,sunMix){
     const p=profile(h),front=h.build>=8;
-    return get('snow'+p.gable+front,124,106,()=>{
+    return inSun('snow'+p.gable+front,124,106,sunMix,sun=>{
       ctx.translate(60,104);
       const {peak,gable:x,ridge,chimney,top}=p;
       const cut=front?gableOffset(p,ridge-peak)+3:0;
@@ -1021,7 +1050,8 @@ const Paint=(()=>{
       if(front)for(const side of [-1,1]){
         for(let i=0;i<=-34-peak;i++){
           const u=x+side*gableOffset(p,i);
-          rect(u-2,peak+i-4,5,4,'#a1bed1');rect(u-1,peak+i-5,3,3,'#f0faff');
+          rect(u-2,peak+i-4,5,4,side===sun?'#b8d6e3':'#7896af');
+          rect(u-1,peak+i-5,3,3,side===sun?'#fffdf2':'#c3d9ea');
         }
       }
       rect(-25,-14,17,3,'#e5f4fa');rect(-2,-29,19,2,'#ecf9fb');
@@ -2654,14 +2684,15 @@ const Paint=(()=>{
     const skyHeight=Math.max(130,Y/.741);
     const backdrop=Math.max(1,skyHeight/455);
     ctx.save();ctx.scale(backdrop,backdrop);
-    sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h,air,season);
+    const sunMix=sky(w,t,cam/backdrop,W/backdrop,skyHeight/backdrop,Y/backdrop,light,dusk,h,air,season);
     ctx.restore();
     rect(0,Y+180,W,Math.max(0,H-Y-180),'#171727');
     ctx.save();ctx.translate(origin,Y);
     const snow=clamp((w.snow||0)*2,season==='Winter' ? .45 : 0,1);
     blit(garden(season),-700,-107);
-    copse(season);
-    trees(w,t,left,right,season);
+    const villageLight=R(sunMix*32)/32;
+    copse(season,villageLight);
+    trees(w,t,left,right,season,R(sunMix*64)/64);
     if(left<265&&right>175)windmill(w.blades+elapsed*Glenmoss.bladeRate(w),snow,t,air.wind);
     blit(soil(season),-700,-70);
     blit(roots(),-700,0);
@@ -2675,13 +2706,13 @@ const Paint=(()=>{
           // Lay the new foundation over the rubble during the first ten strikes.
           if(h.health>0){
             const width=R(65*h.health/10);
-            ctx.drawImage(cottage({...h,build:1}),28,98,width,8,h.x-32,G(h.x)-6,width,8);
+            ctx.drawImage(cottage({...h,build:1},villageLight),28,98,width,8,h.x-32,G(h.x)-6,width,8);
           }
         }
         continue;
       }
       const y=G(h.x),safe=Glenmoss.safeHome(h);
-      blit(cottage(h),h.x-60,y-104);
+      blit(cottage(h,villageLight),h.x-60,y-104);
       if(positions&&h.build===10){
         let open=0;
         for(const a of w.actors)if(a.group==='person'){
@@ -2700,7 +2731,7 @@ const Paint=(()=>{
       }
       if(h.build===10&&season!=='Winter')blit(windowFlowers(season,h.style),h.x-26,y-18);
       if(snow&&h.build>=7&&!h.fire){
-        ctx.globalAlpha=snow;blit(snowyRoof(h),h.x-60,y-104);ctx.globalAlpha=1;
+        ctx.globalAlpha=snow;blit(snowyRoof(h,villageLight),h.x-60,y-104);ctx.globalAlpha=1;
       }
       if(h.lantern)lamp(h.lantern.x,h.lantern.y,h.lantern.lit&&safe);
       if(h.armor){

@@ -432,7 +432,7 @@ Residents finish their trip to supper before starting a lantern round.
 
 **Watching the sky.** Clear skies bring billowing sunlit clouds. In windy weather, high wisps drift over the hills. Low banks roll in with mist, rain, snow and storms. The clouds change color at dusk and by moonlight, and fade between shapes over the same seven simulation seconds as the weather.
 
-The sun casts a soft golden glow. It lights the left slopes in the morning and the right slopes in the afternoon. Cloud cover softens the highlights. Look for blue-grey seas and bright crater rims on the silver full moon. Both take on warmer colors as they approach the hills.
+The sun casts a soft golden glow. Morning light catches the left side of the hills, trees and cottages. By afternoon it falls on the right. Watch the shadows of the gables and chimneys on the shingles. Cloud cover softens the contrast. Look for blue-grey seas and bright crater rims on the silver full moon. Both the sun and moon take on warmer colors near the hills.
 
 Raindrops and snowflakes follow the wind over the landscape as you pan. Pause and drag the view to see them suspended over the same trees and rooftops. Each chimney has its own plume. Smoke bends with the wind, which also carries clouds, leaves and embers. The sky brightens and darkens more slowly around dawn and dusk. Watch for the high flock and shooting stars on different paths each time they cross.
 

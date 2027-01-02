@@ -46,6 +46,9 @@ function render(w,t=1){
   const houses=screen.layers.filter(({image})=>image.width===124&&image.height===106);
   return {houses,layers:screen.layers};
 }
+// The mock keeps a history of draws. The last two are the morning and
+// afternoon sources of the current blend.
+const faces=image=>image.layers.slice(-2).map(layer=>layer.image);
 
 // Recognize the cached signs by their highlight colors. Count just the
 // left half of the heart and the large Z, once per person.
@@ -155,7 +158,7 @@ test('cottage glass, night glow and daylight all follow the current occupants wi
   w.houses=[h];
   Glenmoss.setTimeLock(w,true);
   const walls=render(w).houses[0].image;
-  assert.ok(walls.colors.has('#22404b')&&!walls.colors.has('#ff9137'));
+  for(const {colors} of faces(walls))assert.ok(colors.has('#22404b')&&!colors.has('#ff9137'));
   for(const hour of [12,0]){
     w.timeLock.seconds=hour*3600;
     function windows(actors){
@@ -195,29 +198,28 @@ test('Highland hills, woods and riverside trees pan at different speeds and reus
     paint.render(screen,w,1,cam);
     return [-180,-143,-128].map(y=>screen.layers.find(l=>l.image.width>=Glenmoss.valleyWidth&&l.args[1]===y));
   }
-  const spring=backdrop(0),counts=spring.map(l=>l.image.getContext().fills);
+  const spring=backdrop(0),counts=spring.map(l=>l.image.layers.length);
   const panned=backdrop(100);
   assert.deepEqual(panned.map((l,i)=>spring[i].left-l.left),[22,42,100]);
   for(const [i,layer] of panned.entries()){
     assert.equal(layer.image,spring[i].image);
-    assert.equal(layer.image.getContext().fills,counts[i]);
+    assert.equal(layer.image.layers.length,counts[i]);
     assert.equal(layer.smooth,false);
   }
-  const morning=hill=>hill.layers.at(-2).image;
-  const springHills=morning(spring[0].image);
   const season=month=>{
     Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
-    return backdrop(0).map((l,i)=>i?l.image:morning(l.image));
+    return backdrop(0).map(l=>l.image);
   };
   const summer=season(5),autumn=season(8),winter=season(11),again=season(2);
-  assert.equal(summer[0],springHills);
-  assert.ok(springHills.colors.has('#a5b863'));
-  assert.ok(autumn[0].colors.has('#cca071'));
-  assert.ok(winter[0].colors.has('#ebede2'));
+  assert.equal(summer[0],spring[0].image);
+  const colors=image=>[...faces(image)[0].colors];
+  assert.ok(colors(spring[0].image).includes('#a5b863'));
+  assert.ok(colors(autumn[0]).includes('#cca071'));
+  assert.ok(colors(winter[0]).includes('#ebede2'));
   for(let i=0;i<3;i++){
-    assert.equal(again[i],i?spring[i].image:springHills);
-    assert.notDeepEqual([...summer[i].colors],[...autumn[i].colors]);
-    assert.notDeepEqual([...autumn[i].colors],[...winter[i].colors]);
+    assert.equal(again[i],spring[i].image);
+    assert.notDeepEqual(colors(summer[i]),colors(autumn[i]));
+    assert.notDeepEqual(colors(autumn[i]),colors(winter[i]));
   }
 });
 
@@ -243,8 +245,36 @@ test('winter ridges follow the sun, soften under cloud and reuse the blend at a 
     const halfway=hills(16,3.5).at(-1).alpha,cloudy=hills(16,7).at(-1).alpha;
     assert.ok(afternoon>halfway&&halfway>cloudy&&cloudy>=.5&&cloudy<.7);
   }
-  // Only count the winter draws. The same canvas also held earlier seasons.
   assert.equal(new Set(layers.slice(count-2).map(l=>l.image)).size,2);
+});
+
+test('all four tree species, both cottages and roof snow follow the same sun without redrawing at rest',()=>{
+  const w=Glenmoss.create(11);
+  Glenmoss.setSeasonMode(w,'north',new Date(2026,11,15));
+  w.weather='Clear';w.houses[1].build=10;
+  const roots=[-249,-202,-56,-377];
+  function scene(hour,t=0){
+    w.timeLock={seconds:hour*3600};
+    const screen=canvas();screen.width=Glenmoss.valleyWidth;
+    paint.render(screen,w,t,0);
+    const buildings=screen.layers.filter(l=>l.image.width===124&&l.image.height===106);
+    assert.equal(buildings.length,4);
+    return [...roots.map(x=>treeAt(screen,x)),...buildings].map(l=>l.image);
+  }
+  const art=scene(8.5),counts=art.map(a=>a.layers.length);
+  assert.deepEqual(scene(8.5,1).map(a=>a.layers.length),counts);
+  const afternoon=image=>image.layers.at(-1).alpha;
+  assert.ok(art.every(image=>afternoon(image)<.2));
+  const sources=art.map(faces);
+  assert.ok(scene(16).every(image=>afternoon(image)>.8));
+  w.previousWeather={weather:'Clear',windDir:1};w.weather='Snow';w.changed=0;
+  assert.ok(scene(16,3.5).every(image=>afternoon(image)>.6&&afternoon(image)<.8));
+  assert.ok(scene(16,7).every(image=>afternoon(image)>=.5&&afternoon(image)<.6));
+  for(const [i,image] of scene(0,8).entries()){
+    assert.equal(afternoon(image),.5);
+    assert.equal(image,art[i]);
+    faces(image).forEach((face,j)=>assert.equal(face,sources[i][j]));
+  }
 });
 
 test('Twin falls animate both streams over cached rock and pan with the wooded bank',()=>{
@@ -292,11 +322,12 @@ test('the four seasons repaint foliage while the same cottages stay put',()=>{
   assert.equal(spring.houses.length,2);
   assert.notEqual(spring.houses[0].image,spring.houses[1].image);
   const apple=scene=>treeAt(scene,-56).image;
-  const palettes=new Set([JSON.stringify([...apple(spring).colors])]);
+  const palette=scene=>JSON.stringify([...faces(apple(scene))[0].colors]);
+  const palettes=new Set([palette(spring)]);
   for(const month of [5,8,11]){
     Glenmoss.setSeasonMode(w,'north',new Date(2026,month,15));
     const scene=render(w);
-    palettes.add(JSON.stringify([...apple(scene).colors]));
+    palettes.add(palette(scene));
     for(const house of spring.houses){
       const layers=scene.houses.filter(({args})=>args[0]===house.args[0]);
       assert.equal(layers[0].image,house.image);
@@ -390,9 +421,10 @@ test('all six cottages have equally low gables with clearance for the chimney ca
   const peaks=new Set();
   for(let i=0;i<6;i++){
     h.style=i;
-    const {roof,chimney}=render(w).houses[0].image.tops;
-    assert.ok(chimney<roof&&roof<0);
-    peaks.add(roof);
+    for(const {tops:{roof,chimney}} of faces(render(w).houses[0].image)){
+      assert.ok(chimney<roof&&roof<0);
+      peaks.add(roof);
+    }
   }
   assert.equal(peaks.size,1);
 });
