@@ -585,16 +585,18 @@ test('Fit scales a single moving cloud strip and reuses the color fades through 
     const screen=canvas();
     screen.width=Glenmoss.valleyWidth;screen.height=722;
     paint.render(screen,w,t,0);
-    const bands=screen.layers.filter(l=>l.args.length===4&&cloudLayers(l.image).length);
+    const bands=screen.layers.filter(l=>l.args.length===4&&l.image.layers.some(c=>cloudLayers(c.image).length));
     assert.equal(bands.length,1);
     assert.ok(bands[0].smooth);
     const [sky,snow]=screen.layers.filter(l=>l.image.width===1);
     return {strip:bands[0].image,sky:sky.image,snow};
   }
-  const a=frame(3.5),cloud=cloudLayers(a.strip).at(-1),fills=a.sky.getContext().fills;
-  const b=frame(3.516),moved=cloudLayers(b.strip).at(-1);
+  const a=frame(3.5),cloud=a.strip.layers.at(-1),fills=a.sky.getContext().fills;
+  const tint=cloudLayers(cloud.image).at(-1);
+  const b=frame(3.516),moved=b.strip.layers.at(-1);
   assert.equal(a.strip,b.strip);
   assert.equal(cloud.image,moved.image);
+  assert.notEqual(cloudLayers(moved.image).at(-1).alpha,tint.alpha);
   assert.ok(moved.left>cloud.left&&moved.left-cloud.left<1);
   assert.equal(a.snow.image,b.snow.image);
   assert.ok(b.snow.alpha>a.snow.alpha);
@@ -603,6 +605,29 @@ test('Fit scales a single moving cloud strip and reuses the color fades through 
   const later=frame(4);
   assert.equal(a.sky,later.sky);
   assert.equal(later.sky.getContext().fills,fills+1);
+  const steady=frame(7).strip.layers.at(-1),count=steady.image.layers.length;
+  const next=frame(7.016).strip.layers.at(-1);
+  assert.equal(steady.image,next.image);
+  assert.equal(next.image.layers.length,count,'steady light reuses the blended cloud');
+  assert.ok(next.left>steady.left);
+});
+
+test('night lighting reuses a world-sized layer and follows zoom and mine panning',()=>{
+  const w=Glenmoss.create(11);
+  w.timeLock={seconds:0};
+  function lightMap(width,height,scale,y){
+    const screen=canvas();
+    screen.width=width*scale;screen.height=height;
+    paint.render(screen,w,1,0,null,true,y,scale);
+    const layer=screen.layers.find(l=>l.image.width===width&&l.image.height===height);
+    assert.deepEqual(layer.args,[0,0]);
+    return layer.image;
+  }
+  const fit=lightMap(1284,722,1,505);
+  assert.equal(lightMap(1284,722,1,504),fit);
+  const mine=lightMap(535,265,3,-7);
+  assert.notEqual(mine,fit);
+  assert.deepEqual(mine.layers.filter(l=>l.image.width===1).map(l=>l.args),[[0,0,535,265]]);
 });
 
 test('windmill sails turn anticlockwise through zero at each speed',()=>{

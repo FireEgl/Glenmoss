@@ -2,6 +2,11 @@
    before the first frame. Wind and daylight only move and tint cached art. */
 function drawClouds(nextSeed){
   const {floor:F,round:R,sin:S,cos:C,PI}=Math,{clamp}=Glenmoss;
+  function canvas(w,h){
+    const paper=document.createElement('canvas');
+    paper.width=w;paper.height=h;
+    return paper;
+  }
   // A private noise table keeps the silhouettes independent of the world seed.
   const skyRandom=s=>()=>((s=nextSeed(s))/4294967296);
   const noise=(()=>{
@@ -121,7 +126,7 @@ function drawClouds(nextSeed){
     const width=right-left+1,height=bottom-top+1,layers=[];
     function image(palette){
       if(layers[palette])return layers[palette];
-      const art=document.createElement('canvas');art.width=width;art.height=height;
+      const art=canvas(width,height);
       const g=art.getContext('2d'),img=g.createImageData(width,height),p=img.data;
       const colors=palettes[palette];
       for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -178,9 +183,7 @@ function drawClouds(nextSeed){
     let ctx=scene,scale=H/308;
     if(scale>1||scene.getTransform().a>1){
       if(!strip||strip.width<W){
-        strip=document.createElement('canvas');
-        strip.width=Math.max(Glenmoss.valleyWidth,Math.ceil(W));
-        strip.height=bottom;
+        strip=canvas(Math.max(Glenmoss.valleyWidth,Math.ceil(W)),bottom);
       }
       ctx=strip.getContext('2d');
       ctx.clearRect(0,0,strip.width,bottom);
@@ -189,18 +192,33 @@ function drawClouds(nextSeed){
     const period=1104;
     const storm=air.wet*.48+air.severe*.3;
     const tint=[(1-light)*(1-dusk)*.73,light*(1-.88*dusk)*(1-storm),dusk*(1-storm),storm*(.3+.7*light)];
+    // Blend at native size before moving the strip's clouds. Wind and
+    // panning change only their positions. Keep one current tint per cloud.
+    const blend=ctx!==scene&&tint.filter(a=>a>=.002).length>1;
     function drift(field,weight){
       if(!weight)return;
+      const key=blend&&tint.join(',')+'/'+weight;
+      function layers(g,c,x,y,height){
+        for(let i=0;i<tint.length;i++)if(tint[i]>=.002){
+          g.globalAlpha=tint[i]*c.opacity*weight;
+          g.drawImage(c.image(i),x,y,c.w,height);
+        }
+      }
       for(const c of field){
         const left=W/2+c.x+travel*c.speed-cam*(.085+.13*c.speed);
         // Start with the first copy whose right edge reaches the viewport.
         const start=left-F((left+c.w)/period)*period;
+        if(start>=W)continue;
+        if(blend&&c.tintKey!==key){
+          c.blend??=canvas(c.w,c.h);
+          const g=c.blend.getContext('2d');
+          g.clearRect(0,0,c.w,c.h);
+          layers(g,c,0,0,c.h);
+          c.tintKey=key;
+        }
         for(let x=start;x<W;x+=period){
-          for(let palette=0;palette<tint.length;palette++){
-            if(tint[palette]<.002)continue;
-            ctx.globalAlpha=tint[palette]*c.opacity*weight;
-            ctx.drawImage(c.image(palette),x,c.y*scale,c.w,c.h*scale);
-          }
+          if(blend)ctx.drawImage(c.blend,x,c.y);
+          else layers(ctx,c,x,c.y*scale,c.h*scale);
         }
       }
     }

@@ -2437,17 +2437,16 @@ const Paint=(()=>{
   const warmLight='#ff962a',wispLight='#34f4ff';
   function nightShade(w,t,positions,left,Y,W,H,night,homes,flash){
     const torches=new Map();
-    // The smallest pool of light is 18 pixels tall. Half resolution keeps
-    // its falloff smooth while cutting the shading work in the overview.
-    const width=Math.ceil(W/2),height=Math.ceil(H/2);
-    if(!shade||shade.width!==width||shade.height!==height)shade=buffer(width,height,()=>{});
+    // Keep a single light map at world resolution. Enlarging it during
+    // the full-screen multiply costs more than drawing the lights at 1:1.
+    if(!shade||shade.width!==W||shade.height!==H)shade=buffer(W,H,()=>{});
     const scene=ctx;
     ctx=shade.getContext('2d');
-    ctx.save();ctx.scale(.5,.5);ctx.imageSmoothingEnabled=true;
-    const surface=Math.max(2,2*R(Y/2));
-    rect(0,0,W+1,H+1,'#fff');
-    wash('surface',width*2,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0']);
-    wash('underground',width*2,Math.max(2,height*2-surface),['#464f8cf0','#575f99ab','#656fa088'],surface);
+    ctx.save();ctx.imageSmoothingEnabled=true;
+    const surface=Math.max(0,Y);
+    rect(0,0,W,H,'#fff');
+    if(surface)wash('surface',W,surface,['#7081ff00','#677eee12','#485dac98','#485293ed','#464f8cf0']);
+    wash('underground',W,Math.max(2,H-surface),['#464f8cf0','#575f99ab','#656fa088'],surface);
     ctx.translate(R(-left),Y);
     ctx.globalCompositeOperation='lighter';
     const visible=x=>x>left-85&&x<left+W+85;
@@ -2508,7 +2507,7 @@ const Paint=(()=>{
     ctx=scene;
     ctx.save();ctx.globalCompositeOperation='multiply';ctx.globalAlpha=night;
     ctx.imageSmoothingEnabled=true;
-    ctx.drawImage(shade,0,0,width*2,height*2);
+    ctx.drawImage(shade,0,0);
     ctx.restore();
     return torches;
   }
